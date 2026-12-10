@@ -14,12 +14,23 @@ from apps.api.enums.templates import (
     TemplateRendererKey,
     TemplateVersionStatus,
 )
+from apps.api.enums.workflow import (
+    ActivitySignalType,
+    ClaimMode,
+    DraftModule,
+    ProjectRole,
+    StepAttemptStatus,
+    StepKind,
+    WorkItemLifecycle,
+    WorkflowErrorCode,
+)
 from apps.cli.build_bundle import build_cli_zipapp
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_ACCESS_ENUMS = ROOT / "apps" / "web" / "src" / "core" / "enums" / "access.ts"
 WEB_TEMPLATE_ENUMS = ROOT / "apps" / "web" / "src" / "core" / "enums" / "templates.ts"
 WEB_JOB_ENUMS = ROOT / "apps" / "web" / "src" / "core" / "enums" / "jobs.ts"
+WEB_WORKFLOW_ENUMS = ROOT / "apps" / "web" / "src" / "core" / "enums" / "workflow.ts"
 
 
 def _extract_ts_object_values(source: str, const_name: str) -> set[str]:
@@ -59,6 +70,19 @@ def test_job_enums_stay_in_sync_between_api_and_web() -> None:
     assert _extract_ts_object_values(ts_source, "JOB_ERROR_CODES") == {v.value for v in JobErrorCode}
 
 
+def test_workflow_enums_stay_in_sync_between_api_and_web() -> None:
+    ts_source = WEB_WORKFLOW_ENUMS.read_text(encoding="utf-8")
+
+    assert _extract_ts_object_values(ts_source, "PROJECT_ROLES") == {v.value for v in ProjectRole}
+    assert _extract_ts_object_values(ts_source, "STEP_KINDS") == {v.value for v in StepKind}
+    assert _extract_ts_object_values(ts_source, "CLAIM_MODES") == {v.value for v in ClaimMode}
+    assert _extract_ts_object_values(ts_source, "WORK_ITEM_LIFECYCLES") == {v.value for v in WorkItemLifecycle}
+    assert _extract_ts_object_values(ts_source, "STEP_ATTEMPT_STATUSES") == {v.value for v in StepAttemptStatus}
+    assert _extract_ts_object_values(ts_source, "DRAFT_MODULES") == {v.value for v in DraftModule}
+    assert _extract_ts_object_values(ts_source, "ACTIVITY_SIGNAL_TYPES") == {v.value for v in ActivitySignalType}
+    assert _extract_ts_object_values(ts_source, "WORKFLOW_ERROR_CODES") == {v.value for v in WorkflowErrorCode}
+
+
 def test_modular_settings_reads_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CEDAR_DATABASE_URL", "postgresql+psycopg://u:p@localhost:5432/custom")
     monkeypatch.setenv("CEDAR_WEB_SESSION_TTL_HOURS", "24")
@@ -94,5 +118,5 @@ def test_cli_zipapp_runs_standalone_outside_repo(tmp_path: Path) -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    for cmd in ("health", "login", "whoami", "workspace", "logout", "template"):
+    for cmd in ("health", "login", "whoami", "workspace", "logout", "template", "task"):
         assert cmd in proc.stdout

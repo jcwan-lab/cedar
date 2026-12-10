@@ -1,0 +1,233 @@
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import Field
+
+from apps.api.db.serialization import CedarInputSchema, CedarSchema
+from apps.api.enums.workflow import (
+    ActivitySignalType,
+    ClaimMode,
+    DraftModule,
+    ProjectRole,
+    StepAttemptStatus,
+    StepKind,
+    WorkItemLifecycle,
+)
+
+
+class CreateWorkspaceGroupRequest(CedarInputSchema):
+    name: str = Field(min_length=1, max_length=128)
+
+
+class RenameWorkspaceGroupRequest(CedarInputSchema):
+    name: str = Field(min_length=1, max_length=128)
+
+
+class WorkspaceGroupMemberActionRequest(CedarInputSchema):
+    user_id: UUID
+
+
+class WorkspaceGroupResponse(CedarSchema):
+    id: UUID
+    workspace_id: UUID
+    name: str
+    member_user_ids: list[UUID]
+    bound_project_ids: list[UUID]
+
+
+class BindProjectMemberRoleRequest(CedarInputSchema):
+    user_id: UUID
+    role: ProjectRole
+
+
+class BindProjectGroupRoleRequest(CedarInputSchema):
+    group_id: UUID
+    role: ProjectRole
+
+
+class ProjectRolesResponse(CedarSchema):
+    project_id: UUID
+    member_roles: list[dict[str, Any]]
+    group_roles: list[dict[str, Any]]
+    deduped_annotator_count: int
+    deduped_reviewer_count: int
+
+
+class DraftSnapshotResponse(CedarSchema):
+    draft_id: UUID
+    workspace_id: UUID
+    module: DraftModule
+    entity_id: str
+    baseline_ref: str
+    version: int
+    is_closed: bool
+    payload: dict[str, Any]
+    author_id: UUID | None
+    updated_at: datetime
+
+
+class BatchStepInput(CedarInputSchema):
+    name: str = Field(min_length=1, max_length=128)
+    kind: StepKind
+    allowed_role: ProjectRole
+    claim_mode: ClaimMode = ClaimMode.SINGLE
+    lease_seconds: int = Field(default=900, ge=30, le=86400)
+    reservation_seconds: int = Field(default=1800, ge=30, le=86400)
+    max_reserved_per_user: int = Field(default=5, ge=1, le=100)
+    allow_self_review: bool = False
+    assigned_group_ids: list[UUID] = Field(default_factory=list)
+    inactivity_threshold_seconds: int = Field(default=180, ge=30, le=3600)
+
+
+class ConfigureBatchStepsRequest(CedarInputSchema):
+    steps: list[BatchStepInput] = Field(min_length=1)
+
+
+class BatchStepResponse(CedarSchema):
+    id: UUID
+    batch_id: UUID
+    step_order: int
+    name: str
+    kind: StepKind
+    allowed_role: ProjectRole
+    claim_mode: ClaimMode
+    lease_seconds: int
+    reservation_seconds: int
+    max_reserved_per_user: int
+    allow_self_review: bool
+    assigned_group_ids: list[str]
+    inactivity_threshold_seconds: int
+
+
+class SourceItemInput(CedarInputSchema):
+    stable_sample_key: str = Field(min_length=1, max_length=128)
+    input_payload: dict[str, Any]
+    priority: int = 0
+
+
+class ImportBatchSamplesRequest(CedarInputSchema):
+    samples: list[SourceItemInput] = Field(min_length=1)
+
+
+class WorkItemSummaryResponse(CedarSchema):
+    work_item_id: UUID
+    source_item_id: UUID
+    stable_sample_key: str
+    lifecycle: WorkItemLifecycle
+    current_attempt_id: UUID | None
+    current_step_id: UUID | None
+    current_status: StepAttemptStatus | None
+    current_round: int | None
+
+
+class ClaimNextRequest(CedarInputSchema):
+    step_id: UUID
+    idempotency_key: str = Field(min_length=1, max_length=128)
+    count: int = Field(default=1, ge=1, le=50)
+
+
+class StepAttemptResponse(CedarSchema):
+    id: UUID
+    workspace_id: UUID
+    batch_id: UUID
+    work_item_id: UUID
+    source_item_id: UUID
+    stable_sample_key: str
+    step_id: UUID
+    step_kind: StepKind
+    round: int
+    status: StepAttemptStatus
+    designated_user_id: UUID | None
+    input_payload: dict[str, Any]
+    input_revision_id: UUID | None
+    input_revision_payload: dict[str, Any] | None
+    submitted_revision_id: UUID | None
+    return_reason: str | None
+    lease_holder_id: UUID | None
+    lease_generation: int
+    lease_expires_at: datetime | None
+    reserved_until: datetime | None = None
+    draft: DraftSnapshotResponse | None = None
+
+
+class ClaimNextResponse(CedarSchema):
+    mode: ClaimMode
+    attempts: list[StepAttemptResponse]
+
+
+class OpenReservedRequest(CedarInputSchema):
+    attempt_id: UUID
+
+
+class ReleaseRemainingRequest(CedarInputSchema):
+    step_id: UUID
+
+
+class SaveAttemptDraftRequest(CedarInputSchema):
+    payload: dict[str, Any]
+    expected_version: int = Field(ge=0)
+    lease_generation: int = Field(ge=1)
+    request_id: str = Field(min_length=1, max_length=128)
+
+
+class RenewLeaseRequest(CedarInputSchema):
+    lease_generation: int = Field(ge=1)
+
+
+class SubmitAnnotationRequest(CedarInputSchema):
+    payload: dict[str, Any]
+    lease_generation: int = Field(ge=1)
+    expected_draft_version: int | None = Field(default=None, ge=0)
+    idempotency_key: str = Field(min_length=1, max_length=128)
+
+
+class ReviewDecisionRequest(CedarInputSchema):
+    approved: bool
+    lease_generation: int = Field(ge=1)
+    return_to_step_id: UUID | None = None
+    return_reason: str | None = Field(default=None, max_length=2000)
+    idempotency_key: str = Field(min_length=1, max_length=128)
+
+
+class SubmissionResultResponse(CedarSchema):
+    attempt: StepAttemptResponse
+    work_item_lifecycle: WorkItemLifecycle
+    next_attempt_id: UUID | None
+    accepted_item_id: UUID | None
+
+
+class AssignAttemptRequest(CedarInputSchema):
+    user_id: UUID | None = None
+
+
+class CancelWorkItemRequest(CedarInputSchema):
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class SkipAttemptRequest(CedarInputSchema):
+    lease_generation: int = Field(ge=1)
+    reason: str = Field(default="", max_length=500)
+    cooldown_seconds: int = Field(default=600, ge=1, le=86400)
+
+
+class ReportActivityRequest(CedarInputSchema):
+    lease_generation: int = Field(ge=1)
+    event_seq: int = Field(ge=1)
+    activity_type: ActivitySignalType
+    duration_seconds: int = Field(ge=0, le=60)
+    active_audio_progress: bool = False
+
+
+class ReportActivityResponse(CedarSchema):
+    recorded: bool
+    counted_seconds: int
+    lease_renewed: bool
+    lease_expires_at: datetime | None
+    needs_reading_confirm: bool = False
+
+
+class ActiveTimeSummaryResponse(CedarSchema):
+    attempt_id: UUID
+    totals_by_user: dict[str, int]
+    total_seconds: int

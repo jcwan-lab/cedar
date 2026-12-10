@@ -8,7 +8,7 @@ from apps.api.db.models.jobs import BackgroundJob
 from apps.api.db.serialization import to_schema
 from apps.api.enums.jobs import BackgroundJobStatus, JobErrorCode
 from apps.api.schemas.jobs import BackgroundJobResponse
-from apps.api.jobs.enqueue import workspace_scope_key
+from apps.api.services.jobs.enqueue import workspace_scope_key
 
 
 def list_workspace_jobs(

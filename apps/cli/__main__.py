@@ -2,7 +2,7 @@ import argparse
 from urllib.request import urlopen
 
 from apps.cli.client import api_request
-from apps.cli.commands import auth, health, templates, workspace
+from apps.cli.commands import auth, health, tasks, templates, workspace
 
 
 def main() -> int:
@@ -13,6 +13,7 @@ def main() -> int:
     auth.register(commands)
     workspace.register(commands)
     templates.register(commands)
+    tasks.register(commands)
 
     args = parser.parse_args()
     if args.command == "health":
@@ -35,6 +36,11 @@ def main() -> int:
             return templates.run_publish(args, request_fn=api_request)
         if args.template_command == "validate":
             return templates.run_validate(args, request_fn=api_request)
+    if args.command == "task":
+        if args.task_command == "claim":
+            return tasks.run_claim(args, request_fn=api_request)
+        if args.task_command == "submit":
+            return tasks.run_submit(args, request_fn=api_request)
     return 1
 
 

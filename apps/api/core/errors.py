@@ -3,6 +3,7 @@ from typing import Any
 from apps.api.enums.access import AccessErrorCode
 from apps.api.enums.jobs import JobErrorCode
 from apps.api.enums.templates import TemplateErrorCode
+from apps.api.enums.workflow import WorkflowErrorCode
 
 
 class CedarError(Exception):
@@ -41,3 +42,14 @@ class TemplateError(CedarError):
 class JobError(CedarError):
     def __init__(self, status_code: int, code: JobErrorCode, message: str) -> None:
         super().__init__(status_code=status_code, code=code.value, message=message)
+
+
+class WorkflowError(CedarError):
+    def __init__(
+        self,
+        status_code: int,
+        code: WorkflowErrorCode,
+        message: str,
+        details: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(status_code=status_code, code=code.value, message=message, details=details)

@@ -3,7 +3,7 @@
 import logging
 
 from apps.api.core.settings import get_settings
-from apps.api.jobs.broker import broker
+from workers.broker import broker
 
 logger = logging.getLogger("cedar.jobs.scheduled")
 

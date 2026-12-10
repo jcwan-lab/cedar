@@ -9,7 +9,7 @@ from apps.api.db.session import get_db
 from apps.api.enums.jobs import BackgroundJobStatus
 from apps.api.schemas.jobs import BackgroundJobResponse
 from apps.api.services.access import AuthenticatedContext, assert_workspace_member
-from apps.api.jobs import get_workspace_job, list_workspace_jobs
+from apps.api.services.jobs import get_workspace_job, list_workspace_jobs
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/jobs", tags=["jobs"])
 

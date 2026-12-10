@@ -9,9 +9,9 @@ Web 和 CLI 都通过 HTTP 调用 API；后端采用分层清晰的模块化单�
 | API 应用装配、分模块配置与总路由 | [main.py](../../apps/api/main.py) · [core/settings.py](../../apps/api/core/settings.py) · [routers/router.py](../../apps/api/routers/router.py) |
 | 后端管理与数据迁移命令 | [cmd/__main__.py](../../apps/api/cmd/__main__.py) · [cmd/bootstrap.py](../../apps/api/cmd/bootstrap.py) · [cmd/db.py](../../apps/api/cmd/db.py) |
 | 数据库模型、序列化与迁移 | [db/models/](../../apps/api/db/models/__init__.py) · [db/serialization.py](../../apps/api/db/serialization.py) · [alembic.ini](../../alembic.ini) |
-| 异步作业与周期任务（Taskiq） | [jobs/broker.py](../../apps/api/jobs/broker.py) · [jobs/async_tasks/](../../apps/api/jobs/async_tasks/__init__.py) · [jobs/scheduled/](../../apps/api/jobs/scheduled/__init__.py) · [workers/runtime.py](../../workers/runtime.py) |
+| 异步作业与周期任务（Taskiq） | [workers/broker.py](../../workers/broker.py) · [workers/async_tasks/](../../workers/async_tasks/__init__.py) · [workers/scheduled/](../../workers/scheduled/__init__.py) · [workers/runtime.py](../../workers/runtime.py) |
 | 枚举与 HTTP Pydantic 契约 | [enums/](../../apps/api/enums/__init__.py) · [schemas/access.py](../../apps/api/schemas/access.py) |
-| 业务逻辑与事务 | [services/access.py](../../apps/api/services/access.py) · [services/templates.py](../../apps/api/services/templates.py) |
+| 业务逻辑与事务 | [services/access.py](../../apps/api/services/access.py) · [services/templates.py](../../apps/api/services/templates.py) · [services/jobs/](../../apps/api/services/jobs/__init__.py) |
 | HTTP 路由控制器（分域子目录） | [routers/system/](../../apps/api/routers/system/__init__.py) · [routers/access/](../../apps/api/routers/access/__init__.py) · [routers/templates/](../../apps/api/routers/templates/__init__.py) · [routers/jobs/](../../apps/api/routers/jobs/__init__.py) |
 | 浏览器前端结构与 TS 枚举/类型 | [app/App.tsx](../../apps/web/src/app/App.tsx) · [core/enums/](../../apps/web/src/core/enums/index.ts) · [core/types/](../../apps/web/src/core/types/access.ts) · [vite.config.ts](../../apps/web/vite.config.ts) |
 | 命令行入口与子命令 | [cli/__main__.py](../../apps/cli/__main__.py) · [cli/client.py](../../apps/cli/client.py) · [CLI 说明](../../apps/cli/README.md) |
@@ -28,9 +28,8 @@ apps/api/
 ├── core/            # settings（分模块配置）、logging、middleware、errors、security、deps
 ├── enums/           # 按业务域拆分的 StrEnum 枚举目录（access.py、templates.py、...）
 ├── db/              # base、session、serialization（ORM<->Schema/分页）、migrations/、models/
-├── jobs/            # Taskiq broker、Outbox 状态机、后台异步任务（async_tasks/）与周期任务（scheduled/）
 ├── schemas/         # 按业务域拆分的 Pydantic HTTP 契约
-├── services/        # 按业务域拆分的业务逻辑与写事务（Worker 复用此层）
+├── services/        # 按业务域拆分的业务逻辑与写事务（含 jobs/ Outbox 状态机，Worker 复用此层）
 └── routers/         # router.py 总分发 + 按业务域分目录（system/、access/、...）
 ```
 

@@ -14,20 +14,22 @@ from apps.api.db.session import get_engine, get_session_factory
 from apps.api.enums.jobs import BackgroundJobStatus
 from apps.api.main import app
 from apps.api.services.access import bootstrap_platform_admin
-from apps.api.jobs import (
-    broker,
+from apps.api.services.jobs import (
     claim_job,
     complete_job,
-    dispatch_pending_outbox_task,
     enqueue_job,
     fail_or_retry_job,
     fetch_due_outbox_events,
-    load_all_job_tasks,
     mark_outbox_dispatched,
     reconcile_expired_leases,
+    workspace_scope_key,
+)
+from workers import (
+    broker,
+    dispatch_pending_outbox_task,
+    load_all_job_tasks,
     register_async_handler,
     unregister_async_handler,
-    workspace_scope_key,
 )
 
 TEST_DATABASE_URL = os.environ.get(

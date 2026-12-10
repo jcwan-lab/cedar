@@ -10,3 +10,4 @@ dist/
 .env.local
 .DS_Store
 .vscode/
+.cedar_storage/

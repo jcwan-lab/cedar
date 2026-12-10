@@ -1,6 +1,6 @@
 # CEDAR 1.0.0 阶段性开发清单与验收清单
 
-**当前进度**：已完成 **Phase 0（底座与三端架构）**、**Phase 1（M1：A1 + T1）**、**Phase 2（M2：W1–W6 + D0）** 以及 **Phase 3（M3：Dialogue 对话图无损往返 G1–G5 + 可视化编辑器）**；下一步进入 **Phase 4（M4：数据集目录继承 A2、数据回归与冻结版本哈希 D1–D5、训练导出）**。
+**当前进度**：已完成 **Phase 0（底座与三端架构）**、**Phase 1（M1：A1 + T1）**、**Phase 2（M2：W1–W6 + D0）**、**Phase 3（M3：Dialogue 对话图无损往返 G1–G5 + 可视化编辑器）** 以及 **Phase 4（M4：本地类 S3 存储、目录继承授权 A2、数据回归与 3 层版本哈希 D1–D3、训练反映射导出 D4、CSV/JSONL 多音频预标注导入 D5）**；下一步进入 **Phase 5（M5：Argo Workflows 原生评估与溯源 E1–E5 + A3）**。
 
 **开发节奏约定**：每个切片按「**Contracts → API (+ Worker) → CLI / Web → 完整验证**」推进；不强制所有功能三端 1:1 镜像，但**凡是本切片标记涉及的端，全部跑通验收项并留存验证命令后才算完成**。
 
@@ -14,7 +14,7 @@
 | **Phase 1** | 账号权限、模板发布与批次 | A1 · T1 | Contracts / API / Web / CLI | ✅ 核心闭环已验收（待补一次性邀请凭据与人工浏览器巡检） |
 | **Phase 2** | 标注流转、并发租约与审核退回 | W1–W6 · D0 | API / Web / CLI | ✅ 已完成并验收 |
 | **Phase 3** | Dialogue 对话图编辑器与无损往返 | G1–G6 | Contracts / API / Web / CLI | ✅ G1–G5 与可视化编辑器已完成验收（大图性能基准 G6 待后续压测补录） |
-| **Phase 4** | 公共草稿、数据集回归、目录授权与导出 | D0–D5 · A2 | API / Worker / Web / CLI | ⬜ 待开始 |
+| **Phase 4** | 公共草稿、数据集回归、目录授权与导出 | D0–D5 · A2 | Contracts / API / Web / CLI | ✅ 已完成并验收 |
 | **Phase 5** | Argo Workflows 原生评估与溯源 | E1–E5 · A3 | Contracts / API / Worker / Web / CLI | ⬜ 待开始 |
 | **Phase 6** | 双语闭环、安全隔离与端到端总演练 | L1–L3 · P1 · E2E | 全端 | ⬜ 待开始 |
 
@@ -104,17 +104,17 @@
 ## Phase 4 · 公共草稿、数据集回归、目录授权与导出（M4：D0–D5 + A2）
 
 ### 开发清单
-- [ ] **4.1 基础设施**：`apps/api/core/storage.py`（S3 签名上传/下载抽象）、`apps/api/services/drafts.py`（Annotation 与 Dataset 公共草稿）、PostgreSQL Outbox 与统一作业表（`workers/tasks/`）
-- [ ] **4.2 目录继承授权（A2）**：数据集目录树、显式成员登记、祖先补授预览、父删同事务收后代、移动目录无环校验与重鉴权
-- [ ] **4.3 数据回归与冻结版本（D1–D3）**：同模板幂等回归、冻结版本清单与版本哈希（[version-hash.md](version-hash.md)）、训练/测试拆分交集检测
-- [ ] **4.4 训练导出与预标注交换（D4–D5）**：登记外部训练方案与 Worker 异步生成导出包、全注册控件的字段映射与预标注回显
-- [ ] **4.5 CLI & Web**：数据集目录树、回归操作、版本对比与导出；CLI 上传/导出/校验命令
+- [x] **4.1 基础设施**：`apps/api/core/storage.py`（本地类 S3 文件系统对象存储 `.cedar_storage/` + HMAC-SHA256 签名下载 URL）、`apps/api/services/drafts.py`（Annotation 与 Dataset 公共草稿）、PostgreSQL Outbox 与 Taskiq 作业架构（`apps/api/workers/`）
+- [x] **4.2 目录继承授权（A2）**：数据集目录树（`services/datasets/folders.py`）、新建子目录空成员、授子自动补授缺失祖先并返回 `auto_granted_ancestor_ids`、撤父同事务级联收后代、移动目录无环校验（`409 datasets.folder_cycle`）与全祖先链访问守卫
+- [x] **4.3 数据回归与冻结版本（D1–D3）**：同模板幂等回归（拒绝跨模板/未终审，旧修订不倒退）、3 层内容寻址 SHA-256 哈希（`packages/contracts/datasets.py`，递归归一化单/多音频 `sha256`）、版本派生链（`parent_version_id`）与 `split_batch_id` 训练/测试交集拦截（`409 datasets.split_overlap`）
+- [x] **4.4 训练导出与预标注交换（D4–D5）**：登记外部训练方案、反映射导出（`join` / `scale` / `enum_map` → JSONL / CSV 写入本地 S3 并签发限时下载 URL）、JSONL 与 CSV（显式 `split` 分隔符拆分多音频并绑定本地 S3 媒体）预标注预览/导入与领取回显
+- [x] **4.5 CLI & Web**：Web 数据集目录树、建集、发布版本与反映射导出页（`features/datasets/DatasetsView.tsx`）；CLI `cedar dataset list/publish/export`
 
 ### 验收清单
-- [ ] **D0**：Annotation 与 Dataset 调用同一草稿函数，跨模块隔离、并发保存与提交失败回滚通过
-- [ ] **D1–D3**：跨模板整批拒绝、重复回归幂等、旧请求不倒退修订；更新修订后历史版本哈希不变；训练/测试拆分检出交集
-- [ ] **D4–D5**：导出可追回训练方案、成员清单与摘要；所有已注册控件覆盖上传 → 映射 → 预标注回显 → 保存重载
-- [ ] **A2**：父目录撤权、兄弟目录隔离与跨工作区 ID 在列表、总数、详情、下载与 CLI 上一致生效
+- [x] **D0**：Annotation 与 Dataset 调用同一草稿函数，跨模块隔离、并发保存与提交失败回滚通过
+- [x] **D1–D3**：跨模板整批拒绝、重复回归幂等、旧请求不倒退修订；更新/派生新版本后历史冻结版本 `manifest_digest` 不变；重排字段键或迁移媒体 `storage_key`（同 `sha256`）摘要不变，改 1 字符或交换多音频顺序摘要变化；训练/测试拆分检出交集
+- [x] **D4–D5**：CSV `a.wav|b.wav` 经 `split + bind_media` 预标注导入（预览不写库、确认后领取回显双音频与预标注）→ 审核回归 → 冻结版本 → 反映射导出回外部 CSV，签名 URL 下载 SHA-256 与 `artifact_digest` 一致，篡改签名返回 403
+- [x] **A2**：父目录撤权、兄弟目录隔离与无权下载在列表、`total`、详情、版本、导出重签与 CLI 上一致返回 404/过滤
 
 ---
 

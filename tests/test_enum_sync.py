@@ -7,6 +7,7 @@ import pytest
 
 from apps.api.core.settings import clear_settings_cache, get_settings
 from apps.api.enums.access import AccessErrorCode, ClientType, ModuleKey
+from apps.api.enums.datasets import DatasetErrorCode, DatasetPurpose, ExportFormat, ExportStatus
 from apps.api.enums.jobs import BackgroundJobStatus, JobErrorCode, OutboxStatus
 from apps.api.enums.templates import (
     TemplateErrorCode,
@@ -31,6 +32,7 @@ WEB_ACCESS_ENUMS = ROOT / "apps" / "web" / "src" / "core" / "enums" / "access.ts
 WEB_TEMPLATE_ENUMS = ROOT / "apps" / "web" / "src" / "core" / "enums" / "templates.ts"
 WEB_JOB_ENUMS = ROOT / "apps" / "web" / "src" / "core" / "enums" / "jobs.ts"
 WEB_WORKFLOW_ENUMS = ROOT / "apps" / "web" / "src" / "core" / "enums" / "workflow.ts"
+WEB_DATASET_ENUMS = ROOT / "apps" / "web" / "src" / "core" / "enums" / "datasets.ts"
 
 
 def _extract_ts_object_values(source: str, const_name: str) -> set[str]:
@@ -83,6 +85,15 @@ def test_workflow_enums_stay_in_sync_between_api_and_web() -> None:
     assert _extract_ts_object_values(ts_source, "WORKFLOW_ERROR_CODES") == {v.value for v in WorkflowErrorCode}
 
 
+def test_dataset_enums_stay_in_sync_between_api_and_web() -> None:
+    ts_source = WEB_DATASET_ENUMS.read_text(encoding="utf-8")
+
+    assert _extract_ts_object_values(ts_source, "DATASET_PURPOSES") == {v.value for v in DatasetPurpose}
+    assert _extract_ts_object_values(ts_source, "EXPORT_FORMATS") == {v.value for v in ExportFormat}
+    assert _extract_ts_object_values(ts_source, "EXPORT_STATUSES") == {v.value for v in ExportStatus}
+    assert _extract_ts_object_values(ts_source, "DATASET_ERROR_CODES") == {v.value for v in DatasetErrorCode}
+
+
 def test_modular_settings_reads_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CEDAR_DATABASE_URL", "postgresql+psycopg://u:p@localhost:5432/custom")
     monkeypatch.setenv("CEDAR_WEB_SESSION_TTL_HOURS", "24")
@@ -118,5 +129,5 @@ def test_cli_zipapp_runs_standalone_outside_repo(tmp_path: Path) -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    for cmd in ("health", "login", "whoami", "workspace", "logout", "template", "task", "dialogue"):
+    for cmd in ("health", "login", "whoami", "workspace", "logout", "template", "task", "dialogue", "dataset"):
         assert cmd in proc.stdout

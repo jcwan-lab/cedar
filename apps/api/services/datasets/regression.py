@@ -1,0 +1,436 @@
+"""Dataset creation, idempotent revision regression, frozen version publishing, and split overlap checks (D1-D3)."""
+
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from apps.api.core.errors import DatasetError, TemplateError
+from apps.api.db.models.datasets import (
+    Dataset,
+    DatasetMember,
+    DatasetVersion,
+    VersionMember,
+)
+from apps.api.db.models.dialogue import GraphRevision
+from apps.api.db.models.templates import Template, TemplateVersion
+from apps.api.db.models.workflow import AcceptedItem, AnnotationRevision, SourceItem
+from apps.api.enums.datasets import DatasetErrorCode, DatasetPurpose
+from apps.api.enums.templates import TemplateErrorCode, TemplateOwnership, TemplateRendererKey
+from apps.api.schemas.datasets import (
+    DatasetListResponse,
+    DatasetMemberResponse,
+    DatasetResponse,
+    DatasetVersionResponse,
+    VersionMemberResponse,
+)
+from apps.api.services.datasets.folders import assert_folder_access, get_accessible_folder_ids
+from packages.contracts.datasets import (
+    MANIFEST_HASH_RULE,
+    compute_manifest_digest,
+    compute_sample_digest,
+)
+
+
+def _to_dataset_response(db: Session, ds: Dataset) -> DatasetResponse:
+    count = db.scalar(select(func.count(DatasetMember.id)).where(DatasetMember.dataset_id == ds.id)) or 0
+    return DatasetResponse(
+        id=ds.id,
+        workspace_id=ds.workspace_id,
+        folder_id=ds.folder_id,
+        template_id=ds.template_id,
+        name=ds.name,
+        description=ds.description,
+        member_count=count,
+        created_at=ds.created_at,
+    )
+
+
+def create_dataset(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    folder_id: UUID,
+    template_id: UUID,
+    name: str,
+    description: str = "",
+) -> DatasetResponse:
+    assert_folder_access(db, workspace_id, user_id, folder_id)
+    tpl = db.scalar(
+        select(Template).where(
+            Template.id == template_id,
+            or_(Template.workspace_id == workspace_id, Template.ownership == TemplateOwnership.SYSTEM.value),
+        )
+    )
+    if tpl is None:
+        raise TemplateError(404, TemplateErrorCode.TEMPLATE_NOT_FOUND, "Template not found")
+
+    ds = Dataset(
+        workspace_id=workspace_id,
+        folder_id=folder_id,
+        template_id=tpl.id,
+        name=name.strip(),
+        description=description,
+        created_by=user_id,
+    )
+    db.add(ds)
+    db.commit()
+    return _to_dataset_response(db, ds)
+
+
+def list_datasets(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    folder_id: UUID | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> DatasetListResponse:
+    """Filter by accessible folders BEFORE pagination and count (A2)."""
+    visible_folders = get_accessible_folder_ids(db, workspace_id, user_id)
+    if folder_id is not None:
+        visible_folders = visible_folders & {folder_id}
+    if not visible_folders:
+        return DatasetListResponse(total=0, items=[])
+
+    base_stmt = select(Dataset).where(
+        Dataset.workspace_id == workspace_id,
+        Dataset.folder_id.in_(visible_folders),
+    )
+    total = db.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0
+    rows = list(db.scalars(base_stmt.order_by(Dataset.created_at.asc()).limit(limit).offset(offset)).all())
+    return DatasetListResponse(total=total, items=[_to_dataset_response(db, r) for r in rows])
+
+
+def get_dataset(db: Session, workspace_id: UUID, user_id: UUID, dataset_id: UUID) -> DatasetResponse:
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+    return _to_dataset_response(db, ds)
+
+
+def regress_revisions(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+    accepted_revision_ids: list[UUID],
+) -> list[DatasetMemberResponse]:
+    """Regress accepted revisions into a same-template dataset (D1).
+
+    Rejects whole batch on any cross-template or unaccepted revision.
+    Idempotent on identical revision; never rolls back a member to an older revision.
+    """
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    errors: list[dict[str, Any]] = []
+    validated: list[tuple[SourceItem, AnnotationRevision]] = []
+
+    for rev_id in accepted_revision_ids:
+        rev = db.scalar(
+            select(AnnotationRevision).where(
+                AnnotationRevision.id == rev_id,
+                AnnotationRevision.workspace_id == workspace_id,
+            )
+        )
+        if rev is None:
+            errors.append({"revision_id": str(rev_id), "code": DatasetErrorCode.NOT_ACCEPTED.value, "message": "Revision not found"})
+            continue
+
+        accepted = db.scalar(
+            select(AcceptedItem).where(
+                AcceptedItem.workspace_id == workspace_id,
+                AcceptedItem.source_item_id == rev.source_item_id,
+                AcceptedItem.accepted_revision_id == rev.id,
+            )
+        )
+        if accepted is None:
+            errors.append(
+                {
+                    "revision_id": str(rev_id),
+                    "code": DatasetErrorCode.NOT_ACCEPTED.value,
+                    "message": "Revision has not passed final review acceptance",
+                }
+            )
+            continue
+
+        tpl_ver = db.get(TemplateVersion, rev.template_version_id)
+        if tpl_ver is None or tpl_ver.template_id != ds.template_id:
+            errors.append(
+                {
+                    "revision_id": str(rev_id),
+                    "code": DatasetErrorCode.TEMPLATE_MISMATCH.value,
+                    "message": "Revision template_id does not match target dataset template_id",
+                }
+            )
+            continue
+
+        src = db.get(SourceItem, rev.source_item_id)
+        if src is None:
+            errors.append({"revision_id": str(rev_id), "code": DatasetErrorCode.NOT_ACCEPTED.value, "message": "Source item missing"})
+            continue
+
+        validated.append((src, rev))
+
+    if errors:
+        code = (
+            DatasetErrorCode.TEMPLATE_MISMATCH
+            if any(e["code"] == DatasetErrorCode.TEMPLATE_MISMATCH.value for e in errors)
+            else DatasetErrorCode.NOT_ACCEPTED
+        )
+        raise DatasetError(422, code, "Regression rejected: one or more revisions are ineligible", details=errors)
+
+    for src, rev in validated:
+        existing = db.scalar(
+            select(DatasetMember)
+            .where(DatasetMember.dataset_id == ds.id, DatasetMember.source_item_id == src.id)
+            .with_for_update()
+        )
+        if existing is None:
+            db.add(
+                DatasetMember(
+                    workspace_id=workspace_id,
+                    dataset_id=ds.id,
+                    source_item_id=src.id,
+                    accepted_revision_id=rev.id,
+                    accepted_revision_created_at=rev.created_at,
+                    regressed_by=user_id,
+                )
+            )
+        else:
+            # Never regress backwards to an older revision
+            if rev.id != existing.accepted_revision_id and rev.created_at >= existing.accepted_revision_created_at:
+                existing.accepted_revision_id = rev.id
+                existing.accepted_revision_created_at = rev.created_at
+                existing.regressed_by = user_id
+
+    db.commit()
+
+    rows = db.execute(
+        select(DatasetMember, SourceItem)
+        .join(SourceItem, SourceItem.id == DatasetMember.source_item_id)
+        .where(DatasetMember.dataset_id == ds.id)
+        .order_by(SourceItem.stable_sample_key.asc())
+    ).all()
+    return [
+        DatasetMemberResponse(
+            dataset_id=m.dataset_id,
+            source_item_id=m.source_item_id,
+            stable_sample_key=s.stable_sample_key,
+            accepted_revision_id=m.accepted_revision_id,
+            accepted_revision_created_at=m.accepted_revision_created_at,
+        )
+        for m, s in rows
+    ]
+
+
+def _load_frozen_annotation_payload(db: Session, rev: AnnotationRevision, tpl_ver: TemplateVersion) -> tuple[dict[str, Any], bool]:
+    is_dialogue = tpl_ver.renderer_key == TemplateRendererKey.DIALOGUE_GRAPH.value
+    if is_dialogue:
+        graph_rev = db.get(GraphRevision, rev.id)
+        if graph_rev is not None:
+            return {"graph": dict(graph_rev.graph_snapshot)}, True
+    return dict(rev.payload), False
+
+
+def publish_dataset_version(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+    purpose: DatasetPurpose,
+    parent_version_id: UUID | None = None,
+    split_batch_id: str | None = None,
+    split_seed: int | None = None,
+    selection_criteria: dict[str, Any] | None = None,
+    source_item_ids: list[UUID] | None = None,
+) -> DatasetVersionResponse:
+    """Freeze members, compute 3-layer SHA-256 digests, and check train/test split overlap (D2, D3)."""
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    stmt = (
+        select(DatasetMember, SourceItem, AnnotationRevision, TemplateVersion)
+        .join(SourceItem, SourceItem.id == DatasetMember.source_item_id)
+        .join(AnnotationRevision, AnnotationRevision.id == DatasetMember.accepted_revision_id)
+        .join(TemplateVersion, TemplateVersion.id == AnnotationRevision.template_version_id)
+        .where(DatasetMember.dataset_id == ds.id)
+    )
+    if source_item_ids is not None:
+        stmt = stmt.where(DatasetMember.source_item_id.in_(source_item_ids))
+    member_rows = list(db.execute(stmt).all())
+    if not member_rows:
+        raise DatasetError(422, DatasetErrorCode.EMPTY_MEMBERS, "Cannot publish a dataset version with zero members")
+
+    # D3: check sample key overlap within the same split_batch_id
+    candidate_keys = {src.stable_sample_key for _, src, _, _ in member_rows}
+    if split_batch_id:
+        existing_split_keys = set(
+            db.scalars(
+                select(VersionMember.stable_sample_key)
+                .join(DatasetVersion, DatasetVersion.id == VersionMember.version_id)
+                .where(
+                    DatasetVersion.workspace_id == workspace_id,
+                    DatasetVersion.split_batch_id == split_batch_id,
+                )
+            ).all()
+        )
+        overlap = sorted(candidate_keys & existing_split_keys)
+        if overlap:
+            raise DatasetError(
+                409,
+                DatasetErrorCode.SPLIT_OVERLAP,
+                f"Train/test split overlap detected for split_batch_id '{split_batch_id}'",
+                details=[{"stable_sample_key": k} for k in overlap],
+            )
+
+    template_version_ids = sorted({str(tv.id) for _, _, _, tv in member_rows})
+    template_ver_label = ",".join(str(v) for v in sorted({tv.version for _, _, _, tv in member_rows}))
+
+    computed_members: list[tuple[SourceItem, AnnotationRevision, TemplateVersion, str]] = []
+    manifest_pairs: list[tuple[str, str]] = []
+    for _dm, src, rev, tv in member_rows:
+        ann_payload, is_dialogue = _load_frozen_annotation_payload(db, rev, tv)
+        sample_digest = compute_sample_digest(
+            input_payload=dict(src.input_payload),
+            annotation_payload=ann_payload,
+            is_dialogue_graph=is_dialogue,
+        )
+        computed_members.append((src, rev, tv, sample_digest))
+        manifest_pairs.append((src.stable_sample_key, sample_digest))
+
+    manifest_digest = compute_manifest_digest(
+        purpose=purpose.value,
+        template_id=str(ds.template_id),
+        template_version=template_ver_label,
+        members=manifest_pairs,
+        rule_version=MANIFEST_HASH_RULE,
+    )
+
+    max_ver = db.scalar(select(func.max(DatasetVersion.version_number)).where(DatasetVersion.dataset_id == ds.id)) or 0
+    version = DatasetVersion(
+        workspace_id=workspace_id,
+        dataset_id=ds.id,
+        version_number=max_ver + 1,
+        purpose=purpose.value,
+        parent_version_id=parent_version_id,
+        split_batch_id=split_batch_id,
+        split_seed=split_seed,
+        selection_criteria=selection_criteria or {},
+        template_id=ds.template_id,
+        template_version_ids=template_version_ids,
+        manifest_digest=manifest_digest,
+        rule_version=MANIFEST_HASH_RULE,
+        published_by=user_id,
+    )
+    db.add(version)
+    db.flush()
+
+    member_dtos: list[VersionMemberResponse] = []
+    for src, rev, tv, sample_digest in sorted(computed_members, key=lambda x: x[0].stable_sample_key.encode("utf-8")):
+        vm = VersionMember(
+            version_id=version.id,
+            source_item_id=src.id,
+            stable_sample_key=src.stable_sample_key,
+            accepted_revision_id=rev.id,
+            template_version_id=tv.id,
+            input_artifact_digest=src.input_artifact_digest,
+            sample_digest=sample_digest,
+        )
+        db.add(vm)
+        member_dtos.append(
+            VersionMemberResponse(
+                source_item_id=src.id,
+                stable_sample_key=src.stable_sample_key,
+                accepted_revision_id=rev.id,
+                previous_revision_id=rev.previous_revision_id,
+                template_version_id=tv.id,
+                input_artifact_digest=src.input_artifact_digest,
+                sample_digest=sample_digest,
+            )
+        )
+
+    db.commit()
+    return DatasetVersionResponse(
+        id=version.id,
+        workspace_id=version.workspace_id,
+        dataset_id=version.dataset_id,
+        version_number=version.version_number,
+        purpose=DatasetPurpose(version.purpose),
+        parent_version_id=version.parent_version_id,
+        split_batch_id=version.split_batch_id,
+        split_seed=version.split_seed,
+        selection_criteria=dict(version.selection_criteria),
+        template_id=version.template_id,
+        template_version_ids=list(version.template_version_ids),
+        manifest_digest=version.manifest_digest,
+        rule_version=version.rule_version,
+        member_count=len(member_dtos),
+        members=member_dtos,
+        created_at=version.created_at,
+    )
+
+
+def get_dataset_version(
+    db: Session,
+    workspace_id: UUID,
+    user_id: UUID,
+    version_id: UUID,
+) -> DatasetVersionResponse:
+    row = db.execute(
+        select(DatasetVersion, Dataset)
+        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+        .where(DatasetVersion.id == version_id, DatasetVersion.workspace_id == workspace_id)
+    ).one_or_none()
+    if row is None:
+        raise DatasetError(404, DatasetErrorCode.VERSION_NOT_FOUND, "Dataset version not found")
+    version, ds = row
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    vms = db.execute(
+        select(VersionMember, AnnotationRevision)
+        .join(AnnotationRevision, AnnotationRevision.id == VersionMember.accepted_revision_id)
+        .where(VersionMember.version_id == version.id)
+        .order_by(VersionMember.stable_sample_key.asc())
+    ).all()
+    members = [
+        VersionMemberResponse(
+            source_item_id=vm.source_item_id,
+            stable_sample_key=vm.stable_sample_key,
+            accepted_revision_id=vm.accepted_revision_id,
+            previous_revision_id=rev.previous_revision_id,
+            template_version_id=vm.template_version_id,
+            input_artifact_digest=vm.input_artifact_digest,
+            sample_digest=vm.sample_digest,
+        )
+        for vm, rev in vms
+    ]
+    return DatasetVersionResponse(
+        id=version.id,
+        workspace_id=version.workspace_id,
+        dataset_id=version.dataset_id,
+        version_number=version.version_number,
+        purpose=DatasetPurpose(version.purpose),
+        parent_version_id=version.parent_version_id,
+        split_batch_id=version.split_batch_id,
+        split_seed=version.split_seed,
+        selection_criteria=dict(version.selection_criteria),
+        template_id=version.template_id,
+        template_version_ids=list(version.template_version_ids),
+        manifest_digest=version.manifest_digest,
+        rule_version=version.rule_version,
+        member_count=len(members),
+        members=members,
+        created_at=version.created_at,
+    )

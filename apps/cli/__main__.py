@@ -2,7 +2,7 @@ import argparse
 from urllib.request import urlopen
 
 from apps.cli.client import api_request
-from apps.cli.commands import auth, dialogue, health, tasks, templates, workspace
+from apps.cli.commands import auth, datasets, dialogue, health, tasks, templates, workspace
 
 
 def main() -> int:
@@ -15,6 +15,7 @@ def main() -> int:
     templates.register(commands)
     tasks.register(commands)
     dialogue.register(commands)
+    datasets.register(commands)
 
     args = parser.parse_args()
     if args.command == "health":
@@ -49,6 +50,13 @@ def main() -> int:
             return dialogue.run_diff(args, request_fn=api_request)
         if args.dialogue_command == "export":
             return dialogue.run_export(args, request_fn=api_request)
+    if args.command == "dataset":
+        if args.dataset_command == "list":
+            return datasets.run_list(args, request_fn=api_request)
+        if args.dataset_command == "publish":
+            return datasets.run_publish(args, request_fn=api_request)
+        if args.dataset_command == "export":
+            return datasets.run_export(args, request_fn=api_request)
     return 1
 
 

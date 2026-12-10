@@ -88,10 +88,12 @@ class AuthSettings:
 class StorageSettings:
     endpoint_url: str | None = None
     region: str | None = None
-    bucket: str | None = None
+    bucket: str = "cedar-local"
     access_key_id: str | None = None
     secret_access_key: str | None = None
     presign_ttl_seconds: int = 900
+    local_root: str = ".cedar_storage"
+    signing_secret: str = "cedar-local-dev-storage-secret"
 
     @property
     def is_configured(self) -> bool:
@@ -102,10 +104,12 @@ class StorageSettings:
         return cls(
             endpoint_url=os.environ.get("CEDAR_S3_ENDPOINT_URL") or None,
             region=os.environ.get("CEDAR_S3_REGION") or None,
-            bucket=os.environ.get("CEDAR_S3_BUCKET") or None,
+            bucket=os.environ.get("CEDAR_S3_BUCKET") or "cedar-local",
             access_key_id=os.environ.get("CEDAR_S3_ACCESS_KEY_ID") or None,
             secret_access_key=os.environ.get("CEDAR_S3_SECRET_ACCESS_KEY") or None,
             presign_ttl_seconds=_env_int("CEDAR_S3_PRESIGN_TTL_SECONDS", 900),
+            local_root=os.environ.get("CEDAR_LOCAL_STORAGE_ROOT") or ".cedar_storage",
+            signing_secret=os.environ.get("CEDAR_STORAGE_SIGNING_SECRET") or "cedar-local-dev-storage-secret",
         )
 
 

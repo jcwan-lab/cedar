@@ -7,6 +7,15 @@ from apps.api.db.models.access import (
     WorkspaceModuleGrant,
 )
 
+from apps.api.db.models.datasets import (
+    Dataset,
+    DatasetFolder,
+    DatasetFolderMember,
+    DatasetMember,
+    DatasetVersion,
+    ExportRecord,
+    VersionMember,
+)
 from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.jobs import BackgroundJob, OutboxEvent
 from apps.api.db.models.templates import Batch, Project, Template, TemplateVersion
@@ -37,8 +46,14 @@ __all__ = [
     "BackgroundJob",
     "Batch",
     "BatchStep",
+    "Dataset",
+    "DatasetFolder",
+    "DatasetFolderMember",
+    "DatasetMember",
+    "DatasetVersion",
     "DraftHead",
     "DraftVersion",
+    "ExportRecord",
     "GraphRevision",
     "OutboxEvent",
     "Project",
@@ -51,6 +66,7 @@ __all__ = [
     "Template",
     "TemplateVersion",
     "User",
+    "VersionMember",
     "WorkItem",
     "WorkItemSkip",
     "WorkflowIdempotency",

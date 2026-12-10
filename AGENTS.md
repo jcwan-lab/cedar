@@ -14,25 +14,25 @@
 
 ## 理解需求与设计
 
-- 找迭代范围和验收条件 → [版本计划](harness/plan/README.md)
-- 查“数据回归”等项目术语 → [业务领域](harness/domains/README.md)
-- 找模块、源码入口和调用关系 → [代码地图](harness/architecture/README.md)
-- 查一个字段由谁写、谁读取 → [接口与交换格式](harness/contracts/README.md)
-- 查方案为什么这样选 → [架构决策](harness/decisions/README.md)
+- **[版本计划](harness/plan/README.md)**：查当前版本（1.0.0）的迭代范围、领域设计与验收条件；跨会话开发时，也在这里查看或记录已完成项、关键决定和验证证据。
+- **[业务领域](harness/domains/README.md)**：查 CEDAR 专用术语（如 `Template / Dialogue`、`Project / Batch / Step`、数据回归、`DatasetVersion`、`Runner / EvaluationRun`）的准确含义及对应设计文档。
+- **[代码地图](harness/architecture/README.md)**：查 `apps/api`、`apps/web`、`apps/cli` 与 `packages/contracts` 的源码入口、三端目录结构、分层依赖方向和调用关系。
+- **[接口与交换格式](harness/contracts/README.md)**：改字段或数据格式前，查 HTTP API（`/openapi.json`）、对话图往返格式、评估工作流产物的定义位置，以及读写双方路径。
+- **[架构决策](harness/decisions/README.md)**：查跨版本技术选型（ADR，如后台作业采用 Taskiq）的背景、备选方案、取舍理由与代价；需要替代既有方案时在这里新增记录。
 
 ## 实现与验证
 
-- 写代码、做评审 → [工程约定](harness/rules/engineering.md)
-- 判断改动风险和人工检查点 → [RZ 分级](harness/boundaries/README.md)
-- 启动本地服务、检查热重载 → [开发脚本](dev/README.md)
-- 选择本地验证命令 → [验证指南](harness/workflows/verification.md)
-- 寻找可复用的多步操作 → [项目技能](.agents/skills/README.md)
-- 确认哪些检查会自动触发 → [自动检查](harness/hooks/README.md)
+- **[工程约定](harness/rules/engineering.md)**：写代码与评审的统一规范，涵盖 Python/TS 枚举与严格类型边界（`CedarInputSchema` / `CedarSchema`）、`routers → services → db` 单向分层、跨模块改动要求与产品语言规范。
+- **[RZ 分级](harness/boundaries/README.md)**：动手前评估改动风险等级（RZ-0 至 RZ-3）与对应人工检查点，明确哪些变更需要维护者评审（RZ-2）或事前方案与执行授权（RZ-3）。
+- **[开发脚本](dev/README.md)**：本地源码开发入口，说明首次依赖准备、用 `./dev/start.sh` 启动 API/Web 热重载，以及加 `--with-jobs` 联调 RabbitMQ Worker 与 Scheduler。
+- **[验证指南](harness/workflows/verification.md)**：按改动层（文档路由、API、Web、CLI、跨服务）选择本地验证命令与必走联调路径，并说明交付时需附带的验证证据。
+- **[项目技能](.agents/skills/README.md)**：查找仓库内可复用的多步操作技能（`<技能名>/SKILL.md` 及其配套脚本与示例）。
+- **[自动检查](harness/hooks/README.md)**：确认哪些检查由 CI 或工具自动触发（如定期运行的文档路由与健康接口巡检工作流），以及如何本地复跑和登记新的 Hook。
 
 ## 排障与维护
 
-- 根据故障现象排查 → [运行手册](harness/runbooks/README.md)
-- 审查代码或文档漂移、跟进技术债 → [质量巡检](harness/quality/README.md)
-- 验证 Agent 是否找对资料、按指令行动 → [Agent 行为评测](harness/evals/README.md)
+- **[运行手册](harness/runbooks/README.md)**：按故障现象定位问题（如 Web 显示 API 无法连接时，用 `apps.cli health` 与 Vite 代理配置逐段排查并记录结果）。
+- **[质量巡检](harness/quality/README.md)**：审查代码或文档漂移、执行巡检规程、跟进技术债记录与核对黄金原则，并查看当前自动化测试证据。
+- **[Agent 行为评测](harness/evals/README.md)**：调整路由、规则或技能后，用标准复跑样例验证 Coding Agent 是否找对资料、基于源码作答且按指令行动（区别于平台自身的模型评估）。
 
 新增一级目录时，在这里补一条“什么时候读”的路由。

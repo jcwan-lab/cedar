@@ -1,0 +1,72 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.orm import Session
+
+from apps.api.core.deps import require_platform_admin
+from apps.api.db.session import get_db
+from apps.api.schemas.access import (
+    CreateUserRequest,
+    CreateWorkspaceRequest,
+    ResetPasswordRequest,
+    UserProfile,
+    WorkspaceResponse,
+)
+from apps.api.services.access import (
+    AuthenticatedContext,
+    create_user,
+    create_workspace,
+    deactivate_user,
+    reset_user_password,
+)
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.post("/users", response_model=UserProfile, status_code=status.HTTP_201_CREATED)
+def post_create_user(
+    payload: CreateUserRequest,
+    auth: Annotated[AuthenticatedContext, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> UserProfile:
+    return create_user(
+        db=db,
+        actor_user_id=auth.user.id,
+        username=payload.username,
+        password=payload.password,
+        is_platform_admin=payload.is_platform_admin,
+    )
+
+
+@router.post("/users/{user_id}/deactivate", response_model=UserProfile)
+def post_deactivate_user(
+    user_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> UserProfile:
+    return deactivate_user(db=db, actor_user_id=auth.user.id, target_user_id=user_id)
+
+
+@router.post("/users/{user_id}/reset-password", response_model=UserProfile)
+def post_reset_password(
+    user_id: UUID,
+    payload: ResetPasswordRequest,
+    auth: Annotated[AuthenticatedContext, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> UserProfile:
+    return reset_user_password(
+        db=db,
+        actor_user_id=auth.user.id,
+        target_user_id=user_id,
+        new_password=payload.password,
+    )
+
+
+@router.post("/workspaces", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)
+def post_create_workspace(
+    payload: CreateWorkspaceRequest,
+    auth: Annotated[AuthenticatedContext, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> WorkspaceResponse:
+    return create_workspace(db=db, actor_user_id=auth.user.id, slug=payload.slug, name=payload.name)

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="s9a" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF6B6B"/>
+      <stop offset="50%" stop-color="#D946EF"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="bg9a" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF5F5"/>
+      <stop offset="100%" stop-color="#F5F3FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg9a)"/>
+  <!-- Outer main C arc -->
+  <path d="M178 82 A68 68 0 1 0 178 174" fill="none" stroke="url(#s9a)" stroke-width="26" stroke-linecap="round"/>
+  <!-- Inner subtle revision arc -->
+  <path d="M154 102 A38 38 0 1 0 154 154" fill="none" stroke="url(#s9a)" stroke-width="12" stroke-linecap="round" opacity="0.55"/>
+  <!-- Anchor node -->
+  <circle cx="178" cy="128" r="15" fill="#FF6B6B"/>
+</svg>

@@ -1,0 +1,16 @@
+:root {
+  --cedar-bg: #faf9fc;
+  --cedar-surface: #ffffff;
+  --cedar-surface-muted: #f3f1f8;
+  --cedar-border: #e7e5f0;
+  --cedar-text: #1e1b2e;
+  --cedar-text-muted: #64607a;
+  --cedar-primary: #6366f1;
+  --cedar-primary-hover: #4f46e5;
+  --cedar-primary-soft: #eef2ff;
+  --cedar-accent: #ff6b6b;
+  --cedar-success: #10b981;
+  --cedar-warning: #f59e0b;
+  --cedar-danger: #ef4444;
+  --cedar-info: #0ea5e9;
+}

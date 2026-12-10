@@ -1,0 +1,147 @@
+# CEDAR 1.0.0 阶段性开发清单与验收清单
+
+**当前进度**：已完成 **Phase 0（底座与三端架构）** 与 **Phase 1（M1：A1 账号权限 + T1 模板发布与批次）** 的三端核心开发与自动验收；下一步按计划进入 **Phase 2（M2：标注流转、并发租约与审核退回）**（开工前先确认工作台默认布局）。
+
+**开发节奏约定**：每个切片按「**Contracts → API (+ Worker) → CLI / Web → 完整验证**」推进；不强制所有功能三端 1:1 镜像，但**凡是本切片标记涉及的端，全部跑通验收项并留存验证命令后才算完成**。
+
+---
+
+## 总览路线图
+
+| 阶段 | 里程碑 | 对应验收编号 | 涉及端 | 当前状态 |
+| --- | --- | --- | --- | --- |
+| **Phase 0** | 工程底座、三端架构与持久化 | M0 | API / Web / CLI / DB | ✅ 已完成并验收 |
+| **Phase 1** | 账号权限、模板发布与批次 | A1 · T1 | Contracts / API / Web / CLI | ✅ 核心闭环已验收（待补一次性邀请凭据与人工浏览器巡检） |
+| **Phase 2** | 标注流转、并发租约与审核退回 | W1–W6 | API / Web（CLI 按需） | ⬜ 待开始 |
+| **Phase 3** | Dialogue 对话图编辑器与无损往返 | G1–G6 | Contracts / API / Web / CLI | ⬜ 待开始 |
+| **Phase 4** | 公共草稿、数据集回归、目录授权与导出 | D0–D5 · A2 | API / Worker / Web / CLI | ⬜ 待开始 |
+| **Phase 5** | Argo Workflows 原生评估与溯源 | E1–E5 · A3 | Contracts / API / Worker / Web / CLI | ⬜ 待开始 |
+| **Phase 6** | 双语闭环、安全隔离与端到端总演练 | L1–L3 · P1 · E2E | 全端 | ⬜ 待开始 |
+
+---
+
+## Phase 0 · 工程底座与三端架构（M0）
+
+### 开发清单
+- [x] Python `.venv`（CPython 3.12）与本地 PostgreSQL 16（`cedar` / `cedar_test`）
+- [x] `apps/api` 分层目录（`core/settings.py`、`enums/`、`db/`、`schemas/`、`services/`、`routers/router.py` 分域分发）
+- [x] `apps/cli` 零第三方依赖分层（`client.py`、`config.py`、`commands/`）与 `zipapp` 单文件打包（`cedar-cli.pyz`）
+- [x] `apps/web` 方案 9A 配色体系与 `core/enums/`、`core/types/` 严格类型结构
+- [x] `deploy/api.Dockerfile` 与 `deploy/web.Dockerfile` 打包对齐
+- [x] 本机安装 Node.js 并验证 `apps/web` 的 `npm ci && npm run build`
+
+### 验收清单
+- [x] `alembic upgrade head` 与 `downgrade` 在真实 PostgreSQL 上往返无错
+- [x] `tests/test_enum_sync.py` 通过（后端 `StrEnum` 与前端 TS 枚举零漂移）
+- [x] `cedar-cli.pyz` 在仓库外独立目录可执行 `--help`
+- [x] `tests/test_agent_links.py` 全部文档链接校验通过
+- [x] `apps/web` TypeScript 严格检查与 Vite 生产构建零错误
+
+---
+
+## Phase 1 · 账号权限、模板发布与批次（M1：A1 + T1）
+
+### 1.1 A1：账号、工作区与访问控制（API → CLI → Web）
+- [x] **API**：首位平台管理员 `bootstrap`、Argon2id 密码、登录限速、Web Cookie + CSRF、CLI Bearer、会话撤销、停用/改密全量撤权、模块开关 401/403/404
+- [x] **CLI**：`cedar login` / `whoami` / `workspace list` / `workspace use` / `logout`
+- [x] **Web**：双语登录页、工作区切换、按服务端 `modules` 动态渲染模块卡片、退出登录
+- [ ] **补齐项**：一次性限时邀请/重置凭据（数据库仅存摘要）与本地 Web 浏览器联调验证
+
+**A1 验收清单**：
+- [x] 未登录 401、缺模块 403、非成员工作区 404；平台管理员未加入工作区时无法访问其业务模块
+- [x] Web 修改请求缺少或错误 `X-CSRF-Token` 返回 403
+- [x] 停用账号或重置密码后，Web Cookie 与 CLI Bearer 立即失效，且无法停用最后一位有效平台管理员
+- [ ] 浏览器实际完成登录 → 切工作区 → 退出 → 停用后强制重登闭环
+
+### 1.2 T1：模板发布与批次契约（Contracts → API → Web → CLI）
+- [x] **Contracts**：在 `packages/contracts/templates.py` 定义模板发布前检查、确定性字段路径校验与内置 Dialogue 模板定义
+- [x] **API**：模板 CRUD、发布冻结版本（v1/v2）、同名独立、内置 Dialogue 模板通过固定 `template_id` 注册、批次创建绑定冻结模板版本
+- [x] **Web**：模板管理与同路径样本校验预览页（`features/templates/TemplatesView.tsx` + `core/validation/templateValidator.ts`）
+- [x] **CLI**：`cedar template list/validate/publish`
+
+**T1 验收清单**：
+- [x] 同名模板保持独立；编辑 v2 不影响已绑定 v1 的项目与批次（已发布 v1 不可修改，草稿不能建批次）
+- [x] 给 Web UI（Node 实跑 `templateValidator.ts`）与 API 同一条非法样本，两者指出**完全相同且顺序一致的字段路径**
+- [x] 内置 Dialogue 模板经由统一 `template_id` 机制注册并可创建批次
+
+---
+
+## Phase 2 · 标注流转、并发租约与审核退回（M2：W1–W6）
+
+> **前置决策**：M2 Web 工作台开工前，按 [interface.md](interface.md) 确定默认布局（建议常规标注用 **B · Focus**，分支对话用 **A · Canvas**）。
+
+### 开发清单
+- [ ] **2.1 人员组（W4 前置）**：工作区人员组 CRUD（`access` 域）、项目角色绑定稳定组 ID、增删成员前预览受影响项目
+- [ ] **2.2 核心工作流与并发租约（W1–W3）**：项目/步骤/批次/样本任务状态机、PostgreSQL 行锁防并发争抢、租约代次、幂等重放、单步/多步审核、退回重审、终审通过产生唯一回归资格
+- [ ] **2.3 队列领取与活跃工时（W5–W6）**：逐条连续打开下一条、短任务预留领取（领 N 条交还剩余）、可控时钟工时统计（心跳、空闲判定、长音频确认、暂停恢复、双标签防重）
+- [ ] **2.4 Web 工作台**：标注页、审核退回与重审视图、键盘操作与焦点返回
+
+### 验收清单
+- [ ] **W1**：真实 PostgreSQL 并发争抢测试通过，租约代次拒绝旧写入，重复请求幂等
+- [ ] **W2**：覆盖单步项目、多步审核、改派与取消全路径
+- [ ] **W3**：终审通过仅产生 1 条回归资格记录（重放不重复）
+- [ ] **W4**：标注/审核分派给两组时重叠成员只计一次、禁止自审、退组撤权与跨工作区拒绝生效
+- [ ] **W5**：短任务领 5 交 2 退 3 独立流转，队列不足/并发/预留到期/退组撤权均通过
+- [ ] **W6**：可控时钟模拟 4 分钟关机、空闲心跳、长音频确认、暂停恢复、双标签，活跃工时与旧代次拒写准确
+
+---
+
+## Phase 3 · Dialogue 对话图编辑器与无损往返（M3：G1–G6）
+
+### 开发清单
+- [ ] **3.1 图契约与持久化（G1–G5）**：`packages/contracts/` 对话图版本 Schema、节点/左右端口/显式横向边/分支顺序存储、事务导入回滚、标准 JSONL（线性展开）与完整包（无损图）双导出、修订对比
+- [ ] **3.2 图编辑器（G6）**：React Flow 画布、Web Worker 内 elkjs 异步布局、独立节点编辑面板、撤销与慢网草稿恢复
+- [ ] **3.3 CLI**：`cedar dialogue validate/export/import` 往返校验命令
+
+### 验收清单
+- [ ] **G1–G3**：参考金样（[dialogue-branches.json](fixtures/dialogue-branches.json)）经编辑器 → DB → 导出 → 再导入，5 条边与左右端口 100% 还原；调换顺序/接线可检出差异；损坏图整批回滚
+- [ ] **G4**：同分支图导出标准 JSONL 得两条线性对话、完整包还原整图；工具调用样本的系统提示词、工具定义、调用参数、结果关联与最终回答完整无损
+- [ ] **G5**：旧版本导出与新修订重载互不污染，同端口改动、重复提交与失败草稿恢复均通过
+- [ ] **G6**：记录大图平移与中文输入性能基准；异步布局、撤销与慢网保存后端口、焦点与内容正确
+
+---
+
+## Phase 4 · 公共草稿、数据集回归、目录授权与导出（M4：D0–D5 + A2）
+
+### 开发清单
+- [ ] **4.1 基础设施**：`apps/api/core/storage.py`（S3 签名上传/下载抽象）、`apps/api/services/drafts.py`（Annotation 与 Dataset 公共草稿）、PostgreSQL Outbox 与统一作业表（`workers/tasks/`）
+- [ ] **4.2 目录继承授权（A2）**：数据集目录树、显式成员登记、祖先补授预览、父删同事务收后代、移动目录无环校验与重鉴权
+- [ ] **4.3 数据回归与冻结版本（D1–D3）**：同模板幂等回归、冻结版本清单与版本哈希（[version-hash.md](version-hash.md)）、训练/测试拆分交集检测
+- [ ] **4.4 训练导出与预标注交换（D4–D5）**：登记外部训练方案与 Worker 异步生成导出包、全注册控件的字段映射与预标注回显
+- [ ] **4.5 CLI & Web**：数据集目录树、回归操作、版本对比与导出；CLI 上传/导出/校验命令
+
+### 验收清单
+- [ ] **D0**：Annotation 与 Dataset 调用同一草稿函数，跨模块隔离、并发保存与提交失败回滚通过
+- [ ] **D1–D3**：跨模板整批拒绝、重复回归幂等、旧请求不倒退修订；更新修订后历史版本哈希不变；训练/测试拆分检出交集
+- [ ] **D4–D5**：导出可追回训练方案、成员清单与摘要；所有已注册控件覆盖上传 → 映射 → 预标注回显 → 保存重载
+- [ ] **A2**：父目录撤权、兄弟目录隔离与跨工作区 ID 在列表、总数、详情、下载与 CLI 上一致生效
+
+---
+
+## Phase 5 · Argo Workflows 原生评估与溯源（M5：E1–E5 + A3）
+
+### 开发清单
+- [ ] **5.1 Runner 与模型版本**：Runner 版本化 `WorkflowTemplate` 注册与发布、模型版本管理、配置 `ArgoSettings`
+- [ ] **5.2 评估调度与 Worker 对账（E1–E3）**：前置校验（仅接受已发布 test 版本且模板匹配）、Outbox → Taskiq Worker 幂等提交 Argo、Scheduler 定期对账与产物归档
+- [ ] **5.3 报告、告警与实时鉴权（E4–E5 + A3）**：汇总指标、逐条预测下钻、缺失预测定位样本告警、Worker 提交前与报告下载签发前重新鉴权目录资格
+- [ ] **5.4 CLI & Web**：`cedar eval run/status/report` 与 Web 评估发起/报告详情页
+
+### 验收清单
+- [ ] **E1–E2**：开发集群（kind/k3d + Argo）跑通 ASR Runner；非 test 版本或模板不匹配提交前拒绝
+- [ ] **E3**：Worker 重启或重复事件不会重复创建 Argo Workflow
+- [ ] **E4–E5**：缺失预测告警精准定位样本；模型、测试集版本、Runner、指标与产物摘要完整可追溯
+- [ ] **A3**：撤回测试集目录资格后，排队中的评估在提交前以可解释权限错误终止，历史报告与重新签发下载同步受限
+
+---
+
+## Phase 6 · 双语闭环、安全隔离与端到端总演练（M6：L1–L3 + P1 + E2E）
+
+### 开发清单
+- [ ] **6.1 国际化闭环（L1–L3）**：CI 校验中英文语言包 key 与参数占位符一致、前端即时切换重绘告警/报告且保留草稿与画布位置、静态报告支持指定 locale 重导出
+- [ ] **6.2 全局安全回归（P1）**：全业务接口与对象存储签发跨工作区 ID 渗透回归
+- [ ] **6.3 端到端总演练**：按 [delivery.md](delivery.md#端到端演练四条客服对话) 跑通四条客服对话 + ASR 原生 Argo 复跑
+
+### 验收清单
+- [ ] **L1–L3**：切换语言时历史告警、报告与系统模板即时切换，用户原文保持不变，草稿与图位置不丢失，静态报告可按另一语言重导出且数值一致
+- [ ] **P1**：任意跨工作区资源 ID 或文件签发请求一律拒绝
+- [ ] **E2E 总演练**：四条客服对话（建批 → 错图定位 → 退回重审 → 拆分训练/测试版本 → 导出登记方案 → Runner 评估 → 双语核对）与 ASR 评估端到端全绿，并在本计划留存提交号与验证命令

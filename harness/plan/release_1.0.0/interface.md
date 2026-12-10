@@ -12,6 +12,25 @@
 
 工作台采用独立视觉设计，导航为 Projects、Templates、Datasets、Runners、Evaluations。三种方向均须支持键盘完成表单操作、焦点返回，并提供可读出源端口和目标端口的边列表。
 
+## 视觉风格与配色系统
+
+整体视觉以 Logo（[cedar-logo.svg](../../../assets/cedar-logo.svg)，暖珊瑚 `#FF6B6B` → 紫红 `#D946EF` → 靛蓝紫 `#6366F1`）为基准，采用 **低饱和浅色画布（60%）+ 深靛中性文字（30%）+ 靛蓝紫主交互与暖珊瑚点缀（10%）**。避免将高饱和渐变大面积铺在标注画布上，把视觉注意力留给样本内容。
+
+| Token | 浅色模式 | 用途 |
+| --- | --- | --- |
+| `--cedar-bg` | `#FAF9FC` | 页面与工作区底色 |
+| `--cedar-surface` | `#FFFFFF` | 卡片、侧边栏、表单容器 |
+| `--cedar-surface-muted` | `#F3F1F8` | 代码块、次级底色、悬停背景 |
+| `--cedar-border` | `#E7E5F0` | 边框与分割线 |
+| `--cedar-text` | `#1E1B2E` | 主文字与标题 |
+| `--cedar-text-muted` | `#64607A` | 辅助说明、表头与时间戳 |
+| `--cedar-primary` / `-hover` | `#6366F1` / `#4F46E5` | 主按钮、选中态、Tab 激活、焦点环 |
+| `--cedar-primary-soft` | `#EEF2FF` | 选中行、轻量标签底色 |
+| `--cedar-accent` | `#FF6B6B` | 品牌锚点、关键版本徽章、少量装饰 |
+| `--cedar-success` / `-warning` / `-danger` / `-info` | `#10B981` / `#F59E0B` / `#EF4444` / `#0EA5E9` | 通过、待审/草稿、退回/失败、运行中 |
+
+暗色模式沿用同一色相体系（底色 `#0F0D18`、容器 `#181526`、边框 `#2B2640`、主交互 `#818CF8`、品牌强调 `#FF7E7E`）。
+
 ## 切换语言时，哪些内容会变？
 
 例如，同一条历史告警保存 `code=evaluation.missing_predictions` 和参数 `{count:2, model_name:"Acoustic Small"}`。读者切换语言后会看到：

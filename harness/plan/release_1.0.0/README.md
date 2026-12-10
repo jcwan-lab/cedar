@@ -17,7 +17,7 @@
 | [Dialogue 标注存储](dialogue-storage.md) | 从项目提交、审核和数据集冻结追到两种导出 |
 | [Runner 与评估](evaluation.md) | 原生 Argo 模板与结果溯源 |
 | [界面与国际化](interface.md)及[三种布局](ui-options.html) | 布局待选，系统文案与用户内容分开 |
-| [交付与验收](delivery.md) | M1 至 M6 的实施顺序和完成条件 |
+| [交付与验收](delivery.md) · [阶段清单](roadmap.md) | M1 至 M6 的实施顺序、阶段开发清单与验收打勾表 |
 
 ## 还需决定什么？
 

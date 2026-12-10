@@ -50,6 +50,13 @@ CEDAR encapsulates reusable, versioned evaluation recipes as **Runners** using A
 
 👉 See [Runner & Evaluation Design](harness/plan/release_1.0.0/evaluation.md).
 
+### 4. Agent-Friendly CLI for Large-Scale Data Management
+Beyond the traditional Web UI and HTTP API, CEDAR provides a zero-dependency, cross-platform **CLI** (structured JSON on `stdout`, diagnostics on `stderr`, and standard exit codes). It pairs naturally with a user's **local Agent** to handle **non-annotation** workflows at scale:
+- **Leverage the Agent's reading & synthesis capability**: Query samples, annotation revisions, dataset manifests, and evaluation outputs via CLI so a local Agent can quickly inspect, summarize, triage, and spot anomalies across massive datasets.
+- **Automate bulk data management**: Offload repetitive operations—such as batch filtering, version verification, dataset curation, exports, and evaluation checks—to the Agent, keeping humans focused on high-value labeling and review in the Web UI.
+
+👉 See [CLI Guide](apps/cli/README.md).
+
 ---
 
 ## 🚀 Quick Start

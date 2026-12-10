@@ -1,0 +1,150 @@
+from dataclasses import dataclass
+from datetime import timedelta
+from functools import lru_cache
+import os
+
+DEFAULT_DATABASE_URL = "postgresql+psycopg://cedar:cedar_dev_password@127.0.0.1:5432/cedar"
+
+
+def _env_bool(name: str, default: bool | None = None) -> bool | None:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return int(raw.strip())
+
+
+def _env_csv(name: str) -> tuple[str, ...]:
+    raw = os.environ.get(name)
+    if not raw:
+        return ()
+    return tuple(item.strip() for item in raw.split(",") if item.strip())
+
+
+@dataclass(frozen=True)
+class ServerSettings:
+    title: str = "CEDAR API"
+    version: str = "0.1.0"
+    log_level: str = "INFO"
+    cors_origins: tuple[str, ...] = ()
+
+    @classmethod
+    def from_env(cls) -> "ServerSettings":
+        return cls(
+            log_level=(os.environ.get("CEDAR_LOG_LEVEL") or "INFO").upper(),
+            cors_origins=_env_csv("CEDAR_CORS_ORIGINS"),
+        )
+
+
+@dataclass(frozen=True)
+class DatabaseSettings:
+    url: str = DEFAULT_DATABASE_URL
+    echo: bool = False
+    pool_pre_ping: bool = True
+
+    @classmethod
+    def from_env(cls) -> "DatabaseSettings":
+        return cls(
+            url=os.environ.get("CEDAR_DATABASE_URL") or DEFAULT_DATABASE_URL,
+            echo=bool(_env_bool("CEDAR_DB_ECHO", False)),
+            pool_pre_ping=True,
+        )
+
+
+@dataclass(frozen=True)
+class AuthSettings:
+    web_session_ttl_hours: int = 12
+    cli_session_ttl_days: int = 7
+    cookie_secure: bool | None = None
+    login_rate_limit_attempts: int = 5
+    login_rate_limit_window_seconds: int = 300
+
+    @property
+    def web_session_ttl(self) -> timedelta:
+        return timedelta(hours=self.web_session_ttl_hours)
+
+    @property
+    def cli_session_ttl(self) -> timedelta:
+        return timedelta(days=self.cli_session_ttl_days)
+
+    @classmethod
+    def from_env(cls) -> "AuthSettings":
+        return cls(
+            web_session_ttl_hours=_env_int("CEDAR_WEB_SESSION_TTL_HOURS", 12),
+            cli_session_ttl_days=_env_int("CEDAR_CLI_SESSION_TTL_DAYS", 7),
+            cookie_secure=_env_bool("CEDAR_COOKIE_SECURE", None),
+            login_rate_limit_attempts=_env_int("CEDAR_LOGIN_RATE_LIMIT_ATTEMPTS", 5),
+            login_rate_limit_window_seconds=_env_int("CEDAR_LOGIN_RATE_LIMIT_WINDOW_SECONDS", 300),
+        )
+
+
+@dataclass(frozen=True)
+class StorageSettings:
+    endpoint_url: str | None = None
+    region: str | None = None
+    bucket: str | None = None
+    access_key_id: str | None = None
+    secret_access_key: str | None = None
+    presign_ttl_seconds: int = 900
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(self.endpoint_url and self.bucket and self.access_key_id and self.secret_access_key)
+
+    @classmethod
+    def from_env(cls) -> "StorageSettings":
+        return cls(
+            endpoint_url=os.environ.get("CEDAR_S3_ENDPOINT_URL") or None,
+            region=os.environ.get("CEDAR_S3_REGION") or None,
+            bucket=os.environ.get("CEDAR_S3_BUCKET") or None,
+            access_key_id=os.environ.get("CEDAR_S3_ACCESS_KEY_ID") or None,
+            secret_access_key=os.environ.get("CEDAR_S3_SECRET_ACCESS_KEY") or None,
+            presign_ttl_seconds=_env_int("CEDAR_S3_PRESIGN_TTL_SECONDS", 900),
+        )
+
+
+@dataclass(frozen=True)
+class BrokerSettings:
+    url: str | None = None
+    scheduler_probe: bool = False
+
+    @classmethod
+    def from_env(cls) -> "BrokerSettings":
+        return cls(
+            url=os.environ.get("CEDAR_BROKER_URL") or None,
+            scheduler_probe=bool(_env_bool("CEDAR_SCHEDULER_PROBE", False)),
+        )
+
+
+@dataclass(frozen=True)
+class AppSettings:
+    server: ServerSettings
+    database: DatabaseSettings
+    auth: AuthSettings
+    storage: StorageSettings
+    broker: BrokerSettings
+
+    @classmethod
+    def from_env(cls) -> "AppSettings":
+        return cls(
+            server=ServerSettings.from_env(),
+            database=DatabaseSettings.from_env(),
+            auth=AuthSettings.from_env(),
+            storage=StorageSettings.from_env(),
+            broker=BrokerSettings.from_env(),
+        )
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> AppSettings:
+    return AppSettings.from_env()
+
+
+def clear_settings_cache() -> None:
+    get_settings.cache_clear()

@@ -23,14 +23,14 @@ services:
 
   worker:
     build: *backend-build
-    command: ["taskiq", "worker", "workers.runtime:broker", "--ack-type", "when_executed"]
+    command: ["taskiq", "worker", "apps.api.workers.runtime:broker", "--ack-type", "when_executed"]
     environment:
       CEDAR_BROKER_URL: ${CEDAR_BROKER_URL:-}
     restart: unless-stopped
 
   scheduler:
     build: *backend-build
-    command: ["taskiq", "scheduler", "workers.runtime:scheduler"]
+    command: ["taskiq", "scheduler", "apps.api.workers.runtime:scheduler"]
     environment:
       CEDAR_BROKER_URL: ${CEDAR_BROKER_URL:-}
       CEDAR_SCHEDULER_PROBE: ${CEDAR_SCHEDULER_PROBE:-}

@@ -1,6 +1,6 @@
 # CEDAR 1.0.0 阶段性开发清单与验收清单
 
-**当前进度**：已完成 **Phase 0（底座与三端架构）**、**Phase 1（M1：A1 + T1）**、**统一异步/周期任务底座（Taskiq）** 以及 **Phase 2（M2：人员组 W4 + 标注流转/并发租约/退回重审/可控时钟工时 W1–W6 + 公共草稿 D0）**；下一步进入 **Phase 3（M3：Dialogue 对话图编辑器与无损往返 G1–G6）**。
+**当前进度**：已完成 **Phase 0（底座与三端架构）**、**Phase 1（M1：A1 + T1）**、**Phase 2（M2：W1–W6 + D0）** 以及 **Phase 3（M3：Dialogue 对话图无损往返 G1–G5 + 可视化编辑器）**；下一步进入 **Phase 4（M4：数据集目录继承 A2、数据回归与冻结版本哈希 D1–D5、训练导出）**。
 
 **开发节奏约定**：每个切片按「**Contracts → API (+ Worker) → CLI / Web → 完整验证**」推进；不强制所有功能三端 1:1 镜像，但**凡是本切片标记涉及的端，全部跑通验收项并留存验证命令后才算完成**。
 
@@ -13,7 +13,7 @@
 | **Phase 0** | 工程底座、三端架构与持久化 | M0 | API / Web / CLI / DB | ✅ 已完成并验收 |
 | **Phase 1** | 账号权限、模板发布与批次 | A1 · T1 | Contracts / API / Web / CLI | ✅ 核心闭环已验收（待补一次性邀请凭据与人工浏览器巡检） |
 | **Phase 2** | 标注流转、并发租约与审核退回 | W1–W6 · D0 | API / Web / CLI | ✅ 已完成并验收 |
-| **Phase 3** | Dialogue 对话图编辑器与无损往返 | G1–G6 | Contracts / API / Web / CLI | ⬜ 待开始 |
+| **Phase 3** | Dialogue 对话图编辑器与无损往返 | G1–G6 | Contracts / API / Web / CLI | ✅ G1–G5 与可视化编辑器已完成验收（大图性能基准 G6 待后续压测补录） |
 | **Phase 4** | 公共草稿、数据集回归、目录授权与导出 | D0–D5 · A2 | API / Worker / Web / CLI | ⬜ 待开始 |
 | **Phase 5** | Argo Workflows 原生评估与溯源 | E1–E5 · A3 | Contracts / API / Worker / Web / CLI | ⬜ 待开始 |
 | **Phase 6** | 双语闭环、安全隔离与端到端总演练 | L1–L3 · P1 · E2E | 全端 | ⬜ 待开始 |
@@ -89,15 +89,15 @@
 ## Phase 3 · Dialogue 对话图编辑器与无损往返（M3：G1–G6）
 
 ### 开发清单
-- [ ] **3.1 图契约与持久化（G1–G5）**：`packages/contracts/` 对话图版本 Schema、节点/左右端口/显式横向边/分支顺序存储、事务导入回滚、标准 JSONL（线性展开）与完整包（无损图）双导出、修订对比
-- [ ] **3.2 图编辑器（G6）**：React Flow 画布、Web Worker 内 elkjs 异步布局、独立节点编辑面板、撤销与慢网草稿恢复
-- [ ] **3.3 CLI**：`cedar dialogue validate/export/import` 往返校验命令
+- [x] **3.1 图契约与持久化（G1–G5）**：`packages/contracts/dialogue.py` 版本化图校验、规范摘要与精确差异比较；一对一 `graph_revisions` 表与事务导入回滚；`cedar-exchange-v1` 完整包与标准 OpenAI JSONL 双导出/再导入
+- [x] **3.2 图编辑器**：`features/dialogue/DialogueGraphEditor.tsx` 可视化画布、显式端口边列表、中文 IME 组合态安全编辑与撤销栈（集成于 `WorkbenchView.tsx`）
+- [x] **3.3 CLI**：`cedar dialogue validate/diff/export` 命令
 
 ### 验收清单
-- [ ] **G1–G3**：参考金样（[dialogue-branches.json](fixtures/dialogue-branches.json)）经编辑器 → DB → 导出 → 再导入，5 条边与左右端口 100% 还原；调换顺序/接线可检出差异；损坏图整批回滚
-- [ ] **G4**：同分支图导出标准 JSONL 得两条线性对话、完整包还原整图；工具调用样本的系统提示词、工具定义、调用参数、结果关联与最终回答完整无损
-- [ ] **G5**：旧版本导出与新修订重载互不污染，同端口改动、重复提交与失败草稿恢复均通过
-- [ ] **G6**：记录大图平移与中文输入性能基准；异步布局、撤销与慢网保存后端口、焦点与内容正确
+- [x] **G1–G3**：参考金样（[dialogue-branches.json](fixtures/dialogue-branches.json)）经提交 → DB → 导出 → 再导入，5 条边与左右端口 100% 还原；交换端口/删横向边可检出差异；损坏图整批回滚不留半张图
+- [x] **G4**：金样 [dialogue-exchange/samples.jsonl](fixtures/dialogue-exchange/samples.jsonl) 导出标准 JSONL 与金样 `conversations.jsonl` 逐条一致（分支展开 2 行 + 工具调用 1 行完整保留 `tools`、`tool_calls`、`tool_call_id`）；完整包无损还原整图
+- [x] **G5**：改端口生成 R2 后旧修订 R1 导出仍读旧端口，重载 R2 读新端口；提交失败保留草稿；重复提交只产生一份 `GraphRevision`
+- [ ] **G6**：大图平移与中文输入性能基准待后续浏览器压测记录
 
 ---
 

@@ -86,6 +86,6 @@ Docker Compose orchestrates **API**, **Web**, **Worker**, and **Scheduler** (wit
 | --- | --- |
 | [Local Development](dev/README.md) · [Deployment](deploy/README.md) | Hot-reload source setup, service integration, and Compose config |
 | [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) | Backend service, browser UI, and command-line client |
-| [Worker & Scheduler](workers/README.md) | Background jobs, scheduled dispatch, and pipeline verification |
+| [Worker & Scheduler](apps/api/workers/README.md) | Background jobs, scheduled dispatch, and pipeline verification |
 | [Shared Contracts](packages/contracts/README.md) | Cross-process exchange schemas and reference fixtures |
 | [Architecture](harness/plan/release_1.0.0/architecture.md) · [Agent Guide](AGENTS.md) | Module responsibilities, engineering conventions, and verification |

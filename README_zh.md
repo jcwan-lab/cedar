@@ -86,6 +86,6 @@ CEDAR 使用 **Runner** 封装一份可复用、有版本的评估方案。维�
 | --- | --- |
 | [本地开发](dev/README.md) · [正式部署](deploy/README.md) | 源码热重载、服务联调与 Compose 配置 |
 | [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) | 服务端、浏览器界面和命令行入口 |
-| [Worker 与 Scheduler](workers/README.md) | 后台任务、定时投递与链路验证 |
+| [Worker 与 Scheduler](apps/api/workers/README.md) | 后台任务、定时投递与链路验证 |
 | [共享契约](packages/contracts/README.md) | 跨进程交换格式与参考样例 |
 | [架构设计](harness/plan/release_1.0.0/architecture.md) · [开发指南](AGENTS.md) | 模块职责、工程约定和验证方式 |

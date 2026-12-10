@@ -8,7 +8,6 @@ COPY apps/__init__.py apps/__init__.py
 COPY apps/api apps/api
 COPY apps/cli apps/cli
 COPY packages packages
-COPY workers workers
 ENV PATH="/app/.venv/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 65534:65534
 EXPOSE 8000

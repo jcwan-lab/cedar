@@ -11,12 +11,14 @@ import {
   submitReviewApi,
 } from "../../core/api/workflow";
 import { STEP_ATTEMPT_STATUSES, STEP_KINDS, type Locale } from "../../core/enums";
+import type { DialogueGraph } from "../../core/types/dialogue";
 import type {
   BatchStep,
   BatchSummary,
   ProjectSummary,
   StepAttempt,
 } from "../../core/types/workflow";
+import { DialogueGraphEditor } from "../dialogue/DialogueGraphEditor";
 
 interface WorkbenchViewProps {
   workspaceId: string;
@@ -249,6 +251,16 @@ export function WorkbenchView({ workspaceId, locale, onBack }: WorkbenchViewProp
     setQueueAttempts([]);
   }
 
+  let parsedDialogueGraph: DialogueGraph | null = null;
+  try {
+    const obj = JSON.parse(payloadText) as { graph?: DialogueGraph };
+    if (obj && obj.graph && Array.isArray(obj.graph.nodes) && Array.isArray(obj.graph.edges)) {
+      parsedDialogueGraph = obj.graph;
+    }
+  } catch {
+    parsedDialogueGraph = null;
+  }
+
   return (
     <section className="workspace-shell">
       <div className="workspace-bar">
@@ -337,15 +349,23 @@ export function WorkbenchView({ workspaceId, locale, onBack }: WorkbenchViewProp
 
           {activeAttempt.step_kind === STEP_KINDS.ANNOTATE ? (
             <>
-              <label className="field">
-                <span>{t.annotationTitle}</span>
-                <textarea
-                  className="json-input"
-                  rows={6}
-                  value={payloadText}
-                  onChange={e => setPayloadText(e.target.value)}
+              {parsedDialogueGraph ? (
+                <DialogueGraphEditor
+                  graph={parsedDialogueGraph}
+                  locale={locale}
+                  onChange={nextGraph => setPayloadText(JSON.stringify({ graph: nextGraph }, null, 2))}
                 />
-              </label>
+              ) : (
+                <label className="field">
+                  <span>{t.annotationTitle}</span>
+                  <textarea
+                    className="json-input"
+                    rows={6}
+                    value={payloadText}
+                    onChange={e => setPayloadText(e.target.value)}
+                  />
+                </label>
+              )}
               <div className="header-actions">
                 <button type="button" className="ghost-btn" onClick={() => void handleSaveDraft()}>
                   {t.saveDraft}

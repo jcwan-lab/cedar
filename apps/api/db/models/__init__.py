@@ -7,6 +7,7 @@ from apps.api.db.models.access import (
     WorkspaceModuleGrant,
 )
 
+from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.jobs import BackgroundJob, OutboxEvent
 from apps.api.db.models.templates import Batch, Project, Template, TemplateVersion
 from apps.api.db.models.workflow import (
@@ -38,6 +39,7 @@ __all__ = [
     "BatchStep",
     "DraftHead",
     "DraftVersion",
+    "GraphRevision",
     "OutboxEvent",
     "Project",
     "ProjectGroupRole",

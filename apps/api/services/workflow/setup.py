@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from apps.api.core.errors import TemplateError, WorkflowError
+from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.templates import Batch, TemplateVersion
 from apps.api.db.models.workflow import (
     AnnotationRevision,
@@ -56,6 +57,12 @@ def build_attempt_response(
     source_item = db.get(SourceItem, work_item.source_item_id) if work_item else None
     step = db.get(BatchStep, attempt.step_id)
     input_rev = db.get(AnnotationRevision, attempt.input_revision_id) if attempt.input_revision_id else None
+    input_graph_rev = db.get(GraphRevision, attempt.input_revision_id) if attempt.input_revision_id else None
+    input_rev_payload = (
+        {"graph": dict(input_graph_rev.graph_snapshot)}
+        if input_graph_rev is not None
+        else (dict(input_rev.payload) if input_rev is not None else None)
+    )
     draft = load_draft(db, attempt_draft_key(attempt))
 
     return StepAttemptResponse(
@@ -72,7 +79,7 @@ def build_attempt_response(
         designated_user_id=attempt.designated_user_id,
         input_payload=dict(source_item.input_payload) if source_item else {},
         input_revision_id=attempt.input_revision_id,
-        input_revision_payload=dict(input_rev.payload) if input_rev else None,
+        input_revision_payload=input_rev_payload,
         submitted_revision_id=attempt.submitted_revision_id,
         return_reason=attempt.return_reason,
         lease_holder_id=attempt.lease_holder_id,

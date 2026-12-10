@@ -191,6 +191,22 @@ nav a[aria-current], nav a:hover { color: var(--cedar-primary); text-decoration:
   color: var(--cedar-text);
   font-size: .9rem;
 }
+.dialogue-editor { display: flex; flex-direction: column; gap: 1rem; }
+.dialogue-canvas {
+  width: 100%;
+  min-height: 240px;
+  background: var(--cedar-bg);
+  border: 1px solid var(--cedar-border);
+  border-radius: .5rem;
+}
+.dialogue-inspector, .dialogue-edges {
+  padding: .85rem 1rem;
+  background: var(--cedar-surface-muted);
+  border-radius: .5rem;
+}
+.dialogue-inspector h4, .dialogue-edges h4 { margin: 0 0 .5rem; font-size: .9rem; }
+.dialogue-edges ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: .35rem; }
+.dialogue-edge-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; font-size: .82rem; }
 
 @media (max-width: 720px) {
   .auth-layout, .template-layout, .validation-grid { grid-template-columns: 1fr; gap: 1.5rem; }

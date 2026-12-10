@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from apps.api.routers.access import router as access_router
+from apps.api.routers.dialogue import router as dialogue_router
 from apps.api.routers.jobs import router as jobs_router
 from apps.api.routers.projects import router as projects_router
 from apps.api.routers.system import router as system_router
@@ -11,4 +12,5 @@ api_router.include_router(system_router)
 api_router.include_router(access_router)
 api_router.include_router(templates_router)
 api_router.include_router(projects_router)
+api_router.include_router(dialogue_router)
 api_router.include_router(jobs_router)

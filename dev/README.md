@@ -40,7 +40,7 @@ CEDAR_SCHEDULER_PROBE=1
 
 同一开发队列运行一个 Scheduler。开启探针后，每分钟会投递一次任务，Worker 日志出现 `CEDAR scheduler probe received by worker` 表示链路跑通。日常开发可将探针留空。
 
-修改 `workers/`、`apps/api/` 或 `packages/` 下的 Python 文件会重启后台进程。修改 `.env.local` 后需手动重启相关服务。后端脚本读取本地开发配置或终端环境变量，请使用开发环境的连接信息。正式环境使用 [Docker Compose 部署](../deploy/README.md)。
+修改 `apps/api/` 或 `packages/` 下的 Python 文件会重启后台进程。修改 `.env.local` 后需手动重启相关服务。后端脚本读取本地开发配置或终端环境变量，请使用开发环境的连接信息。正式环境使用 [Docker Compose 部署](../deploy/README.md)。
 
 ## 单独启动某个服务
 

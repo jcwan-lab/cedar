@@ -1,4 +1,4 @@
-from workers.async_tasks.runner import (
+from apps.api.workers.async_tasks.runner import (
     execute_background_job,
     register_async_handler,
     unregister_async_handler,

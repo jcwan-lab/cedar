@@ -49,16 +49,16 @@ case "${1-}" in
         ;;
     worker|scheduler)
         if [[ $1 == worker ]]; then
-            target='taskiq worker workers.runtime:broker --workers 1 --ack-type when_executed'
+            target='taskiq worker apps.api.workers.runtime:broker --workers 1 --ack-type when_executed'
         else
-            target='taskiq scheduler workers.runtime:scheduler'
+            target='taskiq scheduler apps.api.workers.runtime:scheduler'
         fi
         run_backend sh -c '
             if [ -z "${CEDAR_BROKER_URL:-}" ]; then
                 echo "Set CEDAR_BROKER_URL in .env.local to your development RabbitMQ URL." >&2
                 exit 2
             fi
-            exec watchfiles --filter python --target-type command "$1" workers apps/api packages
+            exec watchfiles --filter python --target-type command "$1" apps/api packages
         ' sh "$target"
         ;;
     --help|-h) usage ;;

@@ -36,7 +36,7 @@ Annotation 和 Dataset 在同一后端进程内调用[公共草稿函数服务](
 - **评估执行**：Argo Workflows 在 Kubernetes 上运行 Runner 定义的 DAG。数据、预测和报告写入 S3 兼容存储，按摘要追踪。
 - **验证**：pytest 配合真实 PostgreSQL 检查事务竞争，Vitest 验证组件，Playwright 验证双语端到端流程，开发集群验证原生模板引用和产物回收。
 
-具体依赖版本由首次实施时的兼容测试和锁文件确定。代码按 `apps/api`、`apps/web`、`apps/cli`、`workers`、`packages/contracts`、`deploy`、`tests` 和 `harness` 组织。
+具体依赖版本由首次实施时的兼容测试和锁文件确定。代码按 `apps/api`（含 `workers/`）、`apps/web`、`apps/cli`、`packages/contracts`、`deploy`、`tests` 和 `harness` 组织。
 
 ## 谁负责哪些业务记录？
 

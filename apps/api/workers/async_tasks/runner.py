@@ -8,7 +8,7 @@ from uuid import UUID
 
 from apps.api.db.models.jobs import BackgroundJob
 from apps.api.db.session import get_session_factory
-from workers.broker import broker
+from apps.api.workers.broker import broker
 from apps.api.services.jobs.lifecycle import claim_job, complete_job, fail_or_retry_job
 
 logger = logging.getLogger("cedar.jobs.async")

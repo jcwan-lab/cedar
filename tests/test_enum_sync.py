@@ -118,5 +118,5 @@ def test_cli_zipapp_runs_standalone_outside_repo(tmp_path: Path) -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    for cmd in ("health", "login", "whoami", "workspace", "logout", "template", "task"):
+    for cmd in ("health", "login", "whoami", "workspace", "logout", "template", "task", "dialogue"):
         assert cmd in proc.stdout

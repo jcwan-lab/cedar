@@ -9,7 +9,8 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from apps.api.core.errors import TemplateError, WorkflowError
+from apps.api.core.errors import CedarError, TemplateError, WorkflowError
+from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.templates import Batch, TemplateVersion
 from apps.api.db.models.workflow import (
     AcceptedItem,
@@ -19,7 +20,7 @@ from apps.api.db.models.workflow import (
     WorkItem,
     WorkflowIdempotency,
 )
-from apps.api.enums.templates import TemplateErrorCode
+from apps.api.enums.templates import TemplateErrorCode, TemplateRendererKey
 from apps.api.enums.workflow import (
     StepAttemptStatus,
     StepKind,
@@ -34,6 +35,7 @@ from apps.api.schemas.workflow import (
 from apps.api.services.drafts import close_draft, save_draft
 from apps.api.services.groups import get_eligible_user_ids_for_step
 from apps.api.services.workflow.setup import attempt_draft_key, build_attempt_response
+from packages.contracts.dialogue import compute_graph_digest, validate_dialogue_graph
 from packages.contracts.templates import validate_sample_payload
 
 
@@ -277,19 +279,32 @@ def submit_annotation(
     if version is None:
         raise TemplateError(404, TemplateErrorCode.VERSION_NOT_FOUND, "Template version not found")
 
-    issues = validate_sample_payload(
-        input_schema={"type": "object", "properties": {}},
-        annotation_schema=version.annotation_schema,
-        input_payload={},
-        annotation_payload=payload,
-    )
-    if issues:
-        raise TemplateError(
-            422,
-            TemplateErrorCode.SAMPLE_VALIDATION_FAILED,
-            "Annotation payload failed template validation",
-            details=[i.to_dict() for i in issues],
+    is_dialogue_graph = version.renderer_key == TemplateRendererKey.DIALOGUE_GRAPH.value
+    dialogue_graph: dict[str, Any] | None = None
+    if is_dialogue_graph:
+        dialogue_graph = payload["graph"] if isinstance(payload.get("graph"), dict) else payload
+        graph_issues = validate_dialogue_graph(dialogue_graph)
+        if graph_issues:
+            raise CedarError(
+                422,
+                "dialogue.graph_invalid",
+                "Dialogue graph failed validation",
+                details=[i.to_dict() for i in graph_issues],
+            )
+    else:
+        issues = validate_sample_payload(
+            input_schema={"type": "object", "properties": {}},
+            annotation_schema=version.annotation_schema,
+            input_payload={},
+            annotation_payload=payload,
         )
+        if issues:
+            raise TemplateError(
+                422,
+                TemplateErrorCode.SAMPLE_VALIDATION_FAILED,
+                "Annotation payload failed template validation",
+                details=[i.to_dict() for i in issues],
+            )
 
     close_draft(db, key=attempt_draft_key(attempt), expected_version=expected_draft_version, actor_user_id=user_id)
 
@@ -297,13 +312,28 @@ def submit_annotation(
         workspace_id=workspace_id,
         source_item_id=work_item.source_item_id,
         template_version_id=batch.template_version_id,
-        payload=dict(payload),
+        payload={"graph_revision_ref": True} if is_dialogue_graph else dict(payload),
         previous_revision_id=attempt.input_revision_id,
         author_id=user_id,
         created_at=current,
     )
     db.add(revision)
     db.flush()
+
+    if is_dialogue_graph and dialogue_graph is not None:
+        db.add(
+            GraphRevision(
+                revision_id=revision.id,
+                workspace_id=workspace_id,
+                schema_version=int(dialogue_graph["schema_version"]),
+                template_id=batch.template_id,
+                template_version_id=batch.template_version_id,
+                graph_snapshot=dict(dialogue_graph),
+                canonical_digest=compute_graph_digest(dialogue_graph),
+                created_at=current,
+            )
+        )
+        db.flush()
 
     attempt.status = StepAttemptStatus.COMPLETED.value
     attempt.submitted_revision_id = revision.id

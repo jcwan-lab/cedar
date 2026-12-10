@@ -24,7 +24,7 @@ from apps.api.services.jobs import (
     reconcile_expired_leases,
     workspace_scope_key,
 )
-from workers import (
+from apps.api.workers import (
     broker,
     dispatch_pending_outbox_task,
     load_all_job_tasks,

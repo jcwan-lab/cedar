@@ -1,6 +1,6 @@
 # 后台作业采用 Taskiq
 
-**当前进度**：Compose 已接入 Taskiq Worker、Scheduler、RabbitMQ 适配器和可选诊断任务。业务作业表、outbox 和评估对账待实现。API、Web、CLI 的基础启动仍可独立于消息队列。[服务入口](../../workers/README.md)
+**当前进度**：Compose 已接入 Taskiq Worker、Scheduler、RabbitMQ 适配器与 PostgreSQL 作业账本/Outbox。API、Web、CLI 的基础启动仍可独立于消息队列。[服务入口](../../apps/api/workers/README.md)
 
 ## 各组件负责什么？
 

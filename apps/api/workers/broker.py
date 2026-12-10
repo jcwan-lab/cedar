@@ -20,5 +20,5 @@ scheduler = TaskiqScheduler(broker=broker, sources=[LabelScheduleSource(broker)]
 
 def load_all_job_tasks() -> None:
     """Import async and scheduled task modules so every @broker.task registers on the broker."""
-    from workers import async_tasks as _async_tasks  # noqa: F401
-    from workers import scheduled as _scheduled  # noqa: F401
+    from apps.api.workers import async_tasks as _async_tasks  # noqa: F401
+    from apps.api.workers import scheduled as _scheduled  # noqa: F401

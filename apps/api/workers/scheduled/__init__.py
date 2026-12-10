@@ -1,8 +1,8 @@
-from workers.scheduled.maintenance import (
+from apps.api.workers.scheduled.maintenance import (
     dispatch_pending_outbox_task,
     reconcile_expired_leases_task,
 )
-from workers.scheduled.probe import health_probe
+from apps.api.workers.scheduled.probe import health_probe
 
 __all__ = [
     "dispatch_pending_outbox_task",

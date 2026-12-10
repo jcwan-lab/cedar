@@ -9,7 +9,7 @@ Web 和 CLI 都通过 HTTP 调用 API；后端采用分层清晰的模块化单�
 | API 应用装配、分模块配置与总路由 | [main.py](../../apps/api/main.py) · [core/settings.py](../../apps/api/core/settings.py) · [routers/router.py](../../apps/api/routers/router.py) |
 | 后端管理与数据迁移命令 | [cmd/__main__.py](../../apps/api/cmd/__main__.py) · [cmd/bootstrap.py](../../apps/api/cmd/bootstrap.py) · [cmd/db.py](../../apps/api/cmd/db.py) |
 | 数据库模型、序列化与迁移 | [db/models/](../../apps/api/db/models/__init__.py) · [db/serialization.py](../../apps/api/db/serialization.py) · [alembic.ini](../../alembic.ini) |
-| 异步作业与周期任务（Taskiq） | [workers/broker.py](../../workers/broker.py) · [workers/async_tasks/](../../workers/async_tasks/__init__.py) · [workers/scheduled/](../../workers/scheduled/__init__.py) · [workers/runtime.py](../../workers/runtime.py) |
+| 异步作业与周期任务（Taskiq） | [services/jobs/](../../apps/api/services/jobs/__init__.py) · [workers/broker.py](../../apps/api/workers/broker.py) · [workers/async_tasks/](../../apps/api/workers/async_tasks/__init__.py) · [workers/scheduled/](../../apps/api/workers/scheduled/__init__.py) · [workers/runtime.py](../../apps/api/workers/runtime.py) |
 | 枚举与 HTTP Pydantic 契约 | [enums/](../../apps/api/enums/__init__.py) · [schemas/access.py](../../apps/api/schemas/access.py) |
 | 业务逻辑与事务 | [services/access.py](../../apps/api/services/access.py) · [services/templates.py](../../apps/api/services/templates.py) · [services/jobs/](../../apps/api/services/jobs/__init__.py) |
 | HTTP 路由控制器（分域子目录） | [routers/system/](../../apps/api/routers/system/__init__.py) · [routers/access/](../../apps/api/routers/access/__init__.py) · [routers/templates/](../../apps/api/routers/templates/__init__.py) · [routers/jobs/](../../apps/api/routers/jobs/__init__.py) |
@@ -62,4 +62,4 @@ apps/cli/
 
 ---
 
-**后台执行与部署**：[Worker 说明](../../workers/README.md) · [部署说明](../../deploy/README.md) · [版本计划](../plan/README.md)
+**后台执行与部署**：[Worker 说明](../../apps/api/workers/README.md) · [部署说明](../../deploy/README.md) · [版本计划](../plan/README.md)

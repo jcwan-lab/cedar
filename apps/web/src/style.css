@@ -1,0 +1,26 @@
+:root {
+  color: #18382d;
+  background: #f5f5ee;
+  font-family: "DM Sans", system-ui, sans-serif;
+}
+body { margin: 0; }
+main { max-width: 840px; margin: 10vh auto; padding: 0 6vw; }
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #b9c6bc;
+}
+label, select { font: inherit; }
+select { margin-left: .5rem; padding: .3rem; }
+[role="status"] { font-size: .875rem; }
+.offline { color: #983e25; }
+h1 {
+  margin: 12vh 0 0;
+  font-family: "DM Serif Text", Georgia, serif;
+  font-size: clamp(4rem, 13vw, 8rem);
+  font-weight: normal;
+  line-height: 1;
+}
+p { font-size: clamp(1.1rem, 3vw, 1.6rem); }

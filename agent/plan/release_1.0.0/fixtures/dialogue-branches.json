@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "template_id": "builtin.dialogue",
+  "template_version": "1",
+  "roots": [
+    "ask"
+  ],
+  "nodes": [
+    {
+      "id": "ask",
+      "text": "Choose pickup or delivery",
+      "position": {
+        "x": 200,
+        "y": 20
+      },
+      "ports": [
+        "out:left",
+        "out:right"
+      ]
+    },
+    {
+      "id": "pickup",
+      "text": "Pickup",
+      "position": {
+        "x": 40,
+        "y": 140
+      },
+      "ports": [
+        "in:top",
+        "out:bottom",
+        "out:right"
+      ]
+    },
+    {
+      "id": "delivery",
+      "text": "Delivery",
+      "position": {
+        "x": 360,
+        "y": 140
+      },
+      "ports": [
+        "in:top",
+        "in:left",
+        "out:bottom"
+      ]
+    },
+    {
+      "id": "confirm",
+      "text": "Confirm",
+      "position": {
+        "x": 200,
+        "y": 260
+      },
+      "ports": [
+        "in:left",
+        "in:right"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "branch-delivery",
+      "source": "ask",
+      "source_port": "out:right",
+      "target": "delivery",
+      "target_port": "in:top",
+      "kind": "next",
+      "order": 1
+    },
+    {
+      "id": "branch-pickup",
+      "source": "ask",
+      "source_port": "out:left",
+      "target": "pickup",
+      "target_port": "in:top",
+      "kind": "next",
+      "order": 0
+    },
+    {
+      "id": "switch",
+      "source": "pickup",
+      "source_port": "out:right",
+      "target": "delivery",
+      "target_port": "in:left",
+      "kind": "lateral",
+      "order": 0
+    },
+    {
+      "id": "merge-a",
+      "source": "pickup",
+      "source_port": "out:bottom",
+      "target": "confirm",
+      "target_port": "in:left",
+      "kind": "next",
+      "order": 0
+    },
+    {
+      "id": "merge-b",
+      "source": "delivery",
+      "source_port": "out:bottom",
+      "target": "confirm",
+      "target_port": "in:right",
+      "kind": "next",
+      "order": 0
+    }
+  ],
+  "extensions": {}
+}

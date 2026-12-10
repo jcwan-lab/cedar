@@ -15,7 +15,7 @@ def test_root_guide_routes_to_each_agent_directory() -> None:
     }
     directories = {
         path.relative_to(ROOT)
-        for path in (ROOT / "agent").iterdir()
+        for path in (ROOT / "harness").iterdir()
         if path.is_dir() and not path.name.startswith(".") and path.name != "__pycache__"
     }
     missing = directories - entries
@@ -23,7 +23,7 @@ def test_root_guide_routes_to_each_agent_directory() -> None:
 
 
 def test_agent_guides_link_to_existing_files() -> None:
-    guides = [ROOT / "AGENTS.md", *(ROOT / "agent").rglob("*.md")]
+    guides = [ROOT / "AGENTS.md", *(ROOT / "harness").rglob("*.md")]
     broken: list[str] = []
     for guide in guides:
         for match in INLINE_LINK.finditer(guide.read_text(encoding="utf-8")):

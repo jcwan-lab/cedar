@@ -8,4 +8,4 @@
 
 在部署环境的 `.env` 中设置 `CEDAR_BROKER_URL`。需要检查整条链路时开启 `CEDAR_SCHEDULER_PROBE=1` 并重新创建 Scheduler。Scheduler 按分钟发送诊断任务，由 Worker 执行并写入日志。探针默认关闭。[启动命令与预期输出](../deploy/README.md)
 
-业务作业将由投递器读取 PostgreSQL 待投递事件，再交给 Worker 生成导出、提交评估或收集结果。统一作业表、评估对账与 Argo 提交仍在首版计划中。[后台作业选型](../agent/decisions/0001-background-jobs.md) · [评估设计](../agent/plan/release_1.0.0/evaluation.md)
+业务作业将由投递器读取 PostgreSQL 待投递事件，再交给 Worker 生成导出、提交评估或收集结果。统一作业表、评估对账与 Argo 提交仍在首版计划中。[后台作业选型](../harness/decisions/0001-background-jobs.md) · [评估设计](../harness/plan/release_1.0.0/evaluation.md)

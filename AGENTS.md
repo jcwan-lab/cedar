@@ -14,25 +14,25 @@
 
 ## 理解需求与设计
 
-- 找迭代范围和验收条件 → [版本计划](agent/plan/README.md)
-- 查“数据回归”等项目术语 → [业务领域](agent/domains/README.md)
-- 找模块、源码入口和调用关系 → [代码地图](agent/architecture/README.md)
-- 查一个字段由谁写、谁读取 → [接口与交换格式](agent/contracts/README.md)
-- 查方案为什么这样选 → [架构决策](agent/decisions/README.md)
+- 找迭代范围和验收条件 → [版本计划](harness/plan/README.md)
+- 查“数据回归”等项目术语 → [业务领域](harness/domains/README.md)
+- 找模块、源码入口和调用关系 → [代码地图](harness/architecture/README.md)
+- 查一个字段由谁写、谁读取 → [接口与交换格式](harness/contracts/README.md)
+- 查方案为什么这样选 → [架构决策](harness/decisions/README.md)
 
 ## 实现与验证
 
-- 写代码、做评审 → [工程约定](agent/rules/engineering.md)
-- 判断改动风险和人工检查点 → [RZ 分级](agent/boundaries/README.md)
+- 写代码、做评审 → [工程约定](harness/rules/engineering.md)
+- 判断改动风险和人工检查点 → [RZ 分级](harness/boundaries/README.md)
 - 启动本地服务、检查热重载 → [开发脚本](dev/README.md)
-- 选择本地验证命令 → [验证指南](agent/workflows/verification.md)
+- 选择本地验证命令 → [验证指南](harness/workflows/verification.md)
 - 寻找可复用的多步操作 → [项目技能](.agents/skills/README.md)
-- 确认哪些检查会自动触发 → [自动检查](agent/hooks/README.md)
+- 确认哪些检查会自动触发 → [自动检查](harness/hooks/README.md)
 
 ## 排障与维护
 
-- 根据故障现象排查 → [运行手册](agent/runbooks/README.md)
-- 审查代码或文档漂移、跟进技术债 → [质量巡检](agent/quality/README.md)
-- 验证 Agent 是否找对资料、按指令行动 → [Agent 行为评测](agent/evals/README.md)
+- 根据故障现象排查 → [运行手册](harness/runbooks/README.md)
+- 审查代码或文档漂移、跟进技术债 → [质量巡检](harness/quality/README.md)
+- 验证 Agent 是否找对资料、按指令行动 → [Agent 行为评测](harness/evals/README.md)
 
 新增一级目录时，在这里补一条“什么时候读”的路由。

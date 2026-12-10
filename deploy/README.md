@@ -69,4 +69,4 @@ python3 cedar-cli.py health --api-url http://127.0.0.1:8080
 
 ## 后续部署计划
 
-Web 健康检查及后台投递可分别验证。数据持久化阶段计划接入 PostgreSQL 和对象存储；业务作业阶段再接入统一作业表与待投递事件；验证评估执行时再引入开发用 Kubernetes 集群和 Argo Workflows。[架构设计](../agent/plan/release_1.0.0/architecture.md) · [Runner 与评估](../agent/plan/release_1.0.0/evaluation.md)
+Web 健康检查及后台投递可分别验证。数据持久化阶段计划接入 PostgreSQL 和对象存储；业务作业阶段再接入统一作业表与待投递事件；验证评估执行时再引入开发用 Kubernetes 集群和 Argo Workflows。[架构设计](../harness/plan/release_1.0.0/architecture.md) · [Runner 与评估](../harness/plan/release_1.0.0/evaluation.md)

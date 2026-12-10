@@ -1,0 +1,24 @@
+# Web 入口（留空使用 Compose 默认监听配置）
+CEDAR_BIND_ADDRESS=
+CEDAR_HTTP_PORT=
+
+# PostgreSQL 连接 URL
+CEDAR_DATABASE_URL=
+
+# S3 兼容对象存储
+CEDAR_S3_ENDPOINT_URL=
+CEDAR_S3_REGION=
+CEDAR_S3_BUCKET=
+CEDAR_S3_ACCESS_KEY_ID=
+CEDAR_S3_SECRET_ACCESS_KEY=
+
+# 使用本机 RabbitMQ 组合时填写随机十六进制密码
+CEDAR_RABBITMQ_PASSWORD=
+
+# Worker、Scheduler 和生产者共用的 RabbitMQ 连接 URL
+CEDAR_BROKER_URL=
+
+# 启用每分钟投递链路探针时填 1
+CEDAR_SCHEDULER_PROBE=
+
+# 使用.env去构建以上真实的环境变量

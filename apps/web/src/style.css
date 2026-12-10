@@ -24,3 +24,24 @@ h1 {
   line-height: 1;
 }
 p { font-size: clamp(1.1rem, 3vw, 1.6rem); }
+
+nav { display: flex; align-items: center; gap: 1.25rem; }
+nav a { color: inherit; text-decoration: none; }
+nav a:first-child { font-weight: 700; letter-spacing: .08em; }
+nav a[aria-current], nav a:hover { text-decoration: underline; text-underline-offset: .3rem; }
+.cli-page h1 { font-size: clamp(2.5rem, 7vw, 4.5rem); margin-top: 4rem; }
+.cli-page p { font-size: 1rem; line-height: 1.65; }
+.cli-page section { margin: 2.5rem 0; padding-top: 1rem; border-top: 1px solid #b9c6bc; }
+.cli-page h2 { font-size: 1.35rem; }
+.cli-page .download, .command button { display: inline-block; border: 0; border-radius: .4rem; font: inherit; cursor: pointer; }
+.cli-page .download { margin: .4rem 0; padding: .7rem 1.1rem; background: #245843; color: white; text-decoration: none; }
+.cli-page small { display: block; margin-top: .4rem; }
+.command { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .8rem; margin-top: 1rem; padding: 1rem; background: #e3eae0; border-radius: .5rem; }
+.command code { overflow-wrap: anywhere; }
+.command button { padding: .4rem .7rem; background: #fff; color: #18382d; }
+.cli-page dt { margin-top: 1rem; font-weight: bold; }
+.cli-page dd { margin: .25rem 0; line-height: 1.5; }
+@media (max-width: 520px) {
+  header { flex-wrap: wrap; gap: .7rem; }
+  main { margin-top: 2rem; }
+}

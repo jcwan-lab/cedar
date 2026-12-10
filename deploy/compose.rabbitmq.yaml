@@ -1,0 +1,30 @@
+# 从仓库根目录与 compose.yaml 一起使用。
+services:
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: cedar
+      RABBITMQ_DEFAULT_PASS: ${CEDAR_RABBITMQ_PASSWORD:?Set the local broker password}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  worker:
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  scheduler:
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  rabbitmq-data:

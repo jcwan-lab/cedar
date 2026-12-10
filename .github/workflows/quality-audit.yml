@@ -1,0 +1,51 @@
+name: CEDAR quality audit
+
+on:
+  schedule:
+    - cron: '17 1 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          python-version: '3.12'
+          enable-cache: false
+          require-checksums: true
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Check contracts and documentation routes
+        id: checks
+        shell: bash
+        run: |
+          set +e
+          uv run --locked pytest -v tests/test_agent_links.py tests/test_health.py tests/test_health_contract.py
+          result=$?
+          case "$result" in
+            0) grade=passed ;;
+            1) grade=findings ;;
+            *) grade=unverified ;;
+          esac
+          echo "grade=$grade" >> "$GITHUB_OUTPUT"
+          exit "$result"
+      - name: Report audit status
+        if: always()
+        env:
+          GRADE: ${{ steps.checks.outputs.grade || 'unverified' }}
+        run: |
+          {
+            echo '## CEDAR quality audit'
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo "Contract and documentation checks: $GRADE"
+            echo 'Semantic review: manual. Follow agent/quality/audit.md and review open debt.'
+          } >> "$GITHUB_STEP_SUMMARY"

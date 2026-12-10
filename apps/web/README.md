@@ -1,0 +1,20 @@
+# CEDAR Web 客户端
+
+前端采用 React、TypeScript 和 Vite。[页面入口](src/main.tsx)显示 API 连接状态，支持英文与简体中文切换，并保存语言偏好。
+
+通过首页导航进入 `/cli` 可下载命令行客户端并查看命令参考。开发服务器与生产构建均从仓库的 CLI 源文件生成下载内容。
+
+## 本地开发
+
+先按 [API 说明](../api/README.md)在本机 8000 端口启动后端，再从仓库根目录执行：
+
+```sh
+npm --prefix apps/web ci
+./dev/start.sh web
+```
+
+打开 Vite 输出的地址。后端运行时，页面应显示 API 已连接。浏览器的 `/api` 请求由 [Vite 代理](vite.config.ts)转发到 `http://127.0.0.1:8000`。
+
+## 检查并构建
+
+运行 `npm --prefix apps/web run build`。TypeScript 类型检查通过后，前端产物生成到 `apps/web/dist/`。

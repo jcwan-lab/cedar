@@ -1,16 +1,10 @@
-# Runner、测试集评估和可重放报告
+# 用一个 Runner 反复评估模型
 
-## Argo 与产品的职责
+**Runner 是维护者发布的可复用评估方案。** 工程师每次选择测试集版本、模型版本和 Runner 版本，填写业务参数即可。镜像、GPU 和步骤依赖由维护者写一次。
 
-Runner 是产品里的可复用评估方案。RunnerVersion 保存输入输出契约、可用模板版本、资源预设和不可变 Argo 入口。维护者以原生 WorkflowTemplate 定义自定义 DAG、steps、并行、重试、依赖、镜像、资源和产物。用户选 Runner 并填业务输入；UI 从参数 schema 生成表单。首版支持命名空间级 WorkflowTemplate，使用专用执行身份。复用其他模板时用 Argo 原生 templateRef，整条运行用 workflowTemplateRef 引用已发布版本。[Argo WorkflowTemplate 文档](https://github.com/argoproj/argo-workflows/blob/main/docs/workflow-templates.md) · [Argo 字段定义](https://argoproj.github.io/argo-workflows/fields/)
+## 先看一个 ASR 评估
 
-## 发布契约
-
-RunnerVersion 至少记录 runner_id、version、input_schema、output_schema、template_id/version 兼容范围、namespace、workflow_template_name、spec_digest、依赖模板摘要、镜像 digest、资源预设、维护者。发布时 lint，解析传递引用，固定模板名称和镜像 digest，验证允许的服务身份、存储前缀、配额、secret 引用和输出契约，在开发命名空间试跑合成输入。为每个发布版本创建唯一资源名，仅发布身份可写，引用变更或摘要漂移时中止启动。存档解析后的规范以便审计。API 只接受声明的业务参数；模板发布者才能改变镜像、权限、资源边界。普通发起者不能借参数覆盖 Pod 配置。
-
-## 一个 ASR 示例
-
-Runner “ASR benchmark v1” 由维护者一次定义三个原生 Argo 节点：prepare 读取测试集清单，predict 调用选定模型，score 对照参考转写输出 WER 和逐条结果。GPU 镜像和资源由 predict 的模板声明。用户只选择测试集版本、模型版本、Runner 版本和如 language=en 的业务参数。模型注册表允许受控 endpoint revision 或镜像摘要；动态 endpoint 要提供可验证版本或标明重现局限，禁止默默绑定 latest。
+“ASR benchmark v1” 有三个 Argo 节点。`prepare` 读取测试清单，`predict` 调用所选模型，`score` 对照参考转写计算词错误率（WER）并输出逐条结果。GPU 镜像与资源由 `predict` 模板声明。
 
 ~~~json
 {
@@ -21,7 +15,27 @@ Runner “ASR benchmark v1” 由维护者一次定义三个原生 Argo 节点�
 }
 ~~~
 
-平台把输入与版本清单冻结到 run 专用对象路径。维护者的模板预先声明 run_manifest_uri 和 output_prefix。下例是控制面生成的提交结构，用户界面无需 YAML 编辑器。
+模型可以是受控服务的确定版本，也可以用镜像摘要标识。动态 endpoint 要提供可验证的版本，或明确标出重现局限；禁止默认绑定 `latest`。
+
+## 维护者怎样发布方案？
+
+首版使用命名空间级 `WorkflowTemplate` 和专用执行身份。维护者可用 Argo 原生 DAG、steps、并行、重试、依赖和产物。复用子模板用 `templateRef`，提交整次运行用 `workflowTemplateRef`。[WorkflowTemplate 文档](https://github.com/argoproj/argo-workflows/blob/main/docs/workflow-templates.md) · [字段定义](https://argoproj.github.io/argo-workflows/fields/)
+
+每份 RunnerVersion 至少要能回答以下问题：
+
+| 要查什么 | 保存的内容 |
+| --- | --- |
+| 谁发布了哪一版？ | `runner_id`、`version`、维护者 |
+| 接受什么数据，产出什么？ | `input_schema`、`output_schema`、模板 ID 和版本兼容范围 |
+| 实际运行什么？ | `namespace`、`workflow_template_name`、`spec_digest`、依赖模板摘要、镜像 digest、资源预设 |
+
+发布时先 lint，解析传递引用，固定模板名与镜像摘要。随后核对服务身份、存储前缀、配额、secret 引用和输出契约，在开发命名空间用合成输入试跑。
+
+每个发布版本使用唯一资源名，只有发布身份可写。存档解析后的规范用于审计。若引用或摘要漂移，停止启动。用户表单按参数 schema 生成，API 只接受已声明的业务输入。只有模板发布者能修改镜像、权限和资源边界，普通参数不能覆盖 Pod 配置。
+
+## 平台实际提交什么？
+
+平台冻结本次运行的输入与版本清单，写入专属对象路径。模板事先声明 `run_manifest_uri` 和 `output_prefix`，平台据此生成提交结构：
 
 ~~~yaml
 apiVersion: argoproj.io/v1alpha1
@@ -40,10 +54,17 @@ spec:
         value: s3://example/evaluations/01h-example/attempt-1/
 ~~~
 
-## 运行与历史
+## 运行、重试和取消
 
-1. API 校验权限、已发布 test 版本、模板兼容性和参数类型。事务写 EvaluationRun、不可变请求快照及 outbox；返回 run_id。至少记录 dataset 和清单摘要、model ID/版本和摘要、Runner 版本及摘要、参数、用户与时间。训练版本发起评估时返回可本地化的业务错误。
-2. worker 用 attempt_id 生成确定性 Workflow 名。请求响应丢失时先查同名对象、校验 run 标签与 UID，再决定重试。watch 监听以及定时 list/get 对账共用幂等状态更新，容忍断连、重复、乱序和 Workflow 清理；提前清理且无证据则明确标为运行记录缺失。
-3. submitted → queued → running → collecting → succeeded。分别允许 failed 与 cancelled 分支，取消经 cancelling 状态向 Argo 请求终止，以实际最终观测处理完成/取消竞争。保留 Argo 原始 phase、节点级诊断及工作流 UID。Argo 节点重试留在本 attempt，用户重跑新建 attempt，保留原结果，参数/模型改变应创建新 run。
-4. 只有 Workflow 成功且 outputs manifest 通过契约检查才计为成功。manifest 声明 metrics.json、predictions.jsonl、schema 版本、行数和摘要；按测试清单检查 sample key 是否丢失、重复或越界。v1 默认全覆盖，空值预测也要显式记录。产物残缺进入 failed 并保留诊断。按 run/attempt 独立前缀写，避免重跑覆盖。
-5. 指标记录 metric_key、数值、单位、方向、有效样本数和计算器版本。报告可下钻到 sample revision、reference 与 prediction。默认只直接比较相同测试清单、指标合同和预处理方案；差异显式显示。报告保存结构化数据，界面按当前语言渲染。
+平台使用 Taskiq 提交工作流和收集结果。RabbitMQ 中的提交消息可能重复，模型推理和评分始终由同一 attempt 对应的 Argo 工作流执行。[后台作业与对账](../../decisions/0001-background-jobs.md)
+
+1. **接收请求。** API 检查权限、已发布的 test 版本、模板兼容性和参数类型。选择训练版本时返回可本地化的错误。一次事务写入 EvaluationRun、不可变请求快照与 outbox，再返回 `run_id`。快照记录数据集与清单摘要、模型 ID/版本与摘要、Runner 版本与摘要，以及参数、用户和时间。
+2. **提交与对账。** Worker 根据 `attempt_id` 生成确定的 Workflow 名称。响应丢失时先查询同名对象，校验 run 标签和 UID，再决定是否重试。watch 与定期 list/get 共用幂等更新，须容忍断连、重复、乱序和 Workflow 清理。对象提前清理且没有证据时，标明运行记录缺失。
+3. **观察状态。** 正常路径为 `submitted → queued → running → collecting → succeeded`，另有 `failed` 和 `cancelled`。取消时先进入 `cancelling`，请求 Argo 终止；完成与取消竞争时以实际最终观测为准。保留 Argo 原始 phase、Workflow UID 与节点诊断。
+4. **区分两类重试。** Argo 重试节点仍归原 attempt。用户重跑会新建 attempt、保留旧结果；改变参数或模型则新建 run。
+
+## 何时可以把报告标为成功？
+
+Workflow 必须成功，输出清单（outputs manifest）也必须通过校验。清单记录 `metrics.json`、`predictions.jsonl`、schema 版本、行数和摘要。对照测试清单逐条检查 sample key 是否缺失、重复或越界。v1 默认全覆盖，空预测也要显式记录。产物不全时进入 `failed`，保留诊断。每次 run/attempt 使用独立存储前缀。
+
+每项指标记录 `metric_key`、数值、单位、方向、有效样本数与计算器版本。查看报告时可以追到样本修订、参考答案和预测。默认只直接比较测试清单、指标契约和预处理方案均相同的运行；有差异时明确展示。报告保存结构化数据，文案按当前语言渲染。

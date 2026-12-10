@@ -16,7 +16,8 @@
       "ports": [
         "out:left",
         "out:right"
-      ]
+      ],
+      "role": "assistant"
     },
     {
       "id": "pickup",
@@ -29,7 +30,8 @@
         "in:top",
         "out:bottom",
         "out:right"
-      ]
+      ],
+      "role": "user"
     },
     {
       "id": "delivery",
@@ -42,7 +44,8 @@
         "in:top",
         "in:left",
         "out:bottom"
-      ]
+      ],
+      "role": "user"
     },
     {
       "id": "confirm",
@@ -54,7 +57,8 @@
       "ports": [
         "in:left",
         "in:right"
-      ]
+      ],
+      "role": "assistant"
     }
   ],
   "edges": [

@@ -1,0 +1,1 @@
+"""CEDAR command-line client."""

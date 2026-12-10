@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { CliPage } from "./cli-page";
 import "./style.css";
 
 const messages = {
@@ -28,6 +29,7 @@ function App() {
   );
   const [connection, setConnection] = useState<Connection>("checking");
   const text = messages[locale];
+  const isCliPage = ["/cli", "/cli/"].includes(window.location.pathname);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -52,6 +54,7 @@ function App() {
   return (
     <main>
       <header>
+        <nav><a href="/">CEDAR</a><a href="/cli" aria-current={isCliPage ? "page" : undefined}>CLI</a></nav>
         <span role="status" className={connection}>{text[connection]}</span>
         <label>
           {text.language}
@@ -61,8 +64,10 @@ function App() {
           </select>
         </label>
       </header>
-      <h1>CEDAR</h1>
-      <p>{text.description}</p>
+      {isCliPage ? <CliPage locale={locale} /> : <>
+        <h1>CEDAR</h1>
+        <p>{text.description}</p>
+      </>}
     </main>
   );
 }

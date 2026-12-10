@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from cedar_api.main import app
+from apps.api.main import app
 
 
 def test_health_endpoint() -> None:

@@ -1,0 +1,39 @@
+{
+  "format": "cedar-exchange-v1",
+  "files": {
+    "samples.jsonl": "4e467dc563f5e16e7fb07863a272ec1fa15c14a38139b8eabc68d872fb77a33b",
+    "conversations.jsonl": "5da7360a34b091a4b3e8dca82c7012bd2d62ddfd08069f482e59e2428c83a940"
+  },
+  "paths": [
+    {
+      "line": 1,
+      "sample_key": "order-001",
+      "node_ids": [
+        "ask",
+        "pickup",
+        "confirm"
+      ]
+    },
+    {
+      "line": 2,
+      "sample_key": "order-001",
+      "node_ids": [
+        "ask",
+        "delivery",
+        "confirm"
+      ]
+    },
+    {
+      "line": 3,
+      "sample_key": "pickup-window-001",
+      "node_ids": [
+        "instruction",
+        "question",
+        "lookup",
+        "result",
+        "answer"
+      ]
+    }
+  ],
+  "assets": []
+}

@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
-const proxy = { "/api": "http://127.0.0.1:8000" };
+const proxy = { "/api": { target: "http://127.0.0.1:8000", ws: true } };
 const cliDir = fileURLToPath(new URL("../cli", import.meta.url));
 const downloadPath = "/downloads/cedar-cli.pyz";
 

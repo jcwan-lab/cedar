@@ -215,3 +215,38 @@ nav a[aria-current], nav a:hover { color: var(--cedar-primary); text-decoration:
   header { flex-wrap: wrap; gap: .7rem; }
   main { margin-top: 2rem; }
 }
+
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.cedar-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.cedar-table th,
+.cedar-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--cedar-border);
+  vertical-align: top;
+}
+
+.cedar-table th {
+  font-weight: 600;
+  color: var(--cedar-text-muted);
+  background: var(--cedar-surface-subtle, #f6f4fb);
+}
+
+.argo-panel {
+  border: 1px solid rgba(99, 102, 241, 0.25);
+}
+
+.argo-dag-scroll {
+  overflow-x: auto;
+  padding: 8px 0 12px;
+}

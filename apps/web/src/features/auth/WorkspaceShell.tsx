@@ -3,6 +3,7 @@ import type { AppMessages } from "../../core/i18n/messages";
 import type { AuthSessionResponse } from "../../core/types/access";
 import { MODULE_KEYS, type Locale, type ModuleKey } from "../../core/enums";
 import { DatasetsView } from "../datasets/DatasetsView";
+import { EvaluationsView } from "../evaluations/EvaluationsView";
 import { WorkbenchView } from "../projects/WorkbenchView";
 import { TemplatesView } from "../templates/TemplatesView";
 
@@ -46,6 +47,16 @@ export function WorkspaceShell({
   if (activeWorkspace && activeModule === "datasets" && activeWorkspace.modules.includes("datasets")) {
     return (
       <DatasetsView
+        workspaceId={activeWorkspace.id}
+        locale={locale}
+        onBack={() => setActiveModule(null)}
+      />
+    );
+  }
+
+  if (activeWorkspace && activeModule === "evaluations" && activeWorkspace.modules.includes("evaluations")) {
+    return (
+      <EvaluationsView
         workspaceId={activeWorkspace.id}
         locale={locale}
         onBack={() => setActiveModule(null)}

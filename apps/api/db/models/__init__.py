@@ -17,6 +17,16 @@ from apps.api.db.models.datasets import (
     VersionMember,
 )
 from apps.api.db.models.dialogue import GraphRevision
+from apps.api.db.models.evaluation import (
+    EvaluationAttempt,
+    EvaluationMetric,
+    EvaluationPrediction,
+    EvaluationRun,
+    Model,
+    ModelVersion,
+    Runner,
+    RunnerVersion,
+)
 from apps.api.db.models.jobs import BackgroundJob, OutboxEvent
 from apps.api.db.models.templates import Batch, Project, Template, TemplateVersion
 from apps.api.db.models.workflow import (
@@ -53,12 +63,20 @@ __all__ = [
     "DatasetVersion",
     "DraftHead",
     "DraftVersion",
+    "EvaluationAttempt",
+    "EvaluationMetric",
+    "EvaluationPrediction",
+    "EvaluationRun",
     "ExportRecord",
     "GraphRevision",
+    "Model",
+    "ModelVersion",
     "OutboxEvent",
     "Project",
     "ProjectGroupRole",
     "ProjectMemberRole",
+    "Runner",
+    "RunnerVersion",
     "SessionRecord",
     "SourceItem",
     "StepAttempt",

@@ -127,12 +127,30 @@ class BrokerSettings:
 
 
 @dataclass(frozen=True)
+class ArgoSettings:
+    mode: str = "local_sim"
+    server_url: str | None = None
+    namespace: str = "evaluation"
+    token: str | None = None
+
+    @classmethod
+    def from_env(cls) -> "ArgoSettings":
+        return cls(
+            mode=(os.environ.get("CEDAR_ARGO_MODE") or "local_sim").strip().lower(),
+            server_url=os.environ.get("CEDAR_ARGO_SERVER_URL") or None,
+            namespace=(os.environ.get("CEDAR_ARGO_NAMESPACE") or "evaluation").strip(),
+            token=os.environ.get("CEDAR_ARGO_TOKEN") or None,
+        )
+
+
+@dataclass(frozen=True)
 class AppSettings:
     server: ServerSettings
     database: DatabaseSettings
     auth: AuthSettings
     storage: StorageSettings
     broker: BrokerSettings
+    argo: ArgoSettings
 
     @classmethod
     def from_env(cls) -> "AppSettings":
@@ -142,6 +160,7 @@ class AppSettings:
             auth=AuthSettings.from_env(),
             storage=StorageSettings.from_env(),
             broker=BrokerSettings.from_env(),
+            argo=ArgoSettings.from_env(),
         )
 
 

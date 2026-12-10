@@ -2,6 +2,7 @@ import type { DatasetPurpose, ExportFormat } from "../enums";
 import type {
   DatasetFolder,
   DatasetListResponse,
+  DatasetVersionListItem,
   DatasetVersionSummary,
   ExportRecordSummary,
 } from "../types/datasets";
@@ -17,6 +18,16 @@ export function fetchDatasets(
 ): Promise<ApiResult<DatasetListResponse>> {
   const qs = folderId ? `?folder_id=${encodeURIComponent(folderId)}` : "";
   return apiRequest<DatasetListResponse>(`/api/workspaces/${workspaceId}/datasets${qs}`);
+}
+
+export function fetchDatasetVersions(
+  workspaceId: string,
+  purpose?: DatasetPurpose,
+): Promise<ApiResult<DatasetVersionListItem[]>> {
+  const qs = purpose ? `?purpose=${encodeURIComponent(purpose)}` : "";
+  return apiRequest<DatasetVersionListItem[]>(
+    `/api/workspaces/${workspaceId}/datasets/versions${qs}`,
+  );
 }
 
 export function publishDatasetVersionApi(

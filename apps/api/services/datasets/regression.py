@@ -22,6 +22,7 @@ from apps.api.schemas.datasets import (
     DatasetListResponse,
     DatasetMemberResponse,
     DatasetResponse,
+    DatasetVersionListItemResponse,
     DatasetVersionResponse,
     VersionMemberResponse,
 )
@@ -380,6 +381,51 @@ def publish_dataset_version(
         members=member_dtos,
         created_at=version.created_at,
     )
+
+
+def list_dataset_versions(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    purpose: DatasetPurpose | None = None,
+    dataset_id: UUID | None = None,
+) -> list[DatasetVersionListItemResponse]:
+    """List accessible frozen DatasetVersions (e.g. v1, v2) filtered by folder access (A2)."""
+    visible_folders = get_accessible_folder_ids(db, workspace_id, user_id)
+    if not visible_folders:
+        return []
+    stmt = (
+        select(DatasetVersion, Dataset)
+        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+        .where(
+            DatasetVersion.workspace_id == workspace_id,
+            Dataset.folder_id.in_(visible_folders),
+        )
+    )
+    if purpose is not None:
+        stmt = stmt.where(DatasetVersion.purpose == purpose.value)
+    if dataset_id is not None:
+        stmt = stmt.where(DatasetVersion.dataset_id == dataset_id)
+    rows = list(db.execute(stmt.order_by(DatasetVersion.created_at.desc())).all())
+    out: list[DatasetVersionListItemResponse] = []
+    for ver, ds in rows:
+        count = db.scalar(select(func.count(VersionMember.id)).where(VersionMember.version_id == ver.id)) or 0
+        out.append(
+            DatasetVersionListItemResponse(
+                id=ver.id,
+                dataset_id=ds.id,
+                dataset_name=ds.name,
+                version_number=ver.version_number,
+                version_label=f"v{ver.version_number}",
+                purpose=DatasetPurpose(ver.purpose),
+                template_id=ver.template_id,
+                manifest_digest=ver.manifest_digest,
+                member_count=count,
+                created_at=ver.created_at,
+            )
+        )
+    return out
 
 
 def get_dataset_version(

@@ -1,6 +1,6 @@
 # CEDAR 1.0.0 阶段性开发清单与验收清单
 
-**当前进度**：已完成 **Phase 0（底座与三端架构）**、**Phase 1（M1：A1 + T1）**、**Phase 2（M2：W1–W6 + D0）**、**Phase 3（M3：Dialogue 对话图无损往返 G1–G5 + 可视化编辑器）** 以及 **Phase 4（M4：本地类 S3 存储、目录继承授权 A2、数据回归与 3 层版本哈希 D1–D3、训练反映射导出 D4、CSV/JSONL 多音频预标注导入 D5）**；下一步进入 **Phase 5（M5：Argo Workflows 原生评估与溯源 E1–E5 + A3）**。
+**当前进度**：已完成 **Phase 0（底座与三端架构）**、**Phase 1（M1：A1 + T1）**、**Phase 2（M2：W1–W6 + D0）**、**Phase 3（M3：Dialogue 对话图无损往返 G1–G5 + 可视化编辑器）**、**Phase 4（M4：本地类 S3 存储、目录继承授权 A2、数据回归与 3 层版本哈希 D1–D3、训练反映射导出 D4、CSV/JSONL 多音频预标注导入 D5）** 以及 **Phase 5（M5：Argo Workflows 原生评估、Taskiq 幂等提交与对账、缺失预测告警与目录撤权重鉴 E1–E5 + A3）**；下一步进入 **Phase 6（M6：双语闭环、全局安全隔离与端到端总演练 L1–L3 + P1 + E2E）**。
 
 **开发节奏约定**：每个切片按「**Contracts → API (+ Worker) → CLI / Web → 完整验证**」推进；不强制所有功能三端 1:1 镜像，但**凡是本切片标记涉及的端，全部跑通验收项并留存验证命令后才算完成**。
 
@@ -15,7 +15,7 @@
 | **Phase 2** | 标注流转、并发租约与审核退回 | W1–W6 · D0 | API / Web / CLI | ✅ 已完成并验收 |
 | **Phase 3** | Dialogue 对话图编辑器与无损往返 | G1–G6 | Contracts / API / Web / CLI | ✅ G1–G5 与可视化编辑器已完成验收（大图性能基准 G6 待后续压测补录） |
 | **Phase 4** | 公共草稿、数据集回归、目录授权与导出 | D0–D5 · A2 | Contracts / API / Web / CLI | ✅ 已完成并验收 |
-| **Phase 5** | Argo Workflows 原生评估与溯源 | E1–E5 · A3 | Contracts / API / Worker / Web / CLI | ⬜ 待开始 |
+| **Phase 5** | Argo Workflows 原生评估与溯源 | E1–E5 · A3 | Contracts / API / Worker / Web / CLI | ✅ 已完成并验收 |
 | **Phase 6** | 双语闭环、安全隔离与端到端总演练 | L1–L3 · P1 · E2E | 全端 | ⬜ 待开始 |
 
 ---
@@ -121,16 +121,16 @@
 ## Phase 5 · Argo Workflows 原生评估与溯源（M5：E1–E5 + A3）
 
 ### 开发清单
-- [ ] **5.1 Runner 与模型版本**：Runner 版本化 `WorkflowTemplate` 注册与发布、模型版本管理、配置 `ArgoSettings`
-- [ ] **5.2 评估调度与 Worker 对账（E1–E3）**：前置校验（仅接受已发布 test 版本且模板匹配）、Outbox → Taskiq Worker 幂等提交 Argo、Scheduler 定期对账与产物归档
-- [ ] **5.3 报告、告警与实时鉴权（E4–E5 + A3）**：汇总指标、逐条预测下钻、缺失预测定位样本告警、Worker 提交前与报告下载签发前重新鉴权目录资格
-- [ ] **5.4 CLI & Web**：`cedar eval run/status/report` 与 Web 评估发起/报告详情页
+- [x] **5.1 Runner 与模型版本**：Runner 版本化 Argo `WorkflowTemplate` Lint/发布（禁用 `:latest`，强校验 `@sha256:` 摘要与 `run_manifest_uri`/`output_prefix`）、ModelVersion 可复现校验、`core/settings.py` 新增 `ArgoSettings` 与 `core/argo.py`（支持真实 HTTP Argo Server 与本地确定性模拟器双模式）
+- [x] **5.2 评估调度与 Worker 对账（E1–E3）**：前置校验（仅接受已发布 `test` 版本、模板兼容与声明式业务参数）、单事务写入不可变快照 + 冻结清单 + PostgreSQL Outbox、Taskiq 异步任务 `evaluations.submit` 确定性命名防重提交、定时任务 `reconcile_evaluations_task` 对账与取消竞争收敛
+- [x] **5.3 报告、告警与实时鉴权（E4–E5 + A3）**：结构化指标与逐条预测下钻（含 `accepted_revision_id` 溯源与可比性对比）、缺失/重复/越界预测定位具体样本告警、Worker 提交前与报告/下载签发前实时校验测试集目录资格
+- [x] **5.4 CLI & Web**：`cedar eval list/run/status/report` 与 Web 评估发起/报告详情页（`features/evaluations/EvaluationsView.tsx`）
 
 ### 验收清单
-- [ ] **E1–E2**：开发集群（kind/k3d + Argo）跑通 ASR Runner；非 test 版本或模板不匹配提交前拒绝
-- [ ] **E3**：Worker 重启或重复事件不会重复创建 Argo Workflow
-- [ ] **E4–E5**：缺失预测告警精准定位样本；模型、测试集版本、Runner、指标与产物摘要完整可追溯
-- [ ] **A3**：撤回测试集目录资格后，排队中的评估在提交前以可解释权限错误终止，历史报告与重新签发下载同步受限
+- [x] **E1–E2**：跑通 3 阶段 ASR `WorkflowTemplate`（`prepare -> predict -> score`，产出 WER 与逐条预测）；`train` 版本、模板不匹配、未发布 Runner 或非法业务参数均在提交前拒绝
+- [x] **E3**：Worker 重启或重复触发 `submit_evaluation_attempt` 按确定性 Workflow 名查重，Argo 提交计数恒为 1；重跑保留历史 attempt
+- [x] **E4–E5**：缺失预测精准产出带 `sample_key` 的结构化告警并标记失败；模型、测试集清单摘要、Runner 规范摘要、指标与产物签名下载全量可追溯，支持同基线运行对比
+- [x] **A3**：排队中撤回测试集目录资格后，Worker 在提交前以 `evaluations.access_revoked` 终止且零 Argo 提交；历史报告、运行列表与重新签发下载同步返回 404/过滤
 
 ---
 

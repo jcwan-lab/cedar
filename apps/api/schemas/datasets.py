@@ -85,6 +85,19 @@ class VersionMemberResponse(CedarSchema):
     sample_digest: str
 
 
+class DatasetVersionListItemResponse(CedarSchema):
+    id: UUID
+    dataset_id: UUID
+    dataset_name: str
+    version_number: int
+    version_label: str
+    purpose: DatasetPurpose
+    template_id: UUID
+    manifest_digest: str
+    member_count: int
+    created_at: datetime
+
+
 class DatasetVersionResponse(CedarSchema):
     id: UUID
     workspace_id: UUID

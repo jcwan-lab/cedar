@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 from apps.api.core.deps import get_current_auth
 from apps.api.db.session import get_db
 from apps.api.enums.access import ModuleKey
+from apps.api.enums.datasets import DatasetPurpose
 from apps.api.schemas.datasets import (
     CreateDatasetRequest,
     DatasetListResponse,
     DatasetMemberResponse,
     DatasetResponse,
+    DatasetVersionListItemResponse,
     DatasetVersionResponse,
     PublishDatasetVersionRequest,
     RegressRevisionsRequest,
@@ -21,6 +23,7 @@ from apps.api.services.datasets import (
     create_dataset,
     get_dataset,
     get_dataset_version,
+    list_dataset_versions,
     list_datasets,
     publish_dataset_version,
     regress_revisions,
@@ -65,6 +68,24 @@ def post_create_dataset(
         template_id=payload.template_id,
         name=payload.name,
         description=payload.description,
+    )
+
+
+@router.get("/versions", response_model=list[DatasetVersionListItemResponse])
+def get_versions_list(
+    workspace_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+    purpose: DatasetPurpose | None = None,
+    dataset_id: UUID | None = None,
+) -> list[DatasetVersionListItemResponse]:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return list_dataset_versions(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        purpose=purpose,
+        dataset_id=dataset_id,
     )
 
 

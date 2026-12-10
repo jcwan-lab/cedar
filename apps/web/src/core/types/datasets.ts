@@ -25,6 +25,19 @@ export interface DatasetListResponse {
   items: DatasetSummary[];
 }
 
+export interface DatasetVersionListItem {
+  id: string;
+  dataset_id: string;
+  dataset_name: string;
+  version_number: number;
+  version_label: string;
+  purpose: DatasetPurpose;
+  template_id: string;
+  manifest_digest: string;
+  member_count: number;
+  created_at: string;
+}
+
 export interface DatasetVersionSummary {
   id: string;
   workspace_id: string;

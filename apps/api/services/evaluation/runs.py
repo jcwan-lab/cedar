@@ -322,6 +322,7 @@ def create_evaluation_run(
         subject_type="evaluation_attempt",
         subject_id=str(attempt_id),
         actor_user_id=actor_user_id,
+        title=f"Evaluation Run: {model.name} ({model_ver.version_label}) on {dataset.name} v{ds_version.version_number}",
         payload={"workspace_id": str(workspace_id), "run_id": str(run_id), "attempt_id": str(attempt_id)},
         commit=False,
     )
@@ -381,6 +382,7 @@ def rerun_evaluation(
         subject_type="evaluation_attempt",
         subject_id=str(attempt_id),
         actor_user_id=actor_user_id,
+        title=f"Evaluation Rerun #{next_num}: {ds.name}",
         payload={"workspace_id": str(workspace_id), "run_id": str(run.id), "attempt_id": str(attempt_id)},
         commit=False,
     )

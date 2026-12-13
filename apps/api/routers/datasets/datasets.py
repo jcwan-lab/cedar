@@ -7,13 +7,16 @@ from sqlalchemy.orm import Session
 from apps.api.core.deps import get_current_auth
 from apps.api.db.session import get_db
 from apps.api.enums.access import ModuleKey
-from apps.api.enums.datasets import DatasetPurpose
+from apps.api.enums.datasets import DatasetPurpose, MemberDiffStatus
 from apps.api.schemas.datasets import (
     CreateDatasetRequest,
+    DatasetItemLineageResponse,
     DatasetListResponse,
     DatasetMemberResponse,
     DatasetResponse,
+    DatasetVersionLineageResponse,
     DatasetVersionListItemResponse,
+    DatasetVersionMembersPageResponse,
     DatasetVersionResponse,
     PublishDatasetVersionRequest,
     RegressRevisionsRequest,
@@ -22,7 +25,10 @@ from apps.api.services.access import AuthenticatedContext, assert_workspace_modu
 from apps.api.services.datasets import (
     create_dataset,
     get_dataset,
+    get_dataset_item_lineage,
     get_dataset_version,
+    get_dataset_version_lineage,
+    list_dataset_version_members_with_diff,
     list_dataset_versions,
     list_datasets,
     publish_dataset_version,
@@ -68,6 +74,7 @@ def post_create_dataset(
         template_id=payload.template_id,
         name=payload.name,
         description=payload.description,
+        language=payload.language,
     )
 
 
@@ -98,6 +105,59 @@ def get_version_detail(
 ) -> DatasetVersionResponse:
     assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
     return get_dataset_version(db, workspace_id, auth.user.id, version_id)
+
+
+@router.get("/versions/{version_id}/lineage", response_model=DatasetVersionLineageResponse)
+def get_version_lineage(
+    workspace_id: UUID,
+    version_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetVersionLineageResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return get_dataset_version_lineage(db, workspace_id=workspace_id, user_id=auth.user.id, version_id=version_id)
+
+
+@router.get("/versions/{version_id}/members", response_model=DatasetVersionMembersPageResponse)
+def get_version_members_diff(
+    workspace_id: UUID,
+    version_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+    search: str | None = None,
+    diff_status: MemberDiffStatus | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DatasetVersionMembersPageResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return list_dataset_version_members_with_diff(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        version_id=version_id,
+        search=search,
+        diff_status=diff_status,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/{dataset_id}/items/{source_item_id}/lineage", response_model=DatasetItemLineageResponse)
+def get_item_lineage(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    source_item_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetItemLineageResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return get_dataset_item_lineage(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
+        source_item_id=source_item_id,
+    )
 
 
 @router.get("/{dataset_id}", response_model=DatasetResponse)

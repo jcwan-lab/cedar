@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from apps.api.core.errors import DatasetError, TemplateError
 from apps.api.db.models.datasets import (
     Dataset,
+    DatasetFolder,
     DatasetMember,
     DatasetVersion,
     VersionMember,
@@ -43,6 +44,7 @@ def _to_dataset_response(db: Session, ds: Dataset) -> DatasetResponse:
         template_id=ds.template_id,
         name=ds.name,
         description=ds.description,
+        language=ds.language,
         member_count=count,
         created_at=ds.created_at,
     )
@@ -54,14 +56,19 @@ def create_dataset(
     workspace_id: UUID,
     user_id: UUID,
     folder_id: UUID,
-    template_id: UUID,
+    template_id: UUID | None,
     name: str,
     description: str = "",
+    language: str = "",
 ) -> DatasetResponse:
     assert_folder_access(db, workspace_id, user_id, folder_id)
+    folder = db.get(DatasetFolder, folder_id)
+    effective_template_id = template_id or (folder.template_id if folder is not None else None)
+    if effective_template_id is None:
+        raise TemplateError(400, TemplateErrorCode.TEMPLATE_NOT_FOUND, "Template is required")
     tpl = db.scalar(
         select(Template).where(
-            Template.id == template_id,
+            Template.id == effective_template_id,
             or_(Template.workspace_id == workspace_id, Template.ownership == TemplateOwnership.SYSTEM.value),
         )
     )
@@ -74,6 +81,7 @@ def create_dataset(
         template_id=tpl.id,
         name=name.strip(),
         description=description,
+        language=language.strip(),
         created_by=user_id,
     )
     db.add(ds)

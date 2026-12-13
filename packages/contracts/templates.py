@@ -14,8 +14,13 @@ BUILTIN_DIALOGUE_VERSION_V1_ID = UUID("00000000-0000-4000-8000-000000000002")
 class ComponentType(StrEnum):
     TEXT = "text"
     AUDIO = "audio"
+    AUDIO_LIST = "audio_list"
+    IMAGE = "image"
     CHOICE = "choice"
+    MULTI_CHOICE = "multi_choice"
     TRANSCRIPT = "transcript"
+    NUMBER = "number"
+    BOOLEAN = "boolean"
     GROUP = "group"
 
 

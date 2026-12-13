@@ -1,5 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Button, Chip, Input, Tabs } from "@heroui/react";
+import { Activity, ArrowLeft, BarChart3, Box, Cpu, Download, Play, Plus, RotateCcw, Square } from "lucide-react";
+import { CedarSelect } from "../../components/CedarSelect";
+import { ModalDialog } from "../../components/ModalSheet";
+import { PaginatedTable, type TableColumnDef } from "../../components/PaginatedTable";
+import { StructuredFields } from "../../components/StructuredDataDisplay";
 import { fetchDatasetVersions } from "../../core/api/datasets";
+import { fetchWorkspaceTemplates } from "../../core/api/templates";
 import {
   cancelEvaluation,
   createEvaluationRun,
@@ -12,17 +19,20 @@ import {
 import type { Locale } from "../../core/enums";
 import type { DatasetVersionListItem } from "../../core/types/datasets";
 import type {
+  EvaluationPrediction,
   EvaluationReport,
   EvaluationRunSummary,
   ModelSummary,
   RunnerSummary,
 } from "../../core/types/evaluation";
+import type { TemplateItem } from "../../core/types/templates";
 import { ArgoPipelinePanel } from "./ArgoPipelinePanel";
+import { ModelsRegistryTab } from "./ModelsRegistryTab";
+import { RunnersRegistryTab } from "./RunnersRegistryTab";
 
 interface EvaluationsViewProps {
   workspaceId: string;
   locale: Locale;
-  onBack: () => void;
 }
 
 const ALERT_LABELS: Record<Locale, Record<string, string>> = {
@@ -40,80 +50,113 @@ const ALERT_LABELS: Record<Locale, Record<string, string>> = {
   },
 };
 
-export function EvaluationsView({ workspaceId, locale, onBack }: EvaluationsViewProps) {
+function statusChipColor(status: string): "success" | "danger" | "warning" | "accent" | "default" {
+  if (status === "succeeded") return "success";
+  if (status === "failed") return "danger";
+  if (status === "running" || status === "submitted" || status === "collecting") return "accent";
+  if (status === "queued" || status === "cancelling") return "warning";
+  return "default";
+}
+
+export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
+  const isZh = locale === "zh-CN";
   const [testVersions, setTestVersions] = useState<DatasetVersionListItem[]>([]);
   const [runners, setRunners] = useState<RunnerSummary[]>([]);
   const [models, setModels] = useState<ModelSummary[]>([]);
+  const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [runs, setRuns] = useState<EvaluationRunSummary[]>([]);
   const [report, setReport] = useState<EvaluationReport | null>(null);
-  const [liveRun, setLiveRun] = useState<{ runId: string; autoTrigger: boolean } | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [activeRunView, setActiveRunView] = useState<{
+    runId: string;
+    tab: "pipeline" | "outputs";
+    autoTrigger: boolean;
+  } | null>(null);
+
+  // Create Evaluation Modal (dynamic Runner input_schema form — ZERO JSON!)
+  const [createOpen, setCreateOpen] = useState(false);
   const [datasetVersionId, setDatasetVersionId] = useState("");
   const [modelVersionId, setModelVersionId] = useState("");
   const [runnerVersionId, setRunnerVersionId] = useState("");
-  const [inputsJson, setInputsJson] = useState("{}");
+  const [runnerInputValues, setRunnerInputValues] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
 
-  const isZh = locale === "zh-CN";
-
   async function refresh() {
-    const [tv, r, m, ev] = await Promise.all([
+    const [tv, r, m, ev, tpls] = await Promise.all([
       fetchDatasetVersions(workspaceId, "test"),
       listRunners(workspaceId),
       listModels(workspaceId),
       listEvaluationRuns(workspaceId),
+      fetchWorkspaceTemplates(workspaceId),
     ]);
+    if (tpls.ok) setTemplates(tpls.data);
     if (tv.ok) {
       setTestVersions(tv.data);
       if (tv.data[0] && !datasetVersionId) setDatasetVersionId(tv.data[0].id);
     }
     if (r.ok) {
       setRunners(r.data);
-      const firstRunnerVer = r.data.flatMap(item => item.versions).find(v => v.status === "published");
-      if (firstRunnerVer && !runnerVersionId) setRunnerVersionId(firstRunnerVer.id);
+      const firstRv = r.data.flatMap(item => item.versions).find(v => v.status === "published");
+      if (firstRv && !runnerVersionId) setRunnerVersionId(firstRv.id);
     }
     if (m.ok) {
       setModels(m.data);
-      const firstModelVer = m.data.flatMap(item => item.versions)[0];
-      if (firstModelVer && !modelVersionId) setModelVersionId(firstModelVer.id);
+      const firstMv = m.data.flatMap(item => item.versions)[0];
+      if (firstMv && !modelVersionId) setModelVersionId(firstMv.id);
     }
-    if (ev.ok) {
-      setRuns(ev.data);
-    } else {
-      setError(ev.error?.message ?? "Failed to load evaluations");
-    }
+    if (ev.ok) setRuns(ev.data);
+    else setError(ev.error?.message ?? "Failed to load evaluations");
   }
 
   useEffect(() => {
     void refresh();
   }, [workspaceId]);
 
+  const selectedRunnerVer = useMemo(
+    () => runners.flatMap(r => r.versions).find(v => v.id === runnerVersionId) ?? null,
+    [runners, runnerVersionId],
+  );
+
+  const declaredSchemaProps = useMemo(() => {
+    const props = (selectedRunnerVer?.input_schema?.properties ?? {}) as Record<
+      string,
+      { type?: string; enum?: string[] }
+    >;
+    return Object.entries(props);
+  }, [selectedRunnerVer]);
+
   async function handleSubmitAndWatch() {
     setError(null);
-    try {
-      const parsedInputs = JSON.parse(inputsJson) as Record<string, unknown>;
-      const res = await createEvaluationRun(workspaceId, {
-        dataset_version_id: datasetVersionId.trim(),
-        model_version_id: modelVersionId,
-        runner_version_id: runnerVersionId,
-        inputs: parsedInputs,
-      });
-      if (!res.ok) {
-        setError(res.error?.message ?? "Failed to create evaluation run");
-        return;
-      }
-      await refresh();
-      setReport(null);
-      setLiveRun({ runId: res.data.id, autoTrigger: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    const typedInputs: Record<string, unknown> = {};
+    for (const [k, def] of declaredSchemaProps) {
+      const raw = runnerInputValues[k];
+      if (raw === undefined || raw === "") continue;
+      typedInputs[k] = def.type === "number" || def.type === "integer" ? Number(raw) : raw;
     }
+    const res = await createEvaluationRun(workspaceId, {
+      dataset_version_id: datasetVersionId,
+      model_version_id: modelVersionId,
+      runner_version_id: runnerVersionId,
+      inputs: typedInputs,
+    });
+    if (!res.ok) {
+      setError(res.error?.message ?? "Failed to create evaluation task");
+      return;
+    }
+    setCreateOpen(false);
+    await refresh();
+    setReport(null);
+    setActiveRunView({ runId: res.data.id, tab: "pipeline", autoTrigger: true });
   }
 
   async function handleOpenOutputs(runId: string) {
     setError(null);
+    setActiveRunView({ runId, tab: "outputs", autoTrigger: false });
+    setReportLoading(true);
     const res = await getEvaluationReport(workspaceId, runId);
+    setReportLoading(false);
     if (!res.ok) {
-      setError(res.error?.message ?? "Failed to load evaluation outputs");
+      setError(res.error?.message ?? "Failed to load outputs");
       return;
     }
     setReport(res.data);
@@ -122,7 +165,7 @@ export function EvaluationsView({ workspaceId, locale, onBack }: EvaluationsView
   async function handleTriggerOrRerun(run: EvaluationRunSummary) {
     setError(null);
     if (run.status === "queued") {
-      setLiveRun({ runId: run.id, autoTrigger: true });
+      setActiveRunView({ runId: run.id, tab: "pipeline", autoTrigger: true });
       return;
     }
     const res = await rerunEvaluation(workspaceId, run.id);
@@ -131,275 +174,523 @@ export function EvaluationsView({ workspaceId, locale, onBack }: EvaluationsView
       return;
     }
     await refresh();
-    setLiveRun({ runId: run.id, autoTrigger: true });
+    setActiveRunView({ runId: run.id, tab: "pipeline", autoTrigger: true });
   }
 
-  return (
-    <section className="workspace-shell">
-      <div className="workspace-bar">
+  const runColumns: TableColumnDef<EvaluationRunSummary>[] = [
+    {
+      key: "dataset_version",
+      header: isZh ? "绑定测试集版本" : "Dataset Version",
+      render: run => {
+        const snap = run.request_snapshot;
+        return (
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-cedar-ink">{String(snap.dataset_name ?? "Dataset")}</span>
+              <Chip size="sm" variant="soft" color="accent">
+                v{String(snap.dataset_version_number ?? 1)}
+              </Chip>
+            </div>
+            <div className="mt-0.5 font-mono text-xs text-cedar-subtle">
+              {String(snap.manifest_digest ?? "").slice(0, 12)}…
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: "model_runner",
+      header: isZh ? "模型 & Runner" : "Model & Runner",
+      render: run => {
+        const snap = run.request_snapshot;
+        return (
+          <div>
+            <div className="font-medium text-cedar-ink">
+              {String(snap.model_name ?? "Model")} ·{" "}
+              <span className="text-cedar-primary-hover">{String(snap.model_version_label ?? "")}</span>
+            </div>
+            <div className="text-xs text-cedar-muted">
+              {String(snap.runner_name ?? "Runner")} v{String(snap.runner_version ?? 1)}
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: "status",
+      header: isZh ? "状态" : "Status",
+      render: run => (
+        <Chip size="sm" variant="soft" color={statusChipColor(run.status)}>
+          {run.status}
+        </Chip>
+      ),
+    },
+    {
+      key: "workflow",
+      header: "Argo Workflow",
+      render: run => (
         <div>
-          <h2>{isZh ? "Argo 原生评估任务与实时流水线" : "Argo Native Evaluations & Live Pipelines"}</h2>
-          <p className="muted">
-            {isZh
-              ? "最小绑定维度为冻结测试集版本（如 v1）；点击 Action 按钮可基于 WebSocket 实时查看 Argo DAG 并查询输出结果。"
-              : "Bound to immutable test dataset versions (e.g. v1); use Action buttons to stream live Argo DAGs via WebSocket or inspect outputs."}
-          </p>
+          <div className="font-mono text-xs text-cedar-ink">{run.latest_attempt?.argo_workflow_name ?? "—"}</div>
+          <div className="text-xs text-cedar-subtle">
+            Attempt #{run.latest_attempt?.attempt_number ?? 1} · {run.latest_attempt?.argo_phase ?? run.status}
+          </div>
         </div>
-        <button type="button" className="ghost-button" onClick={onBack}>
-          {isZh ? "返回模块列表" : "Back to modules"}
-        </button>
-      </div>
-
-      {error && <p className="error-banner">{error}</p>}
-
-      <div className="module-panel">
-        <h3>{isZh ? "新建评估任务（绑定冻结数据集版本）" : "Create Evaluation Task (Frozen Dataset Version)"}</h3>
-        <div className="field-grid">
-          <select value={datasetVersionId} onChange={e => setDatasetVersionId(e.target.value)}>
-            <option value="">
-              {isZh ? "选择冻结测试集版本（如 v1）" : "Select frozen test DatasetVersion (e.g. v1)"}
-            </option>
-            {testVersions.map(v => (
-              <option key={v.id} value={v.id}>
-                {v.dataset_name} · {v.version_label} ({v.member_count} samples · {v.manifest_digest.slice(0, 8)})
-              </option>
-            ))}
-          </select>
-          <select value={runnerVersionId} onChange={e => setRunnerVersionId(e.target.value)}>
-            <option value="">{isZh ? "选择已发布 Runner 版本" : "Select published RunnerVersion"}</option>
-            {runners.flatMap(r =>
-              r.versions
-                .filter(v => v.status === "published")
-                .map(v => (
-                  <option key={v.id} value={v.id}>
-                    {r.name} v{v.version} ({v.workflow_template_name})
-                  </option>
-                )),
+      ),
+    },
+    {
+      key: "actions",
+      header: isZh ? "操作 (Action)" : "Actions",
+      align: "right",
+      render: run => {
+        const isActive = ["queued", "submitted", "running", "collecting", "cancelling"].includes(run.status);
+        return (
+          <div className="flex items-center justify-end gap-1.5 flex-wrap">
+            <Button
+              size="sm"
+              variant="primary"
+              onPress={() =>
+                setActiveRunView({ runId: run.id, tab: "pipeline", autoTrigger: run.status === "queued" })
+              }
+            >
+              <Activity className="h-3.5 w-3.5" />
+              {isZh ? "Argo 实时视图" : "Pipeline"}
+            </Button>
+            <Button size="sm" variant="secondary" onPress={() => void handleOpenOutputs(run.id)}>
+              <BarChart3 className="h-3.5 w-3.5" />
+              {isZh ? "输出结果" : "Outputs"}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => void handleTriggerOrRerun(run)}>
+              {run.status === "queued" ? <Play className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
+              {run.status === "queued" ? (isZh ? "触发" : "Run") : isZh ? "重跑" : "Rerun"}
+            </Button>
+            {isActive && (
+              <Button
+                size="sm"
+                variant="danger-soft"
+                onPress={() => void cancelEvaluation(workspaceId, run.id).then(refresh)}
+              >
+                <Square className="h-3 w-3" />
+                {isZh ? "取消" : "Cancel"}
+              </Button>
             )}
-          </select>
-          <select value={modelVersionId} onChange={e => setModelVersionId(e.target.value)}>
-            <option value="">{isZh ? "选择模型版本" : "Select ModelVersion"}</option>
-            {models.flatMap(m =>
-              m.versions.map(v => (
-                <option key={v.id} value={v.id}>
-                  {m.name} · {v.version_label}
-                </option>
-              )),
-            )}
-          </select>
-          <input value={inputsJson} onChange={e => setInputsJson(e.target.value)} placeholder='{"language":"en"}' />
+          </div>
+        );
+      },
+    },
+  ];
+
+  const predictionColumns: TableColumnDef<EvaluationPrediction>[] = [
+    {
+      key: "sample",
+      header: isZh ? "样本标识" : "Sample Key",
+      render: p => (
+        <div>
+          <div className="font-mono text-xs font-semibold text-cedar-ink">{p.stable_sample_key}</div>
+          <div className="text-[11px] text-cedar-subtle">rev {p.accepted_revision_id.slice(0, 8)}</div>
+        </div>
+      ),
+    },
+    {
+      key: "ref",
+      header: isZh ? "参考标注" : "Reference",
+      render: p => <StructuredFields data={p.reference_payload} />,
+    },
+    {
+      key: "pred",
+      header: isZh ? "模型预测" : "Prediction",
+      render: p => <StructuredFields data={p.prediction_payload} />,
+    },
+    {
+      key: "metrics",
+      header: isZh ? "单条指标" : "Sample Metrics",
+      render: p => (
+        <div className="flex flex-wrap gap-1.5">
+          {Object.entries(p.sample_metrics).map(([k, v]) => (
+            <Chip key={k} size="sm" variant="soft" color="accent">
+              {k}: {String(v)}
+            </Chip>
+          ))}
+        </div>
+      ),
+    },
+  ];
+
+  // === Full-Page Evaluation Run Detail Workspace (Pipeline | Outputs) ===
+  if (activeRunView) {
+    const currentRun = runs.find(r => r.id === activeRunView.runId) ?? null;
+    const snap = currentRun?.request_snapshot ?? {};
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={() => {
+                setActiveRunView(null);
+                setReport(null);
+              }}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              {isZh ? "返回评估列表" : "Back to Evaluations"}
+            </Button>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg font-bold tracking-tight text-cedar-ink">
+                  {String(snap.dataset_name ?? "Evaluation Run")} v{String(snap.dataset_version_number ?? 1)}
+                </h1>
+                {currentRun && (
+                  <Chip size="sm" variant="soft" color={statusChipColor(currentRun.status)}>
+                    {currentRun.status}
+                  </Chip>
+                )}
+              </div>
+              <p className="text-xs text-cedar-muted">
+                {String(snap.model_name ?? "")} ({String(snap.model_version_label ?? "")}) ·{" "}
+                {String(snap.runner_name ?? "")} v{String(snap.runner_version ?? 1)}
+              </p>
+            </div>
+          </div>
+
+          {currentRun && (
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="secondary" onPress={() => void handleTriggerOrRerun(currentRun)}>
+                <RotateCcw className="h-3.5 w-3.5" />
+                {isZh ? "重跑整条评估" : "Rerun"}
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* Full-Page Top Tab Switcher: Pipeline | Outputs */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-cedar-border bg-cedar-surface p-1.5">
           <button
             type="button"
-            className="primary-button"
-            disabled={!datasetVersionId || !runnerVersionId || !modelVersionId}
-            onClick={() => void handleSubmitAndWatch()}
+            onClick={() => setActiveRunView(prev => (prev ? { ...prev, tab: "pipeline", autoTrigger: false } : null))}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+              activeRunView.tab === "pipeline"
+                ? "bg-cedar-primary text-white shadow-xs"
+                : "text-cedar-muted hover:bg-cedar-surface-muted hover:text-cedar-ink"
+            }`}
           >
-            {isZh ? "发起并实时查看 Pipeline" : "Launch & Watch Live Pipeline"}
+            <Activity className="h-4 w-4" />
+            <span>{isZh ? "Pipeline (DAG / 日志 / YAML / Retry)" : "Pipeline (DAG / Logs / YAML / Retry)"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleOpenOutputs(activeRunView.runId)}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+              activeRunView.tab === "outputs"
+                ? "bg-cedar-primary text-white shadow-xs"
+                : "text-cedar-muted hover:bg-cedar-surface-muted hover:text-cedar-ink"
+            }`}
+          >
+            <BarChart3 className="h-4 w-4" />
+            <span>{isZh ? "Outputs (指标汇总 & 逐条预测)" : "Outputs (Metrics & Predictions)"}</span>
           </button>
         </div>
-      </div>
 
-      {liveRun && (
-        <ArgoPipelinePanel
-          workspaceId={workspaceId}
-          runId={liveRun.runId}
-          autoTrigger={liveRun.autoTrigger}
-          locale={locale}
-          onComplete={() => void refresh()}
-          onOpenOutputs={id => void handleOpenOutputs(id)}
-          onClose={() => setLiveRun(null)}
-        />
-      )}
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+        )}
 
-      <div className="module-panel">
-        <h3>{isZh ? "评估任务列表" : "Evaluation Tasks"}</h3>
-        {runs.length === 0 ? (
-          <p className="muted">{isZh ? "暂无可访问的评估任务。" : "No accessible evaluation tasks yet."}</p>
+        {activeRunView.tab === "pipeline" ? (
+          <ArgoPipelinePanel
+            workspaceId={workspaceId}
+            runId={activeRunView.runId}
+            autoTrigger={activeRunView.autoTrigger}
+            locale={locale}
+            onComplete={() => void refresh()}
+            onOpenOutputs={id => void handleOpenOutputs(id)}
+            onClose={() => setActiveRunView(null)}
+          />
         ) : (
-          <div className="table-wrap">
-            <table className="cedar-table">
-              <thead>
-                <tr>
-                  <th>{isZh ? "绑定数据版本" : "Dataset Version"}</th>
-                  <th>{isZh ? "模型 / Runner" : "Model / Runner"}</th>
-                  <th>{isZh ? "状态" : "Status"}</th>
-                  <th>{isZh ? "Argo Workflow" : "Argo Workflow"}</th>
-                  <th>{isZh ? "操作 (Action)" : "Actions"}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runs.map(run => {
-                  const snap = run.request_snapshot;
-                  const verNum = snap.dataset_version_number ?? "?";
-                  const isActive = ["queued", "submitted", "running", "collecting", "cancelling"].includes(run.status);
-                  return (
-                    <tr key={run.id}>
-                      <td>
-                        <strong>
-                          {String(snap.dataset_name ?? "Dataset")} · v{String(verNum)}
-                        </strong>
-                        <div className="muted">
-                          <code>{String(snap.manifest_digest ?? "").slice(0, 12)}</code>
-                        </div>
-                      </td>
-                      <td>
-                        <div>
-                          {String(snap.model_name ?? "Model")} ({String(snap.model_version_label ?? "")})
-                        </div>
-                        <div className="muted">
-                          {String(snap.runner_name ?? "Runner")} v{String(snap.runner_version ?? 1)}
-                        </div>
-                      </td>
-                      <td>
-                        <span className={`badge ${run.status === "succeeded" ? "primary" : "accent"}`}>
-                          {run.status}
-                        </span>
-                      </td>
-                      <td>
-                        <code>{run.latest_attempt?.argo_workflow_name ?? "-"}</code>
-                        <div className="muted">
-                          Attempt #{run.latest_attempt?.attempt_number ?? 1} ·{" "}
-                          {run.latest_attempt?.argo_phase ?? run.status}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="row-actions">
-                          <button
-                            type="button"
-                            className="primary-button"
-                            onClick={() => setLiveRun({ runId: run.id, autoTrigger: run.status === "queued" })}
-                          >
-                            {isZh ? "Argo 实时视图" : "Argo Pipeline"}
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost-button"
-                            onClick={() => void handleOpenOutputs(run.id)}
-                          >
-                            {isZh ? "输出结果" : "Outputs"}
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost-button"
-                            onClick={() => void handleTriggerOrRerun(run)}
-                          >
-                            {run.status === "queued"
-                              ? isZh
-                                ? "触发运行"
-                                : "Trigger"
-                              : isZh
-                                ? "重跑"
-                                : "Rerun"}
-                          </button>
-                          {isActive && (
-                            <button
-                              type="button"
-                              className="ghost-button"
-                              onClick={() => void cancelEvaluation(workspaceId, run.id).then(() => refresh())}
-                            >
-                              {isZh ? "取消" : "Cancel"}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="space-y-5">
+            {reportLoading ? (
+              <div className="rounded-2xl border border-cedar-border bg-cedar-surface py-12 text-center text-sm text-cedar-muted">
+                {isZh ? "正在加载评估指标与逐条预测结果..." : "Loading evaluation metrics & predictions..."}
+              </div>
+            ) : report ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cedar-border bg-cedar-surface px-5 py-3.5">
+                  <div className="text-xs text-cedar-muted">
+                    Attempt #{report.attempt.attempt_number} · {report.predictions.length}{" "}
+                    {isZh ? "条样本预测结果" : "sample predictions"}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={`/api/workspaces/${workspaceId}/evaluations/${report.run.id}/report/export?locale=en&format=markdown`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <Button size="sm" variant="secondary">
+                        <Download className="h-3.5 w-3.5" />
+                        {isZh ? "导出英文报告 (.md)" : "Export EN (.md)"}
+                      </Button>
+                    </a>
+                    <a
+                      href={`/api/workspaces/${workspaceId}/evaluations/${report.run.id}/report/export?locale=zh-CN&format=markdown`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <Button size="sm" variant="secondary">
+                        <Download className="h-3.5 w-3.5" />
+                        {isZh ? "导出中文报告 (.md)" : "Export ZH (.md)"}
+                      </Button>
+                    </a>
+                    {report.metrics_download_url && (
+                      <a href={report.metrics_download_url} target="_blank" rel="noreferrer">
+                        <Button size="sm" variant="ghost">
+                          metrics.json
+                        </Button>
+                      </a>
+                    )}
+                    {report.predictions_download_url && (
+                      <a href={report.predictions_download_url} target="_blank" rel="noreferrer">
+                        <Button size="sm" variant="ghost">
+                          predictions.jsonl
+                        </Button>
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {report.attempt.alerts.length > 0 && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-4 space-y-1.5">
+                    {report.attempt.alerts.map((al, idx) => (
+                      <div key={`${al.code}-${idx}`} className="text-xs text-red-700">
+                        <strong>{ALERT_LABELS[locale][al.code] ?? al.code}</strong>
+                        {al.sample_key ? ` (${al.sample_key})` : ""}: {al.message}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {report.metrics.map(m => (
+                    <div key={m.metric_key} className="rounded-2xl border border-cedar-border bg-cedar-surface p-4">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">{m.metric_key}</div>
+                      <div className="mt-1 flex items-baseline gap-1.5">
+                        <span className="text-2xl font-bold text-cedar-ink tabular-nums">{m.value}</span>
+                        <span className="text-xs text-cedar-muted">{m.unit}</span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-cedar-subtle">
+                        {m.valid_sample_count} {isZh ? "有效样本" : "valid samples"} · {m.calculator_version}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <PaginatedTable
+                  rows={report.predictions}
+                  rowKey={p => p.stable_sample_key}
+                  columns={predictionColumns}
+                  locale={locale}
+                  searchPlaceholder={isZh ? "按样本 Key 过滤..." : "Filter by sample key..."}
+                  searchFilter={(p, q) => p.stable_sample_key.toLowerCase().includes(q)}
+                />
+              </>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-cedar-border bg-cedar-surface py-12 text-center text-sm text-cedar-muted">
+                {isZh ? "该评估任务尚未产出报告，请先在 Pipeline 页查看执行状态。" : "No evaluation report yet. Check the Pipeline tab for live status."}
+              </div>
+            )}
           </div>
         )}
       </div>
+    );
+  }
 
-      {report && (
-        <div className="module-panel">
-          <div className="row-between">
-            <div>
-              <h3>
-                {isZh ? "评估输出结果" : "Evaluation Outputs"} ·{" "}
-                {String(report.run.request_snapshot.dataset_name ?? "Dataset")} v
-                {String(report.run.request_snapshot.dataset_version_number ?? "?")} · Attempt #
-                {report.attempt.attempt_number} ({report.attempt.status})
-              </h3>
-            </div>
-            <div className="row-actions">
-              {report.metrics_download_url && (
-                <a className="ghost-button" href={report.metrics_download_url} target="_blank" rel="noreferrer">
-                  metrics.json
-                </a>
-              )}
-              {report.predictions_download_url && (
-                <a className="ghost-button" href={report.predictions_download_url} target="_blank" rel="noreferrer">
-                  predictions.jsonl
-                </a>
-              )}
-              <button type="button" className="ghost-button" onClick={() => setReport(null)}>
-                {isZh ? "收起" : "Close"}
-              </button>
-            </div>
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-cedar-ink">
+            {isZh ? "Argo 模型评估与实时流水线" : "Argo Model Evaluations"}
+          </h1>
+          <p className="mt-1 text-sm text-cedar-muted">
+            {isZh
+              ? "最小绑定维度为冻结测试集版本（如 v1）；点击 Action 列按钮通过 WebSocket 实时查看 Argo DAG 或下钻输出结果。"
+              : "Bound to frozen test dataset versions (e.g. v1); stream live Argo DAGs via WebSocket or inspect structured outputs."}
+          </p>
+        </div>
+        <Button variant="primary" size="sm" onPress={() => setCreateOpen(true)}>
+          <Plus className="h-4 w-4" />
+          {isZh ? "发起评估任务" : "New Evaluation"}
+        </Button>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+      )}
+
+      <Tabs defaultSelectedKey="runs" className="w-full">
+        <Tabs.ListContainer>
+          <Tabs.List aria-label="Evaluations Sections">
+            <Tabs.Tab id="runs">
+              <Activity className="mr-1.5 h-3.5 w-3.5" />
+              {isZh ? `评估任务 (${runs.length})` : `Runs (${runs.length})`}
+              <Tabs.Indicator />
+            </Tabs.Tab>
+            <Tabs.Tab id="runners">
+              <Cpu className="mr-1.5 h-3.5 w-3.5" />
+              {isZh ? `Argo Runners 配置 (${runners.length})` : `Runners (${runners.length})`}
+              <Tabs.Indicator />
+            </Tabs.Tab>
+            <Tabs.Tab id="models">
+              <Box className="mr-1.5 h-3.5 w-3.5" />
+              {isZh ? `待评测模型 (${models.length})` : `Models (${models.length})`}
+              <Tabs.Indicator />
+            </Tabs.Tab>
+          </Tabs.List>
+        </Tabs.ListContainer>
+
+        <Tabs.Panel id="runs" className="space-y-4 pt-4">
+          <PaginatedTable
+            rows={runs}
+            rowKey={r => r.id}
+            columns={runColumns}
+            locale={locale}
+            searchPlaceholder={isZh ? "按数据集、模型或 Workflow 搜索..." : "Search dataset, model, or workflow..."}
+            searchFilter={(r, q) => {
+              const s = r.request_snapshot;
+              return (
+                String(s.dataset_name ?? "").toLowerCase().includes(q) ||
+                String(s.model_name ?? "").toLowerCase().includes(q) ||
+                String(r.latest_attempt?.argo_workflow_name ?? "").toLowerCase().includes(q)
+              );
+            }}
+            emptyTitle={isZh ? "暂无评估任务" : "No evaluation runs yet"}
+            emptyDescription={isZh ? "点击右上角「发起评估任务」绑定冻结测试集版本运行 Argo 评估。" : "Click 'New Evaluation' to run an Argo benchmark on a frozen test dataset version."}
+          />
+        </Tabs.Panel>
+
+        <Tabs.Panel id="runners" className="pt-4">
+          <RunnersRegistryTab
+            workspaceId={workspaceId}
+            locale={locale}
+            runners={runners}
+            templates={templates}
+            onChanged={refresh}
+          />
+        </Tabs.Panel>
+
+        <Tabs.Panel id="models" className="pt-4">
+          <ModelsRegistryTab
+            workspaceId={workspaceId}
+            locale={locale}
+            models={models}
+            onChanged={refresh}
+          />
+        </Tabs.Panel>
+      </Tabs>
+
+      {/* New Evaluation Modal (Dynamic Runner Schema Inputs — Zero JSON!) */}
+      <ModalDialog
+        open={createOpen}
+        title={isZh ? "发起 Argo 评估任务" : "Launch Argo Evaluation Task"}
+        subtitle={isZh ? "仅允许绑定已发布的 test 冻结版本（如 v1），确保指标可复现。" : "Only published frozen test dataset versions (e.g. v1) are eligible."}
+        onClose={() => setCreateOpen(false)}
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onPress={() => setCreateOpen(false)}>
+              {isZh ? "取消" : "Cancel"}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isDisabled={!datasetVersionId || !runnerVersionId || !modelVersionId}
+              onPress={() => void handleSubmitAndWatch()}
+            >
+              <Play className="h-3.5 w-3.5" />
+              {isZh ? "发起并打开实时 Pipeline" : "Launch & Watch Live"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-cedar-muted">
+              {isZh ? "冻结测试集版本（最小绑定维度）" : "Frozen Test Dataset Version"}
+            </label>
+            <CedarSelect
+              className="w-full"
+              value={datasetVersionId}
+              onChange={setDatasetVersionId}
+              placeholder={isZh ? "请选择测试集版本..." : "Select test version..."}
+              options={testVersions.map(v => ({
+                value: v.id,
+                label: `${v.dataset_name} · ${v.version_label} (${v.member_count} samples)`,
+              }))}
+            />
           </div>
 
-          {report.attempt.alerts.length > 0 && (
-            <div className="error-banner">
-              {report.attempt.alerts.map((al, idx) => (
-                <div key={`${al.code}-${idx}`}>
-                  <strong>{ALERT_LABELS[locale][al.code] ?? al.code}</strong>
-                  {al.sample_key ? ` (${al.sample_key})` : ""}: {al.message}
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-cedar-muted">Argo Runner</label>
+            <CedarSelect
+              className="w-full"
+              value={runnerVersionId}
+              onChange={val => {
+                setRunnerVersionId(val);
+                setRunnerInputValues({});
+              }}
+              placeholder={isZh ? "选择已发布 Runner..." : "Select published runner..."}
+              options={runners.flatMap(r =>
+                r.versions
+                  .filter(v => v.status === "published")
+                  .map(v => ({
+                    value: v.id,
+                    label: `${r.name} v${v.version} (${v.workflow_template_name})`,
+                  })),
+              )}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "待评估模型版本" : "Model Version"}</label>
+            <CedarSelect
+              className="w-full"
+              value={modelVersionId}
+              onChange={setModelVersionId}
+              placeholder={isZh ? "选择模型版本..." : "Select model version..."}
+              options={models.flatMap(m =>
+                m.versions.map(v => ({
+                  value: v.id,
+                  label: `${m.name} · ${v.version_label}`,
+                })),
+              )}
+            />
+          </div>
+
+          {declaredSchemaProps.length > 0 && (
+            <div className="space-y-3 rounded-xl border border-cedar-separator bg-cedar-bg p-4">
+              <div className="text-xs font-semibold text-cedar-muted">
+                {isZh ? "Runner 业务参数" : "Runner Parameters"}
+              </div>
+              {declaredSchemaProps.map(([key, def]) => (
+                <div key={key} className="space-y-1">
+                  <label className="text-xs font-medium text-cedar-ink">{key}</label>
+                  {def.enum ? (
+                    <CedarSelect
+                      className="w-full"
+                      value={runnerInputValues[key] ?? def.enum[0] ?? ""}
+                      onChange={val => setRunnerInputValues(prev => ({ ...prev, [key]: val }))}
+                      options={def.enum.map(opt => ({ value: opt, label: opt }))}
+                    />
+                  ) : (
+                    <Input
+                      type={def.type === "number" || def.type === "integer" ? "number" : "text"}
+                      value={runnerInputValues[key] ?? ""}
+                      onChange={e => setRunnerInputValues(prev => ({ ...prev, [key]: e.target.value }))}
+                      className="w-full"
+                    />
+                  )}
                 </div>
               ))}
             </div>
           )}
-
-          <div className="module-grid">
-            {report.metrics.map(m => (
-              <div key={m.metric_key} className="module-card">
-                <strong>{m.metric_key}</strong>
-                <div>
-                  {m.value} {m.unit} ({m.valid_sample_count} samples)
-                </div>
-                <code className="muted">{m.calculator_version}</code>
-              </div>
-            ))}
-          </div>
-
-          {report.predictions.length > 0 && (
-            <div className="table-wrap" style={{ marginTop: 12 }}>
-              <table className="cedar-table">
-                <thead>
-                  <tr>
-                    <th>Sample Key</th>
-                    <th>Revision</th>
-                    <th>{isZh ? "参考标注" : "Reference"}</th>
-                    <th>{isZh ? "模型预测" : "Prediction"}</th>
-                    <th>{isZh ? "单条指标" : "Metrics"}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.predictions.map(p => (
-                    <tr key={p.stable_sample_key}>
-                      <td>
-                        <code>{p.stable_sample_key}</code>
-                      </td>
-                      <td>
-                        <code>{p.accepted_revision_id.slice(0, 8)}</code>
-                      </td>
-                      <td>
-                        <code>{JSON.stringify(p.reference_payload)}</code>
-                      </td>
-                      <td>
-                        <code>{JSON.stringify(p.prediction_payload)}</code>
-                      </td>
-                      <td>
-                        <code>{JSON.stringify(p.sample_metrics)}</code>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
         </div>
-      )}
-    </section>
+      </ModalDialog>
+    </div>
   );
 }

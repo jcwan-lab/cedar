@@ -15,6 +15,14 @@ class OutboxStatus(StrEnum):
     DISPATCHED = "dispatched"
 
 
+class JobEventLevel(StrEnum):
+    INFO = "info"
+    PROGRESS = "progress"
+    SUCCESS = "success"
+    WARNING = "warning"
+    ERROR = "error"
+
+
 class JobErrorCode(StrEnum):
     JOB_NOT_FOUND = "jobs.not_found"
     STALE_ATTEMPT = "jobs.stale_attempt"

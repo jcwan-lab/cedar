@@ -99,8 +99,12 @@ def _is_attempt_blocked_for_user(
     if attempt.designated_user_id is not None and attempt.designated_user_id != user_id:
         return True
 
-    # Self-review guard
-    if step.kind == StepKind.REVIEW.value and not step.allow_self_review and attempt.input_revision_id:
+    # Self-review / self-acceptance guard
+    if (
+        step.kind in (StepKind.REVIEW.value, StepKind.ACCEPTANCE.value)
+        and not step.allow_self_review
+        and attempt.input_revision_id
+    ):
         rev = db.get(AnnotationRevision, attempt.input_revision_id)
         if rev is not None and rev.author_id == user_id:
             return True

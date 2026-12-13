@@ -5,12 +5,27 @@ from uuid import UUID
 from pydantic import Field
 
 from apps.api.db.serialization import CedarInputSchema, CedarSchema
-from apps.api.enums.datasets import DatasetPurpose, ExportFormat, ExportStatus
+from apps.api.enums.datasets import (
+    DatasetPurpose,
+    ExportFormat,
+    ExportStatus,
+    MemberDiffStatus,
+    ProjectExportMode,
+)
 
 
 class CreateFolderRequest(CedarInputSchema):
     name: str = Field(min_length=1, max_length=128)
     parent_id: UUID | None = None
+    description: str = Field(default="", max_length=2000)
+    template_id: UUID | None = None
+
+
+class UpdateFolderRequest(CedarInputSchema):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=2000)
+    template_id: UUID | None = None
+    clear_template: bool = False
 
 
 class MoveFolderRequest(CedarInputSchema):
@@ -26,15 +41,18 @@ class DatasetFolderResponse(CedarSchema):
     workspace_id: UUID
     parent_id: UUID | None
     name: str
+    description: str = ""
+    template_id: UUID | None = None
     member_user_ids: list[UUID]
     auto_granted_ancestor_ids: list[UUID] = Field(default_factory=list)
 
 
 class CreateDatasetRequest(CedarInputSchema):
     folder_id: UUID
-    template_id: UUID
+    template_id: UUID | None = None
     name: str = Field(min_length=1, max_length=128)
     description: str = Field(default="", max_length=2000)
+    language: str = Field(default="", max_length=64)
 
 
 class DatasetResponse(CedarSchema):
@@ -44,6 +62,7 @@ class DatasetResponse(CedarSchema):
     template_id: UUID
     name: str
     description: str
+    language: str = ""
     member_count: int
     created_at: datetime
 
@@ -121,6 +140,7 @@ class CreateExportRequest(CedarInputSchema):
     dataset_version_id: UUID
     recipe_name: str = Field(default="unspecified", min_length=1, max_length=128)
     export_format: ExportFormat = ExportFormat.JSONL
+    include_attachments: bool = True
     field_mapping: dict[str, Any] = Field(default_factory=dict)
     transforms: dict[str, Any] = Field(default_factory=dict)
     notes: str = Field(default="", max_length=2000)
@@ -130,8 +150,12 @@ class ExportRecordResponse(CedarSchema):
     id: UUID
     workspace_id: UUID
     dataset_version_id: UUID
+    requested_by: UUID | None = None
+    requested_by_username: str | None = None
     recipe_name: str
     export_format: ExportFormat
+    include_attachments: bool = True
+    attachment_count: int = 0
     field_mapping: dict[str, Any]
     transforms: dict[str, Any]
     exporter_version: str
@@ -140,10 +164,52 @@ class ExportRecordResponse(CedarSchema):
     artifact_storage_key: str | None
     artifact_digest: str | None
     manifest_digest: str
+    error_message: str | None = None
+    job_id: UUID | None = None
+    progress_percent: int = 0
     download_url: str | None = None
     download_expires_at: datetime | None = None
     created_at: datetime
     completed_at: datetime | None
+
+
+class CreateProjectExportTaskRequest(CedarInputSchema):
+    mode: ProjectExportMode = ProjectExportMode.DOWNLOAD
+    batch_id: UUID | None = None
+    status: Literal["all", "accepted", "completed", "in_progress", "returned"] = "all"
+    search: str | None = None
+    format: Literal["jsonl", "csv"] = "jsonl"
+    include_attachments: bool = True
+    target_dataset_id: UUID | None = None
+
+
+class ProjectExportTaskResponse(CedarSchema):
+    id: UUID
+    workspace_id: UUID
+    project_id: UUID
+    mode: ProjectExportMode
+    status: ExportStatus
+    batch_id: UUID | None = None
+    batch_name: str | None = None
+    status_filter: str
+    search_query: str | None = None
+    export_format: str | None = None
+    include_attachments: bool = True
+    attachment_count: int = 0
+    target_dataset_id: UUID | None = None
+    target_dataset_name: str | None = None
+    filename: str | None = None
+    row_count: int = 0
+    artifact_digest: str | None = None
+    download_url: str | None = None
+    download_expires_at: datetime | None = None
+    error_message: str | None = None
+    job_id: UUID | None = None
+    progress_percent: int = 0
+    created_by: UUID | None = None
+    created_by_username: str | None = None
+    created_at: datetime
+    completed_at: datetime | None = None
 
 
 class ImportPreannotationsRequest(CedarInputSchema):
@@ -162,3 +228,139 @@ class ImportedPreannotationItemResponse(CedarSchema):
     annotation_payload: dict[str, Any] | None
     work_item_id: UUID | None = None
     baseline_revision_id: UUID | None = None
+
+
+class LineageVersionNode(CedarSchema):
+    id: UUID
+    version_number: int
+    version_label: str
+    purpose: DatasetPurpose
+    parent_version_id: UUID | None
+    split_batch_id: str | None
+    manifest_digest: str
+    member_count: int
+    is_current: bool = False
+    created_at: datetime
+
+
+class LineageUpstreamSample(CedarSchema):
+    stable_sample_key: str
+    project_id: UUID
+    project_name: str
+    batch_id: UUID
+    batch_name: str
+    source_item_id: UUID
+    accepted_revision_id: UUID
+    revision_chain: list[UUID]
+    sample_digest: str
+
+
+class LineageDownstreamExport(CedarSchema):
+    id: UUID
+    recipe_name: str
+    export_format: ExportFormat
+    status: ExportStatus
+    artifact_digest: str | None
+    download_url: str | None
+    created_at: datetime
+
+
+class LineageDownstreamEvaluation(CedarSchema):
+    run_id: UUID
+    status: str
+    model_label: str
+    runner_label: str
+    argo_workflow_name: str | None
+    metrics: list[dict[str, Any]]
+    created_at: datetime
+
+
+class DatasetVersionLineageResponse(CedarSchema):
+    version_id: UUID
+    dataset_id: UUID
+    dataset_name: str
+    folder_path: str
+    version_label: str
+    purpose: DatasetPurpose
+    manifest_digest: str
+    split_batch_id: str | None
+    parent_version_id: UUID | None
+    derivation_chain: list[LineageVersionNode]
+    upstream_sources: list[LineageUpstreamSample]
+    downstream_exports: list[LineageDownstreamExport]
+    downstream_evaluations: list[LineageDownstreamEvaluation]
+
+
+class VersionMemberDiffItemResponse(CedarSchema):
+    membership_id: UUID
+    source_item_id: UUID
+    stable_sample_key: str
+    accepted_revision_id: UUID
+    sample_digest: str
+    input_artifact_digest: str
+    diff_status: MemberDiffStatus
+    base_sample_digest: str | None = None
+    created_at: datetime
+
+
+class VersionMemberCountsResponse(CedarSchema):
+    all: int
+    unchanged: int
+    modified: int
+    added: int
+
+
+class DatasetVersionMembersPageResponse(CedarSchema):
+    version_id: UUID
+    dataset_id: UUID
+    dataset_name: str
+    version_number: int
+    version_label: str
+    purpose: DatasetPurpose
+    manifest_digest: str
+    base_version_id: UUID | None
+    base_version_label: str | None
+    created_at: datetime
+    counts: VersionMemberCountsResponse
+    total: int
+    items: list[VersionMemberDiffItemResponse]
+
+
+class ItemMembershipHistoryEntry(CedarSchema):
+    version_id: UUID
+    version_number: int
+    version_label: str
+    purpose: DatasetPurpose
+    membership_id: UUID
+    accepted_revision_id: UUID
+    sample_digest: str
+    input_artifact_digest: str
+    diff_status: MemberDiffStatus
+    annotation_payload: dict[str, Any]
+    created_at: datetime
+
+
+class ItemDatasetUsageEntry(CedarSchema):
+    dataset_id: UUID
+    dataset_name: str
+    version_labels: list[str]
+
+
+class ItemProjectSourceEntry(CedarSchema):
+    project_id: UUID
+    project_name: str
+    batch_id: UUID
+    batch_name: str
+    revision_id: UUID
+    revision_chain: list[UUID]
+
+
+class DatasetItemLineageResponse(CedarSchema):
+    dataset_id: UUID
+    dataset_name: str
+    source_item_id: UUID
+    stable_sample_key: str
+    input_payload: dict[str, Any]
+    memberships: list[ItemMembershipHistoryEntry]
+    dataset_usages: list[ItemDatasetUsageEntry]
+    project_sources: list[ItemProjectSourceEntry]

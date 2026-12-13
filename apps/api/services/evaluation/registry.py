@@ -43,6 +43,7 @@ def _to_runner_version(rv: RunnerVersion) -> RunnerVersionResponse:
         compatible_template_versions=list(rv.compatible_template_versions),
         namespace=rv.namespace,
         workflow_template_name=rv.workflow_template_name,
+        workflow_template_spec=dict(rv.workflow_template_spec or {}),
         spec_digest=rv.spec_digest,
         dependency_digests=dict(rv.dependency_digests),
         image_digests=list(rv.image_digests),
@@ -87,6 +88,23 @@ def create_runner(
         created_by=actor_user_id,
     )
     db.add(runner)
+    db.commit()
+    return _to_runner(db, runner)
+
+
+def update_runner(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    runner_id: UUID,
+    name: str,
+    description: str = "",
+) -> RunnerResponse:
+    runner = db.scalar(select(Runner).where(Runner.id == runner_id, Runner.workspace_id == workspace_id))
+    if runner is None:
+        raise EvaluationError(404, EvaluationErrorCode.RUNNER_NOT_FOUND, "Runner not found")
+    runner.name = name.strip()
+    runner.description = description
     db.commit()
     return _to_runner(db, runner)
 
@@ -156,6 +174,71 @@ def create_runner_version(
         output_schema=dict(output_schema),
     )
     db.add(rv)
+    db.commit()
+    return _to_runner_version(rv)
+
+
+def update_runner_version(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    runner_id: UUID,
+    version_id: UUID,
+    template_id: UUID,
+    compatible_template_versions: list[int],
+    namespace: str,
+    workflow_template_name: str,
+    workflow_template_spec: dict[str, Any],
+    dependency_digests: dict[str, str],
+    resource_preset: dict[str, Any],
+    input_schema: dict[str, Any],
+    output_schema: dict[str, Any],
+) -> RunnerVersionResponse:
+    rv = db.scalar(
+        select(RunnerVersion).where(
+            RunnerVersion.id == version_id,
+            RunnerVersion.runner_id == runner_id,
+            RunnerVersion.workspace_id == workspace_id,
+        )
+    )
+    if rv is None:
+        raise EvaluationError(404, EvaluationErrorCode.RUNNER_VERSION_NOT_FOUND, "Runner version not found")
+    if rv.status != RunnerVersionStatus.DRAFT.value:
+        raise EvaluationError(
+            409,
+            EvaluationErrorCode.RUNNER_LINT_FAILED,
+            "Published runner versions are immutable; create a new draft version instead",
+        )
+
+    tpl = db.scalar(
+        select(Template).where(
+            Template.id == template_id,
+            or_(Template.workspace_id == workspace_id, Template.ownership == TemplateOwnership.SYSTEM.value),
+        )
+    )
+    if tpl is None:
+        raise TemplateError(404, TemplateErrorCode.TEMPLATE_NOT_FOUND, "Template not found")
+
+    lint_errors, image_digests, spec_digest = lint_runner_workflow_template(workflow_template_spec)
+    if lint_errors:
+        raise EvaluationError(
+            422,
+            EvaluationErrorCode.RUNNER_LINT_FAILED,
+            "Runner WorkflowTemplate failed lint validation",
+            details=[{"message": e} for e in lint_errors],
+        )
+
+    rv.template_id = tpl.id
+    rv.compatible_template_versions = sorted(set(compatible_template_versions))
+    rv.namespace = namespace.strip()
+    rv.workflow_template_name = workflow_template_name.strip()
+    rv.workflow_template_spec = workflow_template_spec
+    rv.spec_digest = spec_digest
+    rv.dependency_digests = dict(dependency_digests)
+    rv.image_digests = image_digests
+    rv.resource_preset = dict(resource_preset)
+    rv.input_schema = dict(input_schema)
+    rv.output_schema = dict(output_schema)
     db.commit()
     return _to_runner_version(rv)
 

@@ -1,5 +1,6 @@
 """Evaluation run queries, structured report drill-down (E5), comparability check, and live A3 folder re-auth."""
 
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select
@@ -24,6 +25,12 @@ from apps.api.schemas.evaluation import (
 )
 from apps.api.services.datasets.folders import assert_folder_access, get_accessible_folder_ids
 from apps.api.services.evaluation.runs import to_attempt_response, to_run_response
+from packages.contracts.i18n import (
+    normalize_locale,
+    render_localized_alert,
+    render_localized_static_report_markdown,
+    translate_key,
+)
 
 
 def list_evaluation_runs(
@@ -181,3 +188,52 @@ def compare_evaluation_runs(
         left=left,
         right=right,
     )
+
+
+def export_localized_evaluation_report(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    run_id: UUID,
+    locale: str = "en",
+    export_format: Literal["json", "markdown"] = "json",
+    attempt_id: UUID | None = None,
+) -> dict[str, Any]:
+    """Export static report localized to 'en' or 'zh-CN' while keeping all metrics & user content identical (L1-L3)."""
+    report = get_evaluation_report(
+        db,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        run_id=run_id,
+        attempt_id=attempt_id,
+    )
+    loc = normalize_locale(locale)
+    raw_alerts = [a.model_dump(mode="json") for a in report.attempt.alerts]
+    localized_alerts = [render_localized_alert(a, loc) for a in raw_alerts]
+    metrics_list = [m.model_dump(mode="json") for m in report.metrics]
+    preds_list = [p.model_dump(mode="json") for p in report.predictions]
+
+    markdown = render_localized_static_report_markdown(
+        locale=loc,
+        run_id=str(report.run.id),
+        attempt_number=report.attempt.attempt_number,
+        status=report.attempt.status.value,
+        request_snapshot=dict(report.run.request_snapshot),
+        metrics=metrics_list,
+        alerts=raw_alerts,
+        predictions=preds_list,
+    )
+    return {
+        "locale": loc,
+        "format": export_format,
+        "title": translate_key(loc, "report.title"),
+        "status_label": translate_key(loc, f"eval.status.{report.attempt.status.value}"),
+        "run_id": str(report.run.id),
+        "attempt_number": report.attempt.attempt_number,
+        "request_snapshot": dict(report.run.request_snapshot),
+        "metrics": metrics_list,
+        "alerts": localized_alerts,
+        "predictions": preds_list,
+        "markdown": markdown,
+    }

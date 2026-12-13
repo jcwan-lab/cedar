@@ -504,6 +504,63 @@ def set_workspace_member_modules(
     return _get_workspace_member_response(db, workspace_id, target_user_id)
 
 
+def list_users(db: Session) -> list[UserProfile]:
+    rows = list(db.scalars(select(User).order_by(User.username.asc())).all())
+    return [to_schema(u, UserProfile) for u in rows]
+
+
+def activate_user(db: Session, *, actor_user_id: UUID, target_user_id: UUID) -> UserProfile:
+    user = db.get(User, target_user_id)
+    if user is None:
+        raise AccessError(404, AccessErrorCode.USER_NOT_FOUND, "User not found")
+    user.is_active = True
+    _audit(db, actor_user_id, AuditAction.USER_CREATED, AuditTargetType.USER, user.id, scope="reactivated")
+    db.commit()
+    return to_schema(user, UserProfile)
+
+
+def list_workspaces(db: Session) -> list[WorkspaceResponse]:
+    rows = list(db.scalars(select(Workspace).order_by(Workspace.name.asc())).all())
+    return [to_schema(w, WorkspaceResponse) for w in rows]
+
+
+def list_workspace_members(db: Session, workspace_id: UUID) -> list[WorkspaceMemberResponse]:
+    ws = db.get(Workspace, workspace_id)
+    if ws is None:
+        raise AccessError(404, AccessErrorCode.WORKSPACE_NOT_FOUND, "Workspace not found")
+    rows = db.execute(
+        select(WorkspaceMember, User)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(WorkspaceMember.workspace_id == workspace_id)
+        .order_by(User.username.asc())
+    ).all()
+    grants = db.execute(
+        select(WorkspaceModuleGrant.user_id, WorkspaceModuleGrant.module_key).where(
+            WorkspaceModuleGrant.workspace_id == workspace_id
+        )
+    ).all()
+    grant_map: dict[UUID, set[str]] = {}
+    for uid, mkey in grants:
+        grant_map.setdefault(uid, set()).add(mkey)
+    out: list[WorkspaceMemberResponse] = []
+    for member, user in rows:
+        mods = (
+            list(ORDERED_MODULE_KEYS)
+            if member.is_workspace_admin
+            else [k for k in ORDERED_MODULE_KEYS if k.value in grant_map.get(user.id, set())]
+        )
+        out.append(
+            WorkspaceMemberResponse(
+                workspace_id=workspace_id,
+                user_id=user.id,
+                username=user.username,
+                is_workspace_admin=member.is_workspace_admin,
+                modules=mods,
+            )
+        )
+    return out
+
+
 def assert_workspace_member(db: Session, user_id: UUID, workspace_id: UUID) -> None:
     member = db.scalar(
         select(WorkspaceMember.id).where(

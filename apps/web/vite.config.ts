@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -135,7 +136,7 @@ function cliDownload(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [cliDownload()],
+  plugins: [tailwindcss(), cliDownload()],
   server: { proxy },
   preview: { proxy },
 });

@@ -15,13 +15,25 @@ from apps.api.schemas.access import (
 )
 from apps.api.services.access import (
     AuthenticatedContext,
+    activate_user,
     create_user,
     create_workspace,
     deactivate_user,
+    list_users,
+    list_workspaces,
     reset_user_password,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.get("/users", response_model=list[UserProfile])
+def get_users(
+    auth: Annotated[AuthenticatedContext, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[UserProfile]:
+    _ = auth
+    return list_users(db)
 
 
 @router.post("/users", response_model=UserProfile, status_code=status.HTTP_201_CREATED)
@@ -48,6 +60,15 @@ def post_deactivate_user(
     return deactivate_user(db=db, actor_user_id=auth.user.id, target_user_id=user_id)
 
 
+@router.post("/users/{user_id}/activate", response_model=UserProfile)
+def post_activate_user(
+    user_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> UserProfile:
+    return activate_user(db=db, actor_user_id=auth.user.id, target_user_id=user_id)
+
+
 @router.post("/users/{user_id}/reset-password", response_model=UserProfile)
 def post_reset_password(
     user_id: UUID,
@@ -61,6 +82,15 @@ def post_reset_password(
         target_user_id=user_id,
         new_password=payload.password,
     )
+
+
+@router.get("/workspaces", response_model=list[WorkspaceResponse])
+def get_workspaces(
+    auth: Annotated[AuthenticatedContext, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[WorkspaceResponse]:
+    _ = auth
+    return list_workspaces(db)
 
 
 @router.post("/workspaces", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)

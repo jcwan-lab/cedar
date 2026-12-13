@@ -1,7 +1,7 @@
-from typing import Annotated
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from apps.api.core.deps import get_current_auth
@@ -18,6 +18,7 @@ from apps.api.services.evaluation import (
     cancel_evaluation_run,
     compare_evaluation_runs,
     create_evaluation_run,
+    export_localized_evaluation_report,
     get_evaluation_report,
     get_evaluation_run,
     list_evaluation_runs,
@@ -123,3 +124,34 @@ def get_run_report(
         run_id=run_id,
         attempt_id=attempt_id,
     )
+
+
+@router.get("/{run_id}/report/export")
+def get_localized_report_export(
+    workspace_id: UUID,
+    run_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+    locale: str = Query(default="en"),
+    format: Literal["json", "markdown"] = Query(default="json"),
+    attempt_id: UUID | None = None,
+) -> Any:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    exported = export_localized_evaluation_report(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        run_id=run_id,
+        locale=locale,
+        export_format=format,
+        attempt_id=attempt_id,
+    )
+    if format == "markdown":
+        return Response(
+            content=exported["markdown"],
+            media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="cedar-eval-{run_id}-{exported["locale"]}.md"'
+            },
+        )
+    return exported

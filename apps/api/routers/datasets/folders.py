@@ -12,6 +12,7 @@ from apps.api.schemas.datasets import (
     DatasetFolderResponse,
     GrantFolderMemberRequest,
     MoveFolderRequest,
+    UpdateFolderRequest,
 )
 from apps.api.services.access import (
     AuthenticatedContext,
@@ -24,6 +25,7 @@ from apps.api.services.datasets import (
     list_accessible_folders,
     move_folder,
     revoke_folder_member,
+    update_folder,
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/dataset-folders", tags=["datasets"])
@@ -47,7 +49,34 @@ def post_create_folder(
     db: Annotated[Session, Depends(get_db)],
 ) -> DatasetFolderResponse:
     assert_workspace_admin(db, auth.user.id, workspace_id)
-    return create_folder(db, workspace_id, payload.name, payload.parent_id)
+    return create_folder(
+        db,
+        workspace_id,
+        payload.name,
+        payload.parent_id,
+        description=payload.description,
+        template_id=payload.template_id,
+    )
+
+
+@router.patch("/{folder_id}", response_model=DatasetFolderResponse)
+def patch_update_folder(
+    workspace_id: UUID,
+    folder_id: UUID,
+    payload: UpdateFolderRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetFolderResponse:
+    assert_workspace_admin(db, auth.user.id, workspace_id)
+    return update_folder(
+        db,
+        workspace_id=workspace_id,
+        folder_id=folder_id,
+        name=payload.name,
+        description=payload.description,
+        template_id=payload.template_id,
+        clear_template=payload.clear_template,
+    )
 
 
 @router.post("/{folder_id}/move", response_model=DatasetFolderResponse)

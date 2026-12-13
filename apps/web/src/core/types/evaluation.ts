@@ -15,6 +15,7 @@ export interface RunnerVersionSummary {
   compatible_template_versions: number[];
   namespace: string;
   workflow_template_name: string;
+  workflow_template_spec?: Record<string, unknown>;
   spec_digest: string;
   dependency_digests: Record<string, string>;
   image_digests: string[];
@@ -154,4 +155,34 @@ export interface ArgoPipelineSnapshot {
   nodes: ArgoPipelineNode[];
   alerts: EvaluationAlert[];
   updated_at: string;
+}
+
+export interface ArgoWorkflowYaml {
+  run_id: string;
+  attempt_id: string;
+  attempt_number: number;
+  workflow_name: string;
+  namespace: string;
+  runner_label: string;
+  spec_digest: string;
+  yaml: string;
+}
+
+export interface ArgoNodeLogs {
+  run_id: string;
+  attempt_id: string;
+  node_id: string;
+  node_name: string;
+  pod_name: string;
+  container_name: string;
+  phase: string;
+  image: string | null;
+  command: string[];
+  message: string;
+  started_at: string | null;
+  finished_at: string | null;
+  inputs: Record<string, unknown>;
+  outputs: Record<string, unknown>;
+  node_yaml: string;
+  logs: string[];
 }

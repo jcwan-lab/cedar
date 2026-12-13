@@ -24,7 +24,32 @@
 | **A** | **Annotation** | Define what to label and how to render it via low-code templates, then dispatch annotation and review tasks |
 | **R** | **Revisions** | Retain every submission and its provenance so any evaluation result traces back to the exact annotation revision |
 
-> **Current Progress**: API health check, bilingual (EN/ZH) Web entry, and CLI are runnable locally. Docker Compose also provides Taskiq Worker and Scheduler. See [Local Development](dev/README.md) and [Release 1.0.0 Plan](harness/plan/release_1.0.0/README.md).
+> **Current Stage**: **Release 1.0.0-alpha (End-to-End Local Runnable & Verified)** — See [Development Progress & Current Capabilities](#-development-progress--current-capabilities) below, [Local Development](dev/README.md), and [Release 1.0.0 Plan](harness/plan/release_1.0.0/README.md).
+
+---
+
+## 📊 Development Progress & Current Capabilities
+
+> This section tracks what CEDAR can **actually do today** vs. what is still **in progress / planned**, and is updated continuously alongside each milestone. *(Last updated: 2026-12-13 · Release 1.0.0 Core Complete)*
+
+### ✅ Ready to Use Today (Verified End-to-End)
+
+| Module | What You Can Do Right Now | Interfaces |
+| --- | --- | --- |
+| **Access & Multi-Workspace ACL** | Bootstrap platform admin, create/switch workspaces, manage workspace members & per-module visibility toggles, enforce Web Cookie+CSRF & CLI Bearer auth, and immediately revoke sessions on deactivation/password reset. | Web · API · CLI |
+| **Low-Code Template Designer** | Drag-and-drop template canvas (audio, multi-audio, text, single/multi-choice, number, boolean, image, and built-in **Dialogue Graph**), live sample validation preview, and immutable version publishing (`v1`, `v2`, …). | Web · API · CLI |
+| **3-Stage Annotation Workflow (`My Tasks` & `Projects`)** | Project-grouped **My Tasks** queue with per-step progress bars across **Annotate → Review → Acceptance**; concurrent claim leases (`SKIP LOCKED`), return-for-rework revision chains, server-side versioned drafts, inline `<audio>` playback, active time tracking, and direct accepted batch export. | Web · API · CLI |
+| **Dialogue Graph Editor** | Visual multi-turn branching & tool-use dialogue graph editor with lossless round-trip export/re-import (`cedar-exchange-v1` + standard OpenAI JSONL). | Web · API · CLI |
+| **Datasets, Versioning & Lineage** | Folder tree with inherited ACLs & sibling isolation; CSV/JSONL pre-annotation import (with multi-audio `split` + local S3 media binding); same-template data regression; 3-layer SHA-256 content hashing; immutable `train` / `test` versions with `v1 → v2` derivation & split-overlap guards; **cross-module Lineage viewer**; reverse-mapped CSV/JSONL training exports with signed download URLs. | Web · API · CLI |
+| **Argo Runners, Models & Evaluations** | Full-page visual **Argo DAG Designer** (supporting arbitrary fan-out branching & fan-in merging, cycle prevention, pinned `@sha256` digests, and dynamic parameter schemas); pinned Model Registry; evaluation runs bound to frozen test versions (`v1`), real-time WebSocket Argo DAG viewer, per-sample WER/metrics drill-down, and bilingual (EN/ZH) report export. | Web · API · CLI |
+| **Background Jobs & Local Demo Skill** | PostgreSQL outbox + Taskiq Worker/Scheduler (with async export timeline drawer) and one-command idempotent demo data seeding via [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md). | API · Worker · Web |
+
+### 🚧 In Progress / Planned Next
+
+- [ ] **Production Argo & External S3 Deployment**: Helm / K8s deployment manifests for connecting a live Argo Workflows cluster (`CEDAR_ARGO_MODE=http`) and external S3/MinIO object storage *(local development currently defaults to local filesystem S3 & deterministic in-process Argo simulator)*.
+- [ ] **Account Onboarding & Enterprise Auth**: One-time invite / password-reset tokens and optional OIDC/SSO integration.
+- [ ] **Large-Scale Performance Benchmarks**: Automated browser stress tests for large branching dialogue graphs and high-volume batch imports.
+- [ ] **Extended Evaluation Metrics & Custom Scorers**: Additional built-in scorer templates beyond ASR WER and Dialogue benchmarks.
 
 ---
 
@@ -71,6 +96,13 @@ To also start the background Taskiq Worker and Scheduler:
 ./dev/start.sh --with-jobs
 ```
 See [Local Development & Setup](dev/README.md) for prerequisites and details.
+
+### Initialize Demo Data (Project Skill)
+After starting the local stack, populate every module (2 sample Projects — one completed for Dataset Lineage and one live sandbox for hands-on labeling, Templates, Datasets `v1 → v2`, a branching Argo DAG Runner, Model, and a completed Evaluation Run) using the built-in [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md) skill:
+```bash
+.venv/bin/python .agents/skills/seed-demo-data/scripts/seed_demo.py
+```
+*(Idempotent—safe to re-run without duplicates. Default login: `admin` / `AdminPass123!` at `http://127.0.0.1:5173/`.)*
 
 ### Production Deployment (Docker Compose)
 Docker Compose orchestrates **API**, **Web**, **Worker**, and **Scheduler** (with Scheduler dispatching to RabbitMQ and Worker consuming tasks):

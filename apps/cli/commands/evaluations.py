@@ -16,7 +16,7 @@ RequestFn = Callable[..., tuple[int, dict[str, Any] | list[Any] | None]]
 
 
 def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    ev = subparsers.add_parser("eval", help="Submit Argo evaluation runs and inspect reports")
+    ev = subparsers.add_parser("eval", help="Submit Argo evaluation runs, trigger/rerun, and inspect reports")
     e_sub = ev.add_subparsers(dest="eval_command", required=True)
 
     e_list = e_sub.add_parser("list", help="List accessible evaluation runs")
@@ -41,6 +41,16 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     e_rep.add_argument("--attempt", default=None)
     e_rep.add_argument("--workspace", default=None)
     e_rep.add_argument("--api-url", type=api_url, default=None)
+
+    e_trig = e_sub.add_parser("trigger", help="Immediately trigger a queued evaluation run")
+    e_trig.add_argument("--run", required=True)
+    e_trig.add_argument("--workspace", default=None)
+    e_trig.add_argument("--api-url", type=api_url, default=None)
+
+    e_rerun = e_sub.add_parser("rerun", help="Launch a new attempt for an evaluation run")
+    e_rerun.add_argument("--run", required=True)
+    e_rerun.add_argument("--workspace", default=None)
+    e_rerun.add_argument("--api-url", type=api_url, default=None)
 
 
 def _resolve_workspace(override: str | None) -> str | None:
@@ -158,3 +168,35 @@ def run_report(args: argparse.Namespace, request_fn: RequestFn) -> int:
         return 1
     print(json.dumps(body))
     return 0
+
+
+def _post_eval_action(args: argparse.Namespace, request_fn: RequestFn, action: str) -> int:
+    creds = require_saved_session(args.api_url)
+    ws_id = _resolve_workspace(args.workspace)
+    if creds is None or ws_id is None:
+        return 1
+    base_url, token = creds
+    try:
+        status_code, body = request_fn(
+            base_url,
+            "POST",
+            f"/api/workspaces/{ws_id}/evaluations/{args.run}/{action}",
+            token=token,
+        )
+    except (OSError, URLError, HTTPException, ValueError) as error:
+        print(f"Failed to {action} evaluation: {error}", file=sys.stderr)
+        return 1
+    if status_code not in (200, 201) or not isinstance(body, dict):
+        msg = body.get("message") if isinstance(body, dict) else f"HTTP {status_code}"
+        print(f"Failed to {action} evaluation: {msg}", file=sys.stderr)
+        return 1
+    print(json.dumps(body))
+    return 0
+
+
+def run_trigger(args: argparse.Namespace, request_fn: RequestFn) -> int:
+    return _post_eval_action(args, request_fn, "trigger")
+
+
+def run_rerun(args: argparse.Namespace, request_fn: RequestFn) -> int:
+    return _post_eval_action(args, request_fn, "rerun")

@@ -231,3 +231,36 @@ class ActiveTimeSummaryResponse(CedarSchema):
     attempt_id: UUID
     totals_by_user: dict[str, int]
     total_seconds: int
+
+
+class MyTaskStepSummary(CedarSchema):
+    id: UUID
+    step_order: int = 1
+    name: str
+    kind: StepKind
+    allowed_role: ProjectRole
+    total_count: int = 0
+    ready_count: int = 0
+    in_progress_count: int = 0
+    completed_count: int = 0
+    returned_count: int = 0
+    cancelled_count: int = 0
+
+
+class MyTaskBatchSummary(CedarSchema):
+    id: UUID
+    name: str
+    template_version_id: UUID
+    template_name: str
+    renderer_key: str
+    annotation_schema: dict[str, Any]
+    total_items: int = 0
+    steps: list[MyTaskStepSummary]
+
+
+class MyTaskProjectResponse(CedarSchema):
+    project_id: UUID
+    project_name: str
+    project_description: str
+    roles: list[ProjectRole]
+    batches: list[MyTaskBatchSummary]

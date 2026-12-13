@@ -40,6 +40,7 @@ class RunnerVersionResponse(CedarSchema):
     compatible_template_versions: list[int]
     namespace: str
     workflow_template_name: str
+    workflow_template_spec: dict[str, Any] = Field(default_factory=dict)
     spec_digest: str
     dependency_digests: dict[str, str]
     image_digests: list[str]
@@ -207,3 +208,39 @@ class ArgoPipelineSnapshotResponse(CedarSchema):
     nodes: list[ArgoPipelineNodeResponse]
     alerts: list[EvaluationAlertResponse] = Field(default_factory=list)
     updated_at: datetime
+
+
+class ArgoWorkflowYamlResponse(CedarSchema):
+    run_id: UUID
+    attempt_id: UUID
+    attempt_number: int
+    workflow_name: str
+    namespace: str
+    runner_label: str
+    spec_digest: str
+    yaml: str
+
+
+class ArgoNodeLogsResponse(CedarSchema):
+    run_id: UUID
+    attempt_id: UUID
+    node_id: str
+    node_name: str
+    pod_name: str
+    container_name: str = "main"
+    phase: str
+    image: str | None = None
+    command: list[str] = Field(default_factory=list)
+    message: str = ""
+    started_at: str | None = None
+    finished_at: str | None = None
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    outputs: dict[str, Any] = Field(default_factory=dict)
+    node_yaml: str = ""
+    logs: list[str] = Field(default_factory=list)
+
+
+class RetryArgoNodeRequest(CedarInputSchema):
+    restart_successful: bool = True
+    node_field_selector: str | None = Field(default=None, max_length=256)
+    parameters: dict[str, Any] = Field(default_factory=dict)

@@ -24,7 +24,32 @@
 | **A** | **Annotation · 标注** | 用低代码模板定义标什么、怎样呈现，再按项目分派标注和审核 |
 | **R** | **Revisions · 修订** | 保留每次提交及其来源，让一条评估结果能追到当时采用的标注 |
 
-> **当前进度**：API 健康检查、支持中英文切换的 Web 入口和 CLI 已可在本地运行。Compose 同时提供 Taskiq Worker 和 Scheduler。详见[本地源码开发](dev/README.md)与[版本计划](harness/plan/release_1.0.0/README.md)。
+> **当前阶段**：**Release 1.0.0-alpha（本地全链路可运行且已通过端到端验证）** — 详见下方[开发进度与当前能力](#-开发进度与当前能力)、[本地源码开发](dev/README.md)与[版本计划](harness/plan/release_1.0.0/README.md)。
+
+---
+
+## 📊 开发进度与当前能力
+
+> 本章节用于向社区同步 CEDAR **当前已经能做什么** 以及 **正在推进 / 规划中的能力**，并随每次版本迭代实时更新。*（最近更新：2026-12-13 · Release 1.0.0 核心闭环已完成）*
+
+### ✅ 当前已可用能力（已完成端到端验证）
+
+| 模块 | 现在可以直接做什么 | 支持端 |
+| --- | --- | --- |
+| **账号权限与多工作区** | 初始化平台管理员、创建/切换工作区、管理工作区成员与模块级权限开关；Web Cookie+CSRF 与 CLI Bearer 双认证，停用/改密即时撤销全量会话。 | Web · API · CLI |
+| **低代码拖拽模板设计器** | 拖拽式模板画布（单/多音频、文本、单选/多选、数值、布尔、图片及内置 **Dialogue 对话图**），支持同路径样本校验预览与不可变版本发布（`v1`、`v2`…）。 | Web · API · CLI |
+| **三阶段标注协作（My Tasks & Projects）** | 按项目聚合展开的 **My Tasks** 队列与每步骤实时进度条，完整支持 **标注 → 审核 → 验收** 三阶段流转；并发领取锁（`SKIP LOCKED`）、打回返工修订链、服务端版本化草稿自动续接、工作台内联音频播放、活跃工时统计与批次验收结果直接导出。 | Web · API · CLI |
+| **Dialogue 对话图编辑器** | 多轮分支与工具调用可视化画布，支持无损导出与再导入（`cedar-exchange-v1` 完整包 + 标准 OpenAI JSONL）。 | Web · API · CLI |
+| **数据集、冻结版本与全链路血缘** | 目录树继承授权与兄弟目录隔离；CSV/JSONL 预标注映射导入（支持分隔符拆分多音频并绑定本地 S3）；同模板数据回归、3 层 SHA-256 内容寻址哈希、`train / test` 冻结版本（`v1 → v2` 派生与拆分互斥校验）；**跨模块数据血缘弹窗**；以及支持反映射的 CSV/JSONL 训练集导出与签名下载。 | Web · API · CLI |
+| **Argo Runner、模型库与模型评估** | 全屏可视化 **Argo DAG 编排画布**（支持任意多分支分流 Fan-out 与汇合 Fan-in、自动防成环、`@sha256` 镜像固定与运行时参数表单）；可复现模型版本库；绑定冻结测试集版本（如 `v1`）发起评估、WebSocket 实时查看 Argo DAG、逐条样本 WER/指标下钻及中英文评测报告导出。 | Web · API · CLI |
+| **异步作业与一键演示数据** | PostgreSQL Outbox + Taskiq Worker/Scheduler（Web 端带异步导出任务时间线抽屉），以及内置幂等初始化技能 [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md)。 | API · Worker · Web |
+
+### 🚧 进行中与后续规划
+
+- [ ] **生产级 Argo 集群与外部 S3 部署模板**：补充连接真实 Kubernetes / Argo Workflows 集群（`CEDAR_ARGO_MODE=http`）与外部 S3/MinIO 对象存储的 Helm / 生产部署配置 *（本地开发默认使用本地文件系统类 S3 存储与内置 Argo 确定性模拟器）*。
+- [ ] **账号邀请与企业单点登录**：补充一次性限时邀请/重置凭据及可选的 OIDC / SSO 接入。
+- [ ] **大规模性能压测基准**：补齐超大图对话画布平移与大批量导入的自动化浏览器压测报告。
+- [ ] **更多内置评估指标与评分器模板**：在 ASR WER 与对话评测之外扩展更多领域开箱即用的 Runner 模板。
 
 ---
 
@@ -71,6 +96,13 @@ CEDAR 使用 **Runner** 封装一份可复用、有版本的评估方案。维�
 ./dev/start.sh --with-jobs
 ```
 完整环境准备与联调说明见[首次安装与本地联调](dev/README.md)。
+
+### 一键初始化全模块演示数据（项目内置 Skill）
+本地服务启动后，可直接运行内置技能 [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md)（或让你的本地 Agent 执行该 Skill），为所有模块初始化可立即浏览与交互的示例数据（含 2 个标注项目：1 个已完结用于数据集版本与血缘溯源、1 个进行中沙盒用于直接试听标注/审核/验收，以及模板、数据集 `v1 → v2`、分流 Argo DAG Runner、模型和已完成的评估报告）：
+```bash
+.venv/bin/python .agents/skills/seed-demo-data/scripts/seed_demo.py
+```
+*（脚本完全幂等，重复执行不会产生脏数据。默认管理员账号 `admin` / `AdminPass123!`，访问 `http://127.0.0.1:5173/`。）*
 
 ### 正式环境部署（Docker Compose）
 正式环境的启动入口是 **Docker Compose**，包含 **API**、**Web**、**Worker** 和 **Scheduler**（Scheduler 按计划向 RabbitMQ 投递，Worker 消费任务）：

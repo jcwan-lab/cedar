@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from apps.api.core.errors import TemplateError, WorkflowError
+from apps.api.core.storage import get_object_storage
 from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.templates import Batch, TemplateVersion
 from apps.api.db.models.workflow import (
@@ -47,6 +48,19 @@ def attempt_draft_key(attempt: StepAttempt) -> DraftKey:
     )
 
 
+def _enrich_media_download_urls(value: object) -> object:
+    """Attach fresh presigned download_url to any media reference dict containing storage_key."""
+    if isinstance(value, list):
+        return [_enrich_media_download_urls(item) for item in value]
+    if isinstance(value, dict):
+        enriched = {k: _enrich_media_download_urls(v) for k, v in value.items()}
+        storage_key = enriched.get("storage_key")
+        if isinstance(storage_key, str) and storage_key and not enriched.get("download_url"):
+            enriched["download_url"] = get_object_storage().presign_download(storage_key).url
+        return enriched
+    return value
+
+
 def build_attempt_response(
     db: Session,
     attempt: StepAttempt,
@@ -77,7 +91,7 @@ def build_attempt_response(
         round=attempt.round,
         status=StepAttemptStatus(attempt.status),
         designated_user_id=attempt.designated_user_id,
-        input_payload=dict(source_item.input_payload) if source_item else {},
+        input_payload=_enrich_media_download_urls(dict(source_item.input_payload)) if source_item else {},
         input_revision_id=attempt.input_revision_id,
         input_revision_payload=input_rev_payload,
         submitted_revision_id=attempt.submitted_revision_id,

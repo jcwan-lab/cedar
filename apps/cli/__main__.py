@@ -1,8 +1,21 @@
+from __future__ import annotations
+
 import argparse
 from urllib.request import urlopen
 
 from apps.cli.client import api_request
-from apps.cli.commands import auth, datasets, dialogue, evaluations, health, tasks, templates, workspace
+from apps.cli.commands import (
+    auth,
+    datasets,
+    dialogue,
+    evaluations,
+    health,
+    projects,
+    runners,
+    tasks,
+    templates,
+    workspace,
+)
 
 
 def main() -> int:
@@ -13,9 +26,11 @@ def main() -> int:
     auth.register(commands)
     workspace.register(commands)
     templates.register(commands)
+    projects.register(commands)
     tasks.register(commands)
     dialogue.register(commands)
     datasets.register(commands)
+    runners.register(commands)
     evaluations.register(commands)
 
     args = parser.parse_args()
@@ -39,6 +54,13 @@ def main() -> int:
             return templates.run_publish(args, request_fn=api_request)
         if args.template_command == "validate":
             return templates.run_validate(args, request_fn=api_request)
+    if args.command == "project":
+        if args.project_command == "list":
+            return projects.run_list(args, request_fn=api_request)
+        if args.project_command == "batches":
+            return projects.run_batches(args, request_fn=api_request)
+        if args.project_command == "queues":
+            return projects.run_queues(args, request_fn=api_request)
     if args.command == "task":
         if args.task_command == "claim":
             return tasks.run_claim(args, request_fn=api_request)
@@ -54,10 +76,20 @@ def main() -> int:
     if args.command == "dataset":
         if args.dataset_command == "list":
             return datasets.run_list(args, request_fn=api_request)
+        if args.dataset_command == "versions":
+            return datasets.run_versions(args, request_fn=api_request)
+        if args.dataset_command == "lineage":
+            return datasets.run_lineage(args, request_fn=api_request)
         if args.dataset_command == "publish":
             return datasets.run_publish(args, request_fn=api_request)
         if args.dataset_command == "export":
             return datasets.run_export(args, request_fn=api_request)
+    if args.command == "runner":
+        if args.runner_command == "list":
+            return runners.run_runner_list(args, request_fn=api_request)
+    if args.command == "model":
+        if args.model_command == "list":
+            return runners.run_model_list(args, request_fn=api_request)
     if args.command == "eval":
         if args.eval_command == "list":
             return evaluations.run_list(args, request_fn=api_request)
@@ -67,6 +99,10 @@ def main() -> int:
             return evaluations.run_status(args, request_fn=api_request)
         if args.eval_command == "report":
             return evaluations.run_report(args, request_fn=api_request)
+        if args.eval_command == "trigger":
+            return evaluations.run_trigger(args, request_fn=api_request)
+        if args.eval_command == "rerun":
+            return evaluations.run_rerun(args, request_fn=api_request)
     return 1
 
 

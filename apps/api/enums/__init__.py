@@ -12,6 +12,7 @@ from apps.api.enums.datasets import (
     DatasetPurpose,
     ExportFormat,
     ExportStatus,
+    ProjectExportMode,
 )
 from apps.api.enums.evaluation import (
     EvaluationErrorCode,
@@ -20,7 +21,7 @@ from apps.api.enums.evaluation import (
     ModelSourceType,
     RunnerVersionStatus,
 )
-from apps.api.enums.jobs import BackgroundJobStatus, JobErrorCode, OutboxStatus
+from apps.api.enums.jobs import BackgroundJobStatus, JobErrorCode, JobEventLevel, OutboxStatus
 from apps.api.enums.templates import (
     TemplateErrorCode,
     TemplateOwnership,
@@ -41,11 +42,13 @@ __all__ = [
     "ExportFormat",
     "ExportStatus",
     "JobErrorCode",
+    "JobEventLevel",
     "MetricDirection",
     "ModelSourceType",
     "ModuleKey",
     "ORDERED_MODULE_KEYS",
     "OutboxStatus",
+    "ProjectExportMode",
     "RunnerVersionStatus",
     "TemplateErrorCode",
     "TemplateOwnership",

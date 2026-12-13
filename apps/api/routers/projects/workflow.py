@@ -17,6 +17,7 @@ from apps.api.schemas.workflow import (
     ConfigureBatchStepsRequest,
     DraftSnapshotResponse,
     ImportBatchSamplesRequest,
+    MyTaskProjectResponse,
     OpenReservedRequest,
     ReleaseRemainingRequest,
     RenewLeaseRequest,
@@ -30,15 +31,21 @@ from apps.api.schemas.workflow import (
     SubmitAnnotationRequest,
     WorkItemSummaryResponse,
 )
-from apps.api.services.access import AuthenticatedContext, assert_workspace_module_access
+from apps.api.services.access import (
+    AuthenticatedContext,
+    assert_workspace_member,
+    assert_workspace_module_access,
+)
 from apps.api.services.workflow import (
     assign_attempt,
     cancel_work_item,
     claim_next,
     configure_batch_steps,
+    export_batch_accepted_jsonl,
     get_attempt_active_time,
     import_batch_samples,
     list_batch_steps,
+    list_my_task_projects,
     open_reserved_attempt,
     release_remaining,
     renew_attempt_lease,
@@ -50,6 +57,33 @@ from apps.api.services.workflow import (
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["workflow"])
+
+
+@router.get("/tasks/projects", response_model=list[MyTaskProjectResponse])
+def get_my_task_projects(
+    workspace_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[MyTaskProjectResponse]:
+    """Default member capability: list projects this member participates in for annotating/reviewing."""
+    assert_workspace_member(db, auth.user.id, workspace_id)
+    return list_my_task_projects(db, workspace_id=workspace_id, user_id=auth.user.id)
+
+
+@router.get("/batches/{batch_id}/export-accepted")
+def get_batch_accepted_export(
+    workspace_id: UUID,
+    batch_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    filename, content = export_batch_accepted_jsonl(db, workspace_id=workspace_id, batch_id=batch_id)
+    return Response(
+        content=content,
+        media_type="application/x-ndjson; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.post("/batches/{batch_id}/steps", response_model=list[BatchStepResponse], status_code=status.HTTP_201_CREATED)
@@ -71,7 +105,7 @@ def get_batch_steps(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[BatchStepResponse]:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    assert_workspace_member(db, auth.user.id, workspace_id)
     return list_batch_steps(db, workspace_id, batch_id)
 
 
@@ -99,7 +133,7 @@ def post_claim_next(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ClaimNextResponse | Response:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    assert_workspace_member(db, auth.user.id, workspace_id)
     result = claim_next(
         db,
         workspace_id=workspace_id,
@@ -123,7 +157,7 @@ def post_open_reserved(
     db: Annotated[Session, Depends(get_db)],
 ) -> StepAttemptResponse:
     _ = batch_id
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    assert_workspace_member(db, auth.user.id, workspace_id)
     return open_reserved_attempt(db, workspace_id=workspace_id, attempt_id=payload.attempt_id, user_id=auth.user.id)
 
 
@@ -135,7 +169,7 @@ def post_release_remaining(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> dict[str, int]:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    assert_workspace_member(db, auth.user.id, workspace_id)
     released = release_remaining(
         db,
         workspace_id=workspace_id,
@@ -154,7 +188,7 @@ def put_attempt_draft(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> DraftSnapshotResponse:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    assert_workspace_member(db, auth.user.id, workspace_id)
     return save_attempt_draft(
         db,
         workspace_id=workspace_id,
@@ -175,7 +209,7 @@ def post_renew_lease(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> StepAttemptResponse:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    assert_workspace_member(db, auth.user.id, workspace_id)
     return renew_attempt_lease(
         db,
         workspace_id=workspace_id,
@@ -193,7 +227,7 @@ def post_submit_annotation(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> SubmissionResultResponse:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    assert_workspace_member(db, auth.user.id, workspace_id)
     return submit_annotation(
         db,
         workspace_id=workspace_id,
@@ -214,7 +248,7 @@ def post_review_decision(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> SubmissionResultResponse:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    assert_workspace_member(db, auth.user.id, workspace_id)
     return submit_review_decision(
         db,
         workspace_id=workspace_id,
@@ -248,7 +282,7 @@ def post_skip_attempt(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> StepAttemptResponse:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    assert_workspace_member(db, auth.user.id, workspace_id)
     return skip_attempt(
         db,
         workspace_id=workspace_id,
@@ -281,7 +315,7 @@ def post_report_activity(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ReportActivityResponse:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    assert_workspace_member(db, auth.user.id, workspace_id)
     return report_active_time(
         db,
         workspace_id=workspace_id,

@@ -20,6 +20,10 @@ from apps.api.services.workflow.setup import (
     import_batch_samples,
     list_batch_steps,
 )
+from apps.api.services.workflow.tasks_view import (
+    export_batch_accepted_jsonl,
+    list_my_task_projects,
+)
 from apps.api.services.workflow.timetracking import get_attempt_active_time, report_active_time
 
 __all__ = [
@@ -29,9 +33,11 @@ __all__ = [
     "cancel_work_item",
     "claim_next",
     "configure_batch_steps",
+    "export_batch_accepted_jsonl",
     "get_attempt_active_time",
     "import_batch_samples",
     "list_batch_steps",
+    "list_my_task_projects",
     "open_reserved_attempt",
     "reclaim_expired_for_step",
     "release_remaining",

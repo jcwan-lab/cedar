@@ -1,8 +1,23 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
+from pydantic import Field
+
 from apps.api.db.serialization import CedarSchema
-from apps.api.enums.jobs import BackgroundJobStatus, OutboxStatus
+from apps.api.enums.jobs import BackgroundJobStatus, JobEventLevel, OutboxStatus
+
+
+class BackgroundJobEventResponse(CedarSchema):
+    id: UUID
+    job_id: UUID
+    seq: int
+    level: JobEventLevel
+    stage: str
+    message: str
+    progress_percent: int | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
 
 
 class BackgroundJobResponse(CedarSchema):
@@ -13,7 +28,12 @@ class BackgroundJobResponse(CedarSchema):
     subject_type: str
     subject_id: str
     actor_user_id: UUID | None
+    actor_username: str | None = None
+    title: str = ""
     status: BackgroundJobStatus
+    progress_percent: int = 0
+    progress_message: str = ""
+    result_summary: dict[str, Any] = Field(default_factory=dict)
     attempt_count: int
     max_attempts: int
     next_retry_at: datetime | None
@@ -25,6 +45,7 @@ class BackgroundJobResponse(CedarSchema):
     last_error_summary: str | None
     created_at: datetime
     updated_at: datetime
+    events: list[BackgroundJobEventResponse] = Field(default_factory=list)
 
 
 class OutboxEventResponse(CedarSchema):

@@ -14,8 +14,20 @@ class ExportFormat(StrEnum):
 
 class ExportStatus(StrEnum):
     PENDING = "pending"
+    RUNNING = "running"
     READY = "ready"
     FAILED = "failed"
+
+
+class ProjectExportMode(StrEnum):
+    DOWNLOAD = "download"
+    MIGRATE = "migrate"
+
+
+class MemberDiffStatus(StrEnum):
+    ADDED = "added"
+    MODIFIED = "modified"
+    UNCHANGED = "unchanged"
 
 
 class DatasetErrorCode(StrEnum):

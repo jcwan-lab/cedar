@@ -24,7 +24,9 @@
 | **A** | **Annotation** | Define what to label and how to render it via low-code templates, then dispatch annotation and review tasks |
 | **R** | **Revisions** | Retain every submission and its provenance so any evaluation result traces back to the exact annotation revision |
 
-> **Current Stage**: **Release 1.0.0-alpha (End-to-End Local Runnable & Verified)** — See [Development Progress & Current Capabilities](#-development-progress--current-capabilities) below, [Local Development](dev/README.md), and [Release 1.0.0 Plan](harness/plan/release_1.0.0/README.md).
+> **Current Stage**: **Release 1.0.0-alpha (End-to-End Local Runnable & Verified)** — See [Development Progress & Current Capabilities](#-development-progress--current-capabilities) below, [Release Notes](RELEASE.md), [Local Development](dev/README.md), and [Release 1.0.0 Plan](harness/plan/release_1.0.0/README.md).
+>
+> **Disclaimer**: This repository is an independent personal project and has **not** been battle-tested in commercial or production environments. Please evaluate and use it at your own discretion.
 
 ---
 

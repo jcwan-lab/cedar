@@ -26,6 +26,7 @@ interface DatasetVersionManagementViewProps {
   workspaceId: string;
   dataset: DatasetSummary;
   versions: DatasetVersionListItem[];
+  initialVersionId?: string | null;
   locale: Locale;
   onBack: () => void;
   onPublishVersion: (datasetId: string, purpose: DatasetPurpose) => Promise<void>;
@@ -44,6 +45,7 @@ export function DatasetVersionManagementView({
   workspaceId,
   dataset,
   versions,
+  initialVersionId = null,
   locale,
   onBack,
   onPublishVersion,
@@ -60,7 +62,11 @@ export function DatasetVersionManagementView({
   );
 
   const headVersion = datasetVersions[0] ?? null;
-  const [selectedVersionId, setSelectedVersionId] = useState<string>(headVersion?.id ?? "");
+  const [selectedVersionId, setSelectedVersionId] = useState<string>(
+    initialVersionId && datasetVersions.some(v => v.id === initialVersionId)
+      ? initialVersionId
+      : (headVersion?.id ?? ""),
+  );
   const [search, setSearch] = useState("");
   const [diffFilter, setDiffFilter] = useState<DiffFilter>("all");
   const [page, setPage] = useState(1);

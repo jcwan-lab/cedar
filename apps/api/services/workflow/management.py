@@ -1,15 +1,16 @@
 """Project Management read services: Overview, Details (By Tasks / By Data), and Metrics."""
 
+import json
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from apps.api.core.errors import TemplateError
+from apps.api.core.errors import TemplateError, WorkflowError
 from apps.api.db.models.access import User
 from apps.api.db.models.dialogue import GraphRevision
-from apps.api.db.models.templates import Batch, Project
+from apps.api.db.models.templates import Batch, Project, Template, TemplateVersion
 from apps.api.db.models.workflow import (
     AcceptedItem,
     ActiveTimeInterval,
@@ -20,7 +21,12 @@ from apps.api.db.models.workflow import (
     WorkItem,
 )
 from apps.api.enums.templates import TemplateErrorCode
-from apps.api.enums.workflow import StepAttemptStatus
+from apps.api.enums.workflow import ClaimMode, StepAttemptStatus, WorkflowErrorCode
+from apps.api.services.datasets.archive import (
+    annotate_archive_paths,
+    build_export_zip,
+    collect_workspace_attachments,
+)
 from apps.api.schemas.workflow import (
     BatchStepBrief,
     ProjectBatchProgressResponse,
@@ -43,10 +49,31 @@ __all__ = [
     "ProjectMetricsResponse",
     "ProjectOverviewResponse",
     "ProjectTaskDetailRow",
+    "export_batch_source_data_zip",
+    "export_project_source_data_zip",
     "get_project_details",
     "get_project_metrics",
     "get_project_overview",
 ]
+
+
+def _count_unique_media_refs(payloads: list[dict[str, Any]]) -> int:
+    seen: set[str] = set()
+
+    def _walk(val: Any) -> None:
+        if isinstance(val, list):
+            for item in val:
+                _walk(item)
+        elif isinstance(val, dict):
+            sk = val.get("storage_key")
+            if isinstance(sk, str) and sk.strip():
+                seen.add(sk.strip())
+            for v in val.values():
+                _walk(v)
+
+    for p in payloads:
+        _walk(p)
+    return len(seen)
 
 
 def _assert_project(db: Session, workspace_id: UUID, project_id: UUID) -> Project:
@@ -87,7 +114,17 @@ def get_project_overview(db: Session, *, workspace_id: UUID, project_id: UUID) -
     steps_by_batch: dict[UUID, list[BatchStepBrief]] = {bid: [] for bid in batch_ids}
     for s in steps:
         steps_by_batch[s.batch_id].append(
-            BatchStepBrief(id=s.id, name=s.name, kind=s.kind, step_order=s.step_order)
+            BatchStepBrief(
+                id=s.id,
+                name=s.name,
+                kind=s.kind,
+                step_order=s.step_order,
+                claim_mode=ClaimMode(s.claim_mode),
+                max_reserved_per_user=s.max_reserved_per_user,
+                lease_seconds=s.lease_seconds,
+                reservation_seconds=s.reservation_seconds,
+                allow_self_review=s.allow_self_review,
+            )
         )
 
     sources = list(db.scalars(select(SourceItem).where(SourceItem.batch_id.in_(batch_ids))).all())
@@ -107,6 +144,18 @@ def get_project_overview(db: Session, *, workspace_id: UUID, project_id: UUID) -
     for att in attempts:
         attempts_by_batch[att.batch_id].append(att)
 
+    tv_ids = {b.template_version_id for b in batches}
+    tv_rows = list(
+        db.execute(
+            select(TemplateVersion, Template)
+            .join(Template, Template.id == TemplateVersion.template_id)
+            .where(TemplateVersion.id.in_(tv_ids))
+        ).all()
+    )
+    tv_info: dict[UUID, tuple[UUID, str, int]] = {
+        tv.id: (tpl.id, tpl.name, tv.version) for tv, tpl in tv_rows
+    }
+
     batch_rows: list[ProjectBatchProgressResponse] = []
     total_items = 0
     total_accepted = 0
@@ -123,6 +172,8 @@ def get_project_overview(db: Session, *, workspace_id: UUID, project_id: UUID) -
         b_submitted = sum(1 for a in b_attempts if a.status == StepAttemptStatus.COMPLETED.value)
         b_returned = sum(1 for a in b_attempts if a.status == StepAttemptStatus.RETURNED.value)
         rate = round((b_accepted / b_total) * 100.0, 1) if b_total > 0 else 0.0
+        tpl_id, tpl_name, tpl_ver = tv_info.get(b.template_version_id, (None, "", 1))
+        media_count = _count_unique_media_refs([dict(s.input_payload or {}) for s in b_sources])
 
         total_items += b_total
         total_accepted += b_accepted
@@ -134,6 +185,15 @@ def get_project_overview(db: Session, *, workspace_id: UUID, project_id: UUID) -
                 batch_id=b.id,
                 batch_name=b.name,
                 template_version_id=b.template_version_id,
+                template_id=tpl_id,
+                template_name=tpl_name,
+                template_version=tpl_ver,
+                source_media_count=media_count,
+                source_download_url=(
+                    f"/api/workspaces/{workspace_id}/batches/{b.id}/source-data"
+                    if b_total > 0
+                    else None
+                ),
                 total_items=b_total,
                 ready_count=b_ready,
                 in_progress_count=b_in_prog,
@@ -147,9 +207,36 @@ def get_project_overview(db: Session, *, workspace_id: UUID, project_id: UUID) -
         )
 
     overall_rate = round((total_accepted / total_items) * 100.0, 1) if total_items > 0 else 0.0
+    template_sources: list[str] = []
+    seen_tpl_labels: set[str] = set()
+    primary_tpl_id: UUID | None = None
+    primary_tpl_name: str | None = None
+    primary_tpl_ver: int | None = None
+    for b in batches:
+        tpl_id, tpl_name, tpl_ver = tv_info.get(b.template_version_id, (None, "", 1))
+        if tpl_name:
+            if primary_tpl_name is None:
+                primary_tpl_id, primary_tpl_name, primary_tpl_ver = tpl_id, tpl_name, tpl_ver
+            label = f"{tpl_name} v{tpl_ver}"
+            if label not in seen_tpl_labels:
+                seen_tpl_labels.add(label)
+                template_sources.append(label)
+
+    project_media_count = _count_unique_media_refs([dict(s.input_payload or {}) for s in sources])
+
     return ProjectOverviewResponse(
         project_id=proj.id,
         project_name=proj.name,
+        template_id=primary_tpl_id,
+        template_name=primary_tpl_name,
+        template_version=primary_tpl_ver,
+        template_sources=template_sources,
+        source_media_count=project_media_count,
+        source_download_url=(
+            f"/api/workspaces/{workspace_id}/projects/{proj.id}/source-data"
+            if total_items > 0
+            else None
+        ),
         total_batches=len(batches),
         total_items=total_items,
         accepted_items=total_accepted,
@@ -487,3 +574,105 @@ def get_project_metrics(
         total_submitted=total_submitted,
         rows=rows,
     )
+
+
+def export_batch_source_data_zip(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    batch_id: UUID,
+) -> tuple[str, bytes]:
+    """Package uploaded source items (JSONL) and referenced media attachments for a batch as a ZIP archive."""
+    batch = db.scalar(select(Batch).where(Batch.id == batch_id, Batch.workspace_id == workspace_id))
+    if batch is None:
+        raise WorkflowError(404, WorkflowErrorCode.BATCH_NOT_FOUND, "Batch not found")
+
+    sources = list(
+        db.scalars(
+            select(SourceItem)
+            .where(SourceItem.batch_id == batch.id, SourceItem.workspace_id == workspace_id)
+            .order_by(SourceItem.stable_sample_key.asc())
+        ).all()
+    )
+
+    records = [
+        {
+            "source_item_id": str(src.id),
+            "stable_sample_key": src.stable_sample_key,
+            "input": dict(src.input_payload or {}),
+            "created_at": src.created_at.isoformat() if src.created_at else None,
+        }
+        for src in sources
+    ]
+    attachments, _missing, path_by_key = collect_workspace_attachments(
+        workspace_id=workspace_id,
+        payloads=[r["input"] for r in records],
+    )
+    if path_by_key:
+        records = [annotate_archive_paths(r, path_by_key) for r in records]
+
+    jsonl_bytes = "\n".join(json.dumps(r, ensure_ascii=False) for r in records).encode("utf-8")
+    slug = batch.name.lower().replace(" ", "-")
+    zip_bytes = build_export_zip(
+        data_filename=f"{slug}-source-items.jsonl",
+        data_bytes=jsonl_bytes,
+        attachments=attachments,
+    )
+    return f"{slug}-source-data.zip", zip_bytes
+
+
+def export_project_source_data_zip(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    project_id: UUID,
+) -> tuple[str, bytes]:
+    """Package all uploaded source items (JSONL) and referenced media attachments across a project as a ZIP archive."""
+    proj = _assert_project(db, workspace_id, project_id)
+    batches = list(
+        db.scalars(
+            select(Batch)
+            .where(Batch.project_id == proj.id, Batch.workspace_id == workspace_id)
+            .order_by(Batch.created_at.asc())
+        ).all()
+    )
+    batch_map = {b.id: b for b in batches}
+    batch_ids = list(batch_map.keys())
+    sources = (
+        list(
+            db.scalars(
+                select(SourceItem)
+                .where(SourceItem.batch_id.in_(batch_ids), SourceItem.workspace_id == workspace_id)
+                .order_by(SourceItem.created_at.asc(), SourceItem.stable_sample_key.asc())
+            ).all()
+        )
+        if batch_ids
+        else []
+    )
+
+    records = [
+        {
+            "batch_id": str(src.batch_id),
+            "batch_name": batch_map[src.batch_id].name if src.batch_id in batch_map else "",
+            "source_item_id": str(src.id),
+            "stable_sample_key": src.stable_sample_key,
+            "input": dict(src.input_payload or {}),
+            "created_at": src.created_at.isoformat() if src.created_at else None,
+        }
+        for src in sources
+    ]
+    attachments, _missing, path_by_key = collect_workspace_attachments(
+        workspace_id=workspace_id,
+        payloads=[r["input"] for r in records],
+    )
+    if path_by_key:
+        records = [annotate_archive_paths(r, path_by_key) for r in records]
+
+    jsonl_bytes = "\n".join(json.dumps(r, ensure_ascii=False) for r in records).encode("utf-8")
+    slug = proj.name.lower().replace(" ", "-")
+    zip_bytes = build_export_zip(
+        data_filename=f"{slug}-source-items.jsonl",
+        data_bytes=jsonl_bytes,
+        attachments=attachments,
+    )
+    return f"{slug}-source-data.zip", zip_bytes

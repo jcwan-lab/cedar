@@ -81,8 +81,17 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
   async function load() {
     setError(null);
     const res = await fetchWorkspaceTemplates(workspaceId);
-    if (res.ok) setTemplates(res.data);
-    else setError(res.error?.message ?? "Failed to load templates");
+    if (res.ok) {
+      setTemplates(res.data);
+      const urlTemplateId = new URLSearchParams(window.location.search).get("templateId");
+      if (urlTemplateId && !selectedTemplateId) {
+        const match = res.data.find(t => t.id === urlTemplateId);
+        if (match) {
+          setSelectedTemplateId(match.id);
+          setSelectedVersionId(match.versions[0]?.id ?? null);
+        }
+      }
+    } else setError(res.error?.message ?? "Failed to load templates");
   }
 
   useEffect(() => {

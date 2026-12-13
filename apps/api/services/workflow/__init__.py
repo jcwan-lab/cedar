@@ -19,9 +19,11 @@ from apps.api.services.workflow.setup import (
     configure_batch_steps,
     import_batch_samples,
     list_batch_steps,
+    update_batch_step,
 )
 from apps.api.services.workflow.tasks_view import (
     export_batch_accepted_jsonl,
+    list_my_claimed_tasks,
     list_my_task_projects,
 )
 from apps.api.services.workflow.timetracking import get_attempt_active_time, report_active_time
@@ -37,6 +39,7 @@ __all__ = [
     "get_attempt_active_time",
     "import_batch_samples",
     "list_batch_steps",
+    "list_my_claimed_tasks",
     "list_my_task_projects",
     "open_reserved_attempt",
     "reclaim_expired_for_step",
@@ -47,4 +50,5 @@ __all__ = [
     "skip_attempt",
     "submit_annotation",
     "submit_review_decision",
+    "update_batch_step",
 ]

@@ -84,6 +84,14 @@ class ConfigureBatchStepsRequest(CedarInputSchema):
     steps: list[BatchStepInput] = Field(min_length=1)
 
 
+class UpdateBatchStepRequest(CedarInputSchema):
+    claim_mode: ClaimMode | None = None
+    max_reserved_per_user: int | None = Field(default=None, ge=1, le=100)
+    lease_seconds: int | None = Field(default=None, ge=30, le=86400)
+    reservation_seconds: int | None = Field(default=None, ge=30, le=86400)
+    allow_self_review: bool | None = None
+
+
 class BatchStepResponse(CedarSchema):
     id: UUID
     batch_id: UUID
@@ -239,12 +247,34 @@ class MyTaskStepSummary(CedarSchema):
     name: str
     kind: StepKind
     allowed_role: ProjectRole
+    claim_mode: ClaimMode = ClaimMode.SINGLE
+    max_reserved_per_user: int = 5
     total_count: int = 0
     ready_count: int = 0
     in_progress_count: int = 0
     completed_count: int = 0
     returned_count: int = 0
     cancelled_count: int = 0
+
+
+class MyClaimedTaskResponse(CedarSchema):
+    attempt_id: UUID
+    work_item_id: UUID
+    source_item_id: UUID
+    stable_sample_key: str
+    project_id: UUID
+    project_name: str
+    batch_id: UUID
+    batch_name: str
+    step_id: UUID
+    step_name: str
+    step_kind: StepKind
+    round: int
+    claim_state: str
+    expires_at: datetime | None = None
+    template_name: str = ""
+    renderer_key: str = "generic_form"
+    annotation_schema: dict[str, Any] = Field(default_factory=dict)
 
 
 class MyTaskBatchSummary(CedarSchema):
@@ -271,12 +301,22 @@ class BatchStepBrief(CedarSchema):
     name: str
     kind: str
     step_order: int
+    claim_mode: ClaimMode = ClaimMode.SINGLE
+    max_reserved_per_user: int = 5
+    lease_seconds: int = 900
+    reservation_seconds: int = 1800
+    allow_self_review: bool = False
 
 
 class ProjectBatchProgressResponse(CedarSchema):
     batch_id: UUID
     batch_name: str
     template_version_id: UUID
+    template_id: UUID | None = None
+    template_name: str = ""
+    template_version: int = 1
+    source_media_count: int = 0
+    source_download_url: str | None = None
     total_items: int
     ready_count: int
     in_progress_count: int
@@ -291,6 +331,12 @@ class ProjectBatchProgressResponse(CedarSchema):
 class ProjectOverviewResponse(CedarSchema):
     project_id: UUID
     project_name: str
+    template_id: UUID | None = None
+    template_name: str | None = None
+    template_version: int | None = None
+    template_sources: list[str] = Field(default_factory=list)
+    source_media_count: int = 0
+    source_download_url: str | None = None
     total_batches: int
     total_items: int
     accepted_items: int

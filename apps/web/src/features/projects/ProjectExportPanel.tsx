@@ -6,6 +6,7 @@ import {
   Clock,
   Database,
   Download,
+  ExternalLink,
   FileArchive,
   FileSpreadsheet,
   Loader2,
@@ -650,31 +651,45 @@ export function ProjectExportPanel({
                                     : "Building"}
                             </Button>
                           ) : (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              isDisabled={!task.job_id}
-                              onPress={() => openTimeline(task.job_id)}
-                            >
-                              {isActive ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : isFailed ? (
-                                <AlertCircle className="h-3.5 w-3.5 text-red-500" />
-                              ) : (
-                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                            <div className="flex items-center gap-1.5">
+                              {task.target_dataset_id && (
+                                <a
+                                  href={`/datasets?datasetId=${encodeURIComponent(task.target_dataset_id)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-cedar-primary-soft/60 px-2.5 py-1.5 text-xs font-semibold text-cedar-primary-hover transition-colors hover:bg-cedar-primary-soft"
+                                  title={isZh ? "在新标签页打开目标数据集" : "Open target dataset in new tab"}
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                  {isZh ? "查看数据集" : "Open Dataset"}
+                                </a>
                               )}
-                              {isReady
-                                ? isZh
-                                  ? "已迁移"
-                                  : "Migrated"
-                                : isFailed
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                isDisabled={!task.job_id}
+                                onPress={() => openTimeline(task.job_id)}
+                              >
+                                {isActive ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : isFailed ? (
+                                  <AlertCircle className="h-3.5 w-3.5 text-red-500" />
+                                ) : (
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                                )}
+                                {isReady
                                   ? isZh
-                                    ? "查看错误"
-                                    : "View Error"
-                                  : isZh
-                                    ? "迁移中"
-                                    : "Migrating"}
-                            </Button>
+                                    ? "已迁移"
+                                    : "Migrated"
+                                  : isFailed
+                                    ? isZh
+                                      ? "查看错误"
+                                      : "View Error"
+                                    : isZh
+                                      ? "迁移中"
+                                      : "Migrating"}
+                              </Button>
+                            </div>
                           )}
                         </div>
                       </td>

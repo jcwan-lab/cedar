@@ -7,10 +7,13 @@ import {
   BarChart3,
   Clock,
   Download,
+  ExternalLink,
   Eye,
+  FileCode2,
   FolderKanban,
   Layers,
   ListChecks,
+  Pencil,
   Plus,
   Search,
   Upload,
@@ -27,6 +30,8 @@ import {
   fetchProjectDetailsApi,
   fetchProjectMetricsApi,
   fetchProjectOverviewApi,
+  updateBatchStepApi,
+  updateProjectApi,
   type ProjectDataDetailRow,
   type ProjectDetails,
   type ProjectMetrics,
@@ -50,6 +55,7 @@ interface ProjectManagementDetailViewProps {
   roles: ProjectRolesRecord | null;
   onBack: () => void;
   onOpenNewBatch: () => void;
+  onProjectUpdated?: (project: ProjectSummary) => void;
   onBindMemberRole: (userId: string, role: "annotator" | "reviewer") => Promise<void>;
   onBindGroupRole: (groupId: string, role: "annotator" | "reviewer") => Promise<void>;
 }
@@ -87,11 +93,19 @@ export function ProjectManagementDetailView({
   roles,
   onBack,
   onOpenNewBatch,
+  onProjectUpdated,
   onBindMemberRole,
   onBindGroupRole,
 }: ProjectManagementDetailViewProps) {
   const isZh = locale === "zh-CN";
-  const [activeTab, setActiveTab] = useState<ManagementTab>("overview");
+  const [activeTab, setActiveTab] = useState<ManagementTab>(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "overview" || t === "details" || t === "metrics" || t === "export" || t === "members") {
+      return t;
+    }
+    return "overview";
+  });
+  const [deepLinkApplied, setDeepLinkApplied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -136,6 +150,79 @@ export function ProjectManagementDetailView({
   const [cancelTarget, setCancelTarget] = useState<ProjectTaskDetailRow | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
+
+  // Project Edit modal (Project metadata + Batch Step Batch-Claim settings)
+  const [editProjectOpen, setEditProjectOpen] = useState(false);
+  const [editProjName, setEditProjName] = useState(project.name);
+  const [editProjDesc, setEditProjDesc] = useState(project.description);
+  const [editStepConfigs, setEditStepConfigs] = useState<
+    Array<{
+      batchId: string;
+      batchName: string;
+      stepId: string;
+      stepName: string;
+      stepKind: string;
+      claimMode: "single" | "batch_reserve";
+      maxReserved: number;
+      leaseSeconds: number;
+      reservationSeconds: number;
+    }>
+  >([]);
+  const [editSaving, setEditSaving] = useState(false);
+
+  function openEditProjectModal() {
+    setEditProjName(project.name);
+    setEditProjDesc(project.description);
+    const rows = (overview?.batches ?? []).flatMap(b =>
+      b.steps.map(s => ({
+        batchId: b.batch_id,
+        batchName: b.batch_name,
+        stepId: s.id,
+        stepName: s.name,
+        stepKind: s.kind,
+        claimMode: (s.claim_mode ?? "single") as "single" | "batch_reserve",
+        maxReserved: s.max_reserved_per_user ?? 5,
+        leaseSeconds: s.lease_seconds ?? 900,
+        reservationSeconds: s.reservation_seconds ?? 1800,
+      })),
+    );
+    setEditStepConfigs(rows);
+    setEditProjectOpen(true);
+  }
+
+  async function handleSaveProjectEdit() {
+    if (!editProjName.trim()) return;
+    setEditSaving(true);
+    setError(null);
+    const projRes = await updateProjectApi(workspaceId, project.id, {
+      name: editProjName.trim(),
+      description: editProjDesc.trim(),
+    });
+    if (!projRes.ok) {
+      setEditSaving(false);
+      setError(projRes.error?.message ?? "Failed to update project");
+      return;
+    }
+    for (const st of editStepConfigs) {
+      const clampedMax = Math.max(1, Math.min(100, Number(st.maxReserved) || 5));
+      const stepRes = await updateBatchStepApi(workspaceId, st.batchId, st.stepId, {
+        claim_mode: st.claimMode,
+        max_reserved_per_user: clampedMax,
+        lease_seconds: Math.max(30, Number(st.leaseSeconds) || 900),
+        reservation_seconds: Math.max(30, Number(st.reservationSeconds) || 1800),
+      });
+      if (!stepRes.ok) {
+        setEditSaving(false);
+        setError(stepRes.error?.message ?? `Failed to update step ${st.stepName}`);
+        return;
+      }
+    }
+    setEditSaving(false);
+    setEditProjectOpen(false);
+    onProjectUpdated?.(projRes.data);
+    setNotice(isZh ? "项目设置与批量领取策略已保存" : "Project settings & batch claim policy saved");
+    await loadOverview();
+  }
 
   const loadOverview = useCallback(async () => {
     const res = await fetchProjectOverviewApi(workspaceId, project.id);
@@ -248,6 +335,28 @@ export function ProjectManagementDetailView({
     });
   }, [allBatches, overviewSearch, overviewStatusFilter]);
 
+  useEffect(() => {
+    if (deepLinkApplied || !details) return;
+    const params = new URLSearchParams(window.location.search);
+    const attemptId = params.get("attemptId");
+    const sampleKey = params.get("sampleKey");
+    if (attemptId) {
+      const found = details.tasks.find(t => t.attempt_id === attemptId);
+      if (found) setInspectingTask(found);
+      setDeepLinkApplied(true);
+    } else if (sampleKey) {
+      const foundData = details.items.find(i => i.stable_sample_key === sampleKey);
+      if (foundData) {
+        setDetailsMode("data");
+        setInspectingData(foundData);
+      } else {
+        const foundTask = details.tasks.find(t => t.stable_sample_key === sampleKey);
+        if (foundTask) setInspectingTask(foundTask);
+      }
+      setDeepLinkApplied(true);
+    }
+  }, [details, deepLinkApplied]);
+
   // === Full-Page Read-Only Task / Data Inspector (triggered by 👁️ Eye button!) ===
   if (inspectingTask || inspectingData) {
     const sampleKey = inspectingTask?.stable_sample_key ?? inspectingData?.stable_sample_key ?? "";
@@ -256,6 +365,9 @@ export function ProjectManagementDetailView({
     const inputPayload = inspectingTask?.input_payload ?? inspectingData?.input_payload ?? {};
     const annotationPayload = inspectingTask?.annotation_payload ?? inspectingData?.latest_payload ?? {};
     const isGraph = isDialogueGraphPayload(annotationPayload);
+    const inspectNewTabHref = inspectingTask
+      ? `/projects?projectId=${encodeURIComponent(project.id)}&tab=details&attemptId=${encodeURIComponent(inspectingTask.attempt_id)}`
+      : `/projects?projectId=${encodeURIComponent(project.id)}&tab=details&sampleKey=${encodeURIComponent(sampleKey)}`;
 
     return (
       <div className="space-y-5">
@@ -289,6 +401,15 @@ export function ProjectManagementDetailView({
               </p>
             </div>
           </div>
+          <a
+            href={inspectNewTabHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cedar-border bg-cedar-bg px-3 py-1.5 text-xs font-semibold text-cedar-ink transition-colors hover:border-cedar-primary hover:text-cedar-primary"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            {isZh ? "在新标签页打开" : "Open in New Tab"}
+          </a>
         </div>
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -372,10 +493,16 @@ export function ProjectManagementDetailView({
             <p className="text-xs text-cedar-muted">{project.description || project.id}</p>
           </div>
         </div>
-        <Button size="sm" variant="primary" onPress={onOpenNewBatch}>
-          <Plus className="h-4 w-4" />
-          {isZh ? "新建批次 (Batch)" : "New Batch"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="secondary" onPress={openEditProjectModal}>
+            <Pencil className="h-3.5 w-3.5" />
+            {isZh ? "编辑项目" : "Edit Project"}
+          </Button>
+          <Button size="sm" variant="primary" onPress={onOpenNewBatch}>
+            <Plus className="h-4 w-4" />
+            {isZh ? "新建批次 (Batch)" : "New Batch"}
+          </Button>
+        </div>
       </div>
 
       {/* Page-Level Navigation Switch Bar: Overview | Details | Metrics | Export | Members */}
@@ -422,7 +549,7 @@ export function ProjectManagementDetailView({
       {/* TAB 1: OVERVIEW (Overall progress grouped by Batch) */}
       {activeTab === "overview" && (
         <div className="space-y-4">
-          {/* KPI Strip */}
+          {/* KPI Strip — Row 1: Progress Metrics */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <div className="rounded-xl border border-cedar-border bg-cedar-surface px-4 py-3">
               <div className="text-[11px] text-cedar-subtle">{isZh ? "总批次数" : "Batches"}</div>
@@ -446,6 +573,78 @@ export function ProjectManagementDetailView({
               <div className="text-[11px] text-cedar-subtle">{isZh ? "整体完成率" : "Completion"}</div>
               <div className="mt-1 text-lg font-bold text-cedar-ink">{overview?.overall_completion_rate ?? 0}%</div>
             </div>
+          </div>
+
+          {/* KPI Strip — Row 2: Project Template & Uploaded Source Data */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {overview?.template_id && overview?.template_name ? (
+              <a
+                href={`/templates?templateId=${encodeURIComponent(overview.template_id)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group flex items-center justify-between gap-3 rounded-xl border border-cedar-border bg-cedar-surface px-4 py-3 transition-colors hover:border-cedar-primary hover:bg-cedar-primary-soft/30"
+                title={(overview?.template_sources ?? []).join(", ") || undefined}
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] text-cedar-subtle">{isZh ? "来源模板" : "Source Template"}</div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm font-bold text-cedar-ink group-hover:text-cedar-primary-hover">
+                    <FileCode2 className="h-4 w-4 shrink-0 text-cedar-primary" />
+                    <span className="truncate">{overview.template_name}</span>
+                    <Chip size="sm" variant="soft">v{overview.template_version ?? 1}</Chip>
+                    {(overview?.template_sources?.length ?? 0) > 1 && (
+                      <span className="text-xs font-normal text-cedar-muted">
+                        {isZh
+                          ? `（共 ${overview?.template_sources?.length} 个模板版本）`
+                          : `(${overview?.template_sources?.length} template versions)`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-cedar-surface-muted px-2.5 py-1.5 text-xs font-semibold text-cedar-muted transition-colors group-hover:bg-cedar-primary-soft group-hover:text-cedar-primary-hover">
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  {isZh ? "查看模板" : "Open"}
+                </span>
+              </a>
+            ) : (
+              <div
+                className="rounded-xl border border-cedar-border bg-cedar-surface px-4 py-3"
+                title={(overview?.template_sources ?? []).join(", ") || undefined}
+              >
+                <div className="text-[11px] text-cedar-subtle">{isZh ? "来源模板" : "Source Template"}</div>
+                <div className="mt-1.5 text-sm font-semibold text-cedar-subtle">—</div>
+              </div>
+            )}
+            {overview?.source_download_url ? (
+              <a
+                href={overview.source_download_url}
+                download
+                className="group flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-cedar-surface px-4 py-3 transition-colors hover:border-cedar-primary hover:bg-cedar-primary-soft/40"
+                title={isZh ? "点击下载项目上传的原始样本与附件 (.zip)" : "Click to download uploaded project source samples & attachments (.zip)"}
+              >
+                <div>
+                  <div className="text-[11px] text-cedar-subtle">{isZh ? "上传数据源" : "Source Data"}</div>
+                  <div className="mt-1.5 flex items-center gap-2 text-sm font-bold text-cedar-primary-hover">
+                    <span>{isZh ? `${overview.total_items} 条原始样本` : `${overview.total_items} source items`}</span>
+                    {(overview.source_media_count ?? 0) > 0 && (
+                      <span className="text-xs font-medium text-cedar-muted">
+                        · {overview.source_media_count} {isZh ? "个媒体附件" : "media files"}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-cedar-primary-soft px-3 py-1.5 text-xs font-semibold text-cedar-primary-hover transition-colors group-hover:bg-cedar-primary group-hover:text-white">
+                  <Download className="h-3.5 w-3.5" />
+                  {isZh ? "下载 .zip" : "Download .zip"}
+                </span>
+              </a>
+            ) : (
+              <div className="rounded-xl border border-cedar-border bg-cedar-surface px-4 py-3">
+                <div className="text-[11px] text-cedar-subtle">{isZh ? "上传数据源" : "Source Data"}</div>
+                <div className="mt-1.5 text-sm font-semibold text-cedar-subtle">
+                  {isZh ? "暂无上传样本" : "No uploaded samples yet"}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Overview Search & Filter Bar */}
@@ -483,7 +682,7 @@ export function ProjectManagementDetailView({
                 <div key={b.batch_id} className="rounded-2xl border border-cedar-border bg-cedar-surface p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-cedar-ink">{b.batch_name}</span>
                         <Chip size="sm" variant="soft" color={b.completion_rate >= 100 ? "success" : "accent"}>
                           {b.completion_rate}%
@@ -712,6 +911,16 @@ export function ProjectManagementDetailView({
                               >
                                 <Eye className="h-4 w-4 text-cedar-primary" />
                               </Button>
+                              <a
+                                href={`/projects?projectId=${encodeURIComponent(project.id)}&tab=details&attemptId=${encodeURIComponent(row.attempt_id)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={isZh ? "在新标签页打开只读视图" : "Open read-only view in new tab"}
+                                title={isZh ? "在新标签页打开" : "Open in new tab"}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-cedar-border bg-cedar-surface text-cedar-muted transition-colors hover:border-cedar-primary hover:text-cedar-primary"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
                             </div>
                           </td>
                         </tr>
@@ -738,10 +947,21 @@ export function ProjectManagementDetailView({
                           {item.current_status}
                         </Chip>
                       </div>
-                      <Button size="sm" variant="secondary" onPress={() => setInspectingData(item)}>
-                        <Eye className="h-3.5 w-3.5" />
-                        {isZh ? "查看数据详情" : "View Data"}
-                      </Button>
+                      <div className="flex items-center gap-1.5">
+                        <Button size="sm" variant="secondary" onPress={() => setInspectingData(item)}>
+                          <Eye className="h-3.5 w-3.5" />
+                          {isZh ? "查看数据详情" : "View Data"}
+                        </Button>
+                        <a
+                          href={`/projects?projectId=${encodeURIComponent(project.id)}&tab=details&sampleKey=${encodeURIComponent(item.stable_sample_key)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={isZh ? "在新标签页打开" : "Open in new tab"}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-cedar-border bg-cedar-surface text-cedar-muted transition-colors hover:border-cedar-primary hover:text-cedar-primary"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       {item.trail.length === 0 ? (
@@ -995,6 +1215,117 @@ export function ProjectManagementDetailView({
           }}
         />
       )}
+
+      {/* Project Edit Modal (Metadata + Batch Step Batch Claim Policy) */}
+      <ModalDialog
+        open={editProjectOpen}
+        title={isZh ? "编辑项目与领取策略" : "Edit Project & Claim Policy"}
+        subtitle={
+          isZh
+            ? "动态修改项目名称、描述以及各批次步骤的批量领取（Batch Claim）上限与模式。"
+            : "Update project metadata and dynamically configure Batch Claim mode & per-user limit for each batch step."
+        }
+        maxWidthClass="max-w-3xl"
+        onClose={() => setEditProjectOpen(false)}
+        footer={
+          <>
+            <Button size="sm" variant="ghost" onPress={() => setEditProjectOpen(false)} isDisabled={editSaving}>
+              {isZh ? "取消" : "Cancel"}
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              isDisabled={editSaving || !editProjName.trim()}
+              onPress={() => void handleSaveProjectEdit()}
+            >
+              {editSaving ? (isZh ? "保存中..." : "Saving...") : isZh ? "保存修改" : "Save Changes"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-cedar-muted">{isZh ? "项目名称" : "Project Name"}</label>
+              <Input
+                value={editProjName}
+                onChange={e => setEditProjName(e.target.value)}
+                className="w-full"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-cedar-muted">{isZh ? "项目描述" : "Description"}</label>
+              <Input
+                value={editProjDesc}
+                onChange={e => setEditProjDesc(e.target.value)}
+                className="w-full"
+              />
+            </div>
+          </div>
+
+          {editStepConfigs.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold text-cedar-ink">
+                {isZh ? "批次步骤领取策略（Batch Claim 配置）" : "Batch Step Claim Policy (Batch Claim)"}
+              </div>
+              <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                {editStepConfigs.map((st, idx) => (
+                  <div
+                    key={st.stepId}
+                    className="grid grid-cols-1 items-center gap-2.5 rounded-xl border border-cedar-separator bg-cedar-bg p-3 sm:grid-cols-12"
+                  >
+                    <div className="sm:col-span-4">
+                      <div className="text-xs font-semibold text-cedar-ink">{st.stepName}</div>
+                      <div className="text-[11px] text-cedar-muted">
+                        {st.batchName} · {st.stepKind}
+                      </div>
+                    </div>
+                    <div className="sm:col-span-4">
+                      <div className="mb-1 text-[10px] text-cedar-subtle">{isZh ? "领取模式" : "Claim Mode"}</div>
+                      <CedarSelect
+                        size="sm"
+                        className="w-full"
+                        value={st.claimMode}
+                        onChange={val =>
+                          setEditStepConfigs(prev =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, claimMode: val as "single" | "batch_reserve" } : item,
+                            ),
+                          )
+                        }
+                        options={[
+                          { value: "single", label: isZh ? "逐条领取 (Single)" : "Single Claim" },
+                          { value: "batch_reserve", label: isZh ? "批量领取 (Batch Claim)" : "Batch Claim" },
+                        ]}
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <div className="mb-1 text-[10px] text-cedar-subtle">
+                        {isZh ? "单次批量领取上限 (1–100)" : "Batch Claim Limit (1–100)"}
+                      </div>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={String(st.maxReserved)}
+                        onChange={e => {
+                          const parsed = Number(e.target.value);
+                          setEditStepConfigs(prev =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, maxReserved: Number.isNaN(parsed) ? 1 : parsed } : item,
+                            ),
+                          );
+                        }}
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </ModalDialog>
 
       {/* Admin Reassign Attempt Modal */}
       <ModalDialog

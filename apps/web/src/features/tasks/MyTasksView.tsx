@@ -22,6 +22,7 @@ import { ModalDialog } from "../../components/ModalSheet";
 import { StructuredFields } from "../../components/StructuredDataDisplay";
 import {
   claimNextAttempt,
+  fetchMyClaimedTasks,
   fetchMyTaskProjects,
   openReserved,
   releaseRemainingClaims,
@@ -31,6 +32,7 @@ import {
   skipAttemptApi,
   submitAnnotationApi,
   submitReviewApi,
+  type MyClaimedTask,
   type MyTaskBatchSummary,
   type MyTaskProject,
   type MyTaskStepSummary,
@@ -124,6 +126,7 @@ function hydrateFormState(
 export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
   const isZh = locale === "zh-CN";
   const [projects, setProjects] = useState<MyTaskProject[]>([]);
+  const [claimedTasks, setClaimedTasks] = useState<MyClaimedTask[]>([]);
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -161,7 +164,10 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
 
   const loadQueues = useCallback(async () => {
     setError(null);
-    const res = await fetchMyTaskProjects(workspaceId);
+    const [res, claimedRes] = await Promise.all([
+      fetchMyTaskProjects(workspaceId),
+      fetchMyClaimedTasks(workspaceId),
+    ]);
     if (res.ok) {
       setProjects(res.data);
       setExpandedProjects(prev => {
@@ -170,6 +176,9 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
       });
     } else {
       setError(res.error?.message ?? "Failed to load task queues");
+    }
+    if (claimedRes.ok) {
+      setClaimedTasks(claimedRes.data);
     }
   }, [workspaceId]);
 
@@ -341,14 +350,88 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
     }
     const [first, ...rest] = res.data.attempts;
     setReservedAttempts(rest);
-    hydrateAttempt(first, queue.batch.annotation_schema);
+    if (first.status === "ready") {
+      const opened = await openReserved(workspaceId, queue.batch.id, first.id);
+      if (opened.ok) {
+        hydrateAttempt(opened.data, queue.batch.annotation_schema);
+      } else {
+        hydrateAttempt(first, queue.batch.annotation_schema);
+      }
+    } else {
+      hydrateAttempt(first, queue.batch.annotation_schema);
+    }
     if (rest.length > 0) {
       setNotice(
         isZh
-          ? `已批量预留 ${res.data.attempts.length} 条任务，正在处理第 1 条（其余 ${rest.length} 条位于顶部预留队列）。`
-          : `Reserved ${res.data.attempts.length} attempts; editing #1 (${rest.length} remaining in queue).`,
+          ? `已批量领取 ${res.data.attempts.length} 条任务，正在处理第 1 条（其余 ${rest.length} 条在预留队列中）。`
+          : `Batch claimed ${res.data.attempts.length} attempts; editing #1 (${rest.length} remaining in queue).`,
       );
     }
+  }
+
+  async function handleOpenClaimedTask(item: MyClaimedTask) {
+    setError(null);
+    setNotice(null);
+    const proj = projects.find(p => p.project_id === item.project_id);
+    const batch = proj?.batches.find(b => b.id === item.batch_id);
+    const step = batch?.steps.find(s => s.id === item.step_id);
+
+    const queue: ActiveQueueSelection = {
+      project: proj ?? {
+        project_id: item.project_id,
+        project_name: item.project_name,
+        project_description: "",
+        roles: [item.step_kind === "annotate" ? "annotator" : "reviewer"],
+        batches: [],
+      },
+      batch: batch ?? {
+        id: item.batch_id,
+        name: item.batch_name,
+        template_version_id: "",
+        template_name: item.template_name,
+        renderer_key: item.renderer_key,
+        annotation_schema: item.annotation_schema,
+        total_items: 1,
+        steps: [],
+      },
+      step: step ?? {
+        id: item.step_id,
+        step_order: 1,
+        name: item.step_name,
+        kind: item.step_kind,
+        allowed_role: item.step_kind === "annotate" ? "annotator" : "reviewer",
+        total_count: 1,
+        ready_count: 0,
+        in_progress_count: 1,
+        completed_count: 0,
+        returned_count: 0,
+        cancelled_count: 0,
+      },
+    };
+
+    const res = await openReserved(workspaceId, item.batch_id, item.attempt_id);
+    if (!res.ok) {
+      setError(res.error?.message ?? "Failed to open claimed task");
+      return;
+    }
+    setActiveQueue(queue);
+    setReservedAttempts([]);
+    hydrateAttempt(res.data, queue.batch.annotation_schema);
+  }
+
+  async function handleReleaseClaimedStep(batchId: string, stepId: string) {
+    setError(null);
+    const res = await releaseRemainingClaims(workspaceId, batchId, stepId);
+    if (!res.ok) {
+      setError(res.error?.message ?? "Failed to release claimed tasks");
+      return;
+    }
+    setNotice(
+      isZh
+        ? `已归还 ${res.data.released} 条预留任务至公共池。`
+        : `Released ${res.data.released} reserved task(s) back to the queue.`,
+    );
+    await loadQueues();
   }
 
   async function handleOpenReservedAttempt(attempt: StepAttempt) {
@@ -795,6 +878,79 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
         </div>
       )}
 
+      {/* Persistent My Claimed Tasks (In-Progress Leases + Active Reservations) */}
+      {claimedTasks.length > 0 && (
+        <div className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-cedar-primary" />
+              <h2 className="text-sm font-bold text-cedar-ink">
+                {isZh ? `我已领取的任务 (${claimedTasks.length})` : `My Claimed Tasks (${claimedTasks.length})`}
+              </h2>
+              <span className="text-xs text-cedar-muted">
+                {isZh ? "点击任意一条直接进入标注或审核" : "Click any item to resume annotating or reviewing"}
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+            {claimedTasks.map(item => {
+              const isInProg = item.claim_state === "in_progress";
+              return (
+                <div
+                  key={item.attempt_id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-cedar-separator bg-cedar-surface-subtle px-3.5 py-2.5 transition-colors hover:border-cedar-primary/50"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-mono text-xs font-bold text-cedar-ink">
+                        {item.stable_sample_key}
+                      </span>
+                      <Chip size="sm" variant="soft" color={isInProg ? "warning" : "accent"}>
+                        {isInProg
+                          ? isZh ? "进行中" : "In Progress"
+                          : isZh ? "已预留" : "Reserved"}
+                      </Chip>
+                    </div>
+                    <div className="truncate text-[11px] text-cedar-muted">
+                      {item.project_name} · {item.batch_name} · {item.step_name} (R{item.round})
+                    </div>
+                    {item.expires_at && (
+                      <div className="flex items-center gap-1 text-[10px] text-cedar-subtle">
+                        <Clock className="h-3 w-3" />
+                        {isZh ? "有效期至" : "Expires"} {new Date(item.expires_at).toLocaleTimeString()}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {!isInProg && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => void handleReleaseClaimedStep(item.batch_id, item.step_id)}
+                      >
+                        <Unlock className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onPress={() => void handleOpenClaimedTask(item)}
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      {item.step_kind === "annotate"
+                        ? isZh ? "继续标注" : "Annotate"
+                        : item.step_kind === "review"
+                          ? isZh ? "继续审核" : "Review"
+                          : isZh ? "继续验收" : "Accept"}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {visibleProjects.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#dcd8ec] bg-white px-6 py-12 text-center">
           <div className="text-sm font-semibold text-cedar-ink">
@@ -906,21 +1062,23 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                               return (
                                 <div
                                   key={step.id}
-                                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#eceaf4] bg-white px-4 py-3"
+                                  className="grid grid-cols-1 items-center gap-4 rounded-xl border border-[#eceaf4] bg-white px-4 py-3 lg:grid-cols-[260px_minmax(0,1fr)_270px]"
                                 >
-                                  <div className="flex items-center gap-2.5 min-w-[180px]">
+                                  <div className="flex items-center gap-2.5 min-w-0">
                                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f3f1f8] text-xs font-semibold text-[#64607a]">
                                       {step.step_order}
                                     </span>
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="text-sm font-medium text-[#1e1b2e]">{step.name}</span>
-                                      <Chip size="sm" variant="soft" color={meta.color}>
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className="truncate text-sm font-medium text-[#1e1b2e]" title={step.name}>
+                                        {step.name}
+                                      </span>
+                                      <Chip size="sm" variant="soft" color={meta.color} className="shrink-0">
                                         {meta.label}
                                       </Chip>
                                     </div>
                                   </div>
 
-                                  <div className="flex-1 min-w-[240px] max-w-md space-y-1.5">
+                                  <div className="w-full min-w-0 space-y-1.5">
                                     <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#f1eff8]">
                                       {donePct > 0 && (
                                         <div
@@ -966,17 +1124,20 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                                     </div>
                                   </div>
 
-                                  <div className="flex items-center gap-1.5">
-                                    {step.ready_count > 1 && (
-                                      <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        onPress={() => void handleEnterAndClaim({ project, batch, step }, 5)}
-                                      >
-                                        <Layers className="h-3.5 w-3.5" />
-                                        {isZh ? "批量预留 (5)" : "Reserve 5"}
-                                      </Button>
-                                    )}
+                                  <div className="flex items-center justify-end gap-1.5 shrink-0">
+                                    {step.claim_mode === "batch_reserve" && step.ready_count > 1 && (() => {
+                                      const batchSize = Math.min(step.max_reserved_per_user ?? 5, step.ready_count);
+                                      return (
+                                        <Button
+                                          size="sm"
+                                          variant="secondary"
+                                          onPress={() => void handleEnterAndClaim({ project, batch, step }, batchSize)}
+                                        >
+                                          <Layers className="h-3.5 w-3.5" />
+                                          {isZh ? `批量领取 (${batchSize})` : `Batch Claim (${batchSize})`}
+                                        </Button>
+                                      );
+                                    })()}
                                     <Button
                                       size="sm"
                                       variant={hasWork ? "primary" : "secondary"}

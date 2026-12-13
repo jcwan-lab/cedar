@@ -362,6 +362,26 @@ def list_projects(db: Session, workspace_id: UUID) -> list[ProjectResponse]:
     return [to_schema(r, ProjectResponse) for r in rows]
 
 
+def update_project(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    project_id: UUID,
+    name: str | None = None,
+    description: str | None = None,
+) -> ProjectResponse:
+    project = db.scalar(select(Project).where(Project.id == project_id, Project.workspace_id == workspace_id))
+    if project is None:
+        raise TemplateError(404, TemplateErrorCode.PROJECT_NOT_FOUND, "Project not found")
+    if name is not None:
+        project.name = name.strip()
+    if description is not None:
+        project.description = description.strip()
+    db.commit()
+    db.refresh(project)
+    return to_schema(project, ProjectResponse)
+
+
 def create_batch(
     db: Session,
     workspace_id: UUID,

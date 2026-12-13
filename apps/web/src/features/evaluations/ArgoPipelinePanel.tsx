@@ -96,9 +96,9 @@ export function ArgoPipelinePanel({
   // DAG zoom
   const [zoom, setZoom] = useState(1);
 
-  // Right Native Argo Node Inspector Drawer
-  const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("logs");
+  // Right Native Argo Node Inspector Drawer (closed by default; defaults to Summary when a node is clicked)
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("summary");
   const [nodeLogs, setNodeLogs] = useState<ArgoNodeLogs | null>(null);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logSearch, setLogSearch] = useState("");
@@ -137,7 +137,7 @@ export function ArgoPipelinePanel({
         }
         setSnapshot(msg);
         if (msg.nodes.length > 0) {
-          setSelectedNode(prev => msg.nodes.find(n => n.id === prev?.id) ?? msg.nodes[msg.nodes.length - 1]);
+          setSelectedNode(prev => (prev ? (msg.nodes.find(n => n.id === prev.id) ?? null) : null));
         }
         if (msg.type === "pipeline_complete" || msg.is_terminal) {
           setWsState("completed");
@@ -406,6 +406,7 @@ export function ArgoPipelinePanel({
                       style={{ cursor: "pointer" }}
                       onClick={() => {
                         setSelectedNode(node);
+                        setInspectorTab("summary");
                         setInspectorOpen(true);
                       }}
                     >

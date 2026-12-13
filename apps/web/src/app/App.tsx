@@ -39,12 +39,15 @@ export function App() {
   const isZh = locale === "zh-CN";
 
   const navigate = useCallback((nextPath: string, replace = false) => {
-    const normalized = normalizePath(nextPath);
-    if (normalizePath(window.location.pathname) !== normalized) {
+    const [rawPath, rawSearch] = nextPath.split("?");
+    const normalized = normalizePath(rawPath);
+    const fullTarget = rawSearch ? `${normalized}?${rawSearch}` : normalized;
+    const currentFull = `${normalizePath(window.location.pathname)}${window.location.search}`;
+    if (currentFull !== fullTarget) {
       if (replace) {
-        window.history.replaceState({}, "", normalized);
+        window.history.replaceState({}, "", fullTarget);
       } else {
-        window.history.pushState({}, "", normalized);
+        window.history.pushState({}, "", fullTarget);
       }
     }
     setPathname(normalized);

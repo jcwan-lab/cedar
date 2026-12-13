@@ -11,6 +11,8 @@ import {
   FolderKanban,
   Loader2,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Shield,
   ShieldCheck,
   Terminal,
@@ -82,8 +84,35 @@ const MODULE_ICONS: Record<ModuleKey, ReactNode> = {
   evaluations: <Activity className="h-4 w-4" />,
 };
 
-function AsyncTasksSidebarButton({ isZh }: { isZh: boolean }) {
+function AsyncTasksSidebarButton({ isZh, collapsed }: { isZh: boolean; collapsed: boolean }) {
   const { activeCount, failedCount, jobs, openTimeline } = useAsyncJobs();
+  const label = isZh ? "异步任务时间线" : "Async Timeline";
+  if (collapsed) {
+    return (
+      <button
+        type="button"
+        title={label}
+        aria-label={label}
+        onClick={() => openTimeline(null)}
+        className="group relative flex w-full items-center justify-center rounded-xl p-2.5 text-[#4b4661] transition-all hover:bg-cedar-surface-muted hover:text-cedar-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cedar-primary/40"
+      >
+        <span className="text-cedar-subtle group-hover:text-cedar-primary">
+          {activeCount > 0 ? (
+            <Loader2 className="h-4 w-4 animate-spin text-cedar-primary" />
+          ) : (
+            <Clock className="h-4 w-4" />
+          )}
+        </span>
+        {(activeCount > 0 || failedCount > 0) && (
+          <span
+            className={`absolute right-2 top-2 h-2 w-2 rounded-full ${
+              failedCount > 0 ? "bg-red-500" : "bg-cedar-primary"
+            }`}
+          />
+        )}
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -98,7 +127,7 @@ function AsyncTasksSidebarButton({ isZh }: { isZh: boolean }) {
             <Clock className="h-4 w-4" />
           )}
         </span>
-        <span className="truncate">{isZh ? "异步任务时间线" : "Async Timeline"}</span>
+        <span className="truncate">{label}</span>
       </span>
       <span className="flex items-center gap-1">
         {activeCount > 0 && (
@@ -171,6 +200,25 @@ export function WorkspaceShell({
   }
 
   const [activeNav, setActiveNav] = useState<NavKey>(() => resolveNavFromPath(pathname));
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("cedar_sidebar_collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  function toggleSidebar() {
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem("cedar_sidebar_collapsed", next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     const resolved = resolveNavFromPath(pathname);
@@ -188,13 +236,40 @@ export function WorkspaceShell({
 
   function navButton(key: NavKey, label: string, icon: ReactNode, badge?: string) {
     const active = activeNav === key;
+    const href = NAV_PATHS[key];
+    const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+        return;
+      }
+      e.preventDefault();
+      selectNav(key);
+    };
+    if (sidebarCollapsed) {
+      return (
+        <a
+          key={key}
+          href={href}
+          aria-current={active ? "page" : undefined}
+          aria-label={label}
+          title={label}
+          onClick={handleClick}
+          className={`group flex w-full items-center justify-center rounded-xl p-2.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cedar-primary/40 ${
+            active
+              ? "bg-cedar-primary-soft text-cedar-primary-hover shadow-[inset_0_0_0_1px_rgba(99,102,241,0.16)]"
+              : "text-[#4b4661] hover:bg-cedar-surface-muted hover:text-cedar-ink"
+          }`}
+        >
+          <span className={active ? "text-cedar-primary" : "text-cedar-subtle group-hover:text-cedar-primary"}>{icon}</span>
+        </a>
+      );
+    }
     return (
-      <button
+      <a
         key={key}
-        type="button"
+        href={href}
         aria-current={active ? "page" : undefined}
         title={label}
-        onClick={() => selectNav(key)}
+        onClick={handleClick}
         className={`group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cedar-primary/40 ${
           active
             ? "bg-cedar-primary-soft text-cedar-primary-hover shadow-[inset_0_0_0_1px_rgba(99,102,241,0.16)]"
@@ -210,50 +285,95 @@ export function WorkspaceShell({
             {badge}
           </span>
         )}
-      </button>
+      </a>
     );
   }
 
   return (
     <AsyncJobsProvider workspaceId={activeWorkspace?.id ?? null} locale={locale}>
       <div className="flex h-screen w-screen overflow-hidden bg-cedar-bg">
-        {/* Fixed Left Sidebar */}
-        <aside className="flex w-[256px] shrink-0 flex-col border-r border-cedar-border bg-white">
-          <div className="space-y-3 border-b border-cedar-separator p-4">
-            <div className="flex items-center justify-between">
+        {/* Collapsible Left Sidebar */}
+        <aside
+          className={`flex shrink-0 flex-col border-r border-cedar-border bg-white transition-[width] duration-200 ease-out ${
+            sidebarCollapsed ? "w-[68px]" : "w-[256px]"
+          }`}
+        >
+          <div className={`space-y-3 border-b border-cedar-separator ${sidebarCollapsed ? "px-2.5 py-3.5" : "p-4"}`}>
+            <div className={`flex items-center ${sidebarCollapsed ? "flex-col gap-2.5" : "justify-between"}`}>
               <div className="flex items-center gap-2.5">
-                <img src="/favicon.svg" alt="CEDAR" className="h-7 w-7" />
-                <span className="text-base font-bold tracking-[0.14em] text-cedar-ink">CEDAR</span>
+                <div className="relative">
+                  <img src="/favicon.svg" alt="CEDAR" className="h-7 w-7 shrink-0" />
+                  {sidebarCollapsed && (
+                    <span
+                      title={text[apiStatus]}
+                      className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-white ${
+                        apiStatus === "online" ? "bg-emerald-500" : "bg-red-500"
+                      }`}
+                    />
+                  )}
+                </div>
+                {!sidebarCollapsed && (
+                  <span className="text-base font-bold tracking-[0.14em] text-cedar-ink">CEDAR</span>
+                )}
               </div>
-              <span
-                title={text[apiStatus]}
-                className={`h-2 w-2 rounded-full ${apiStatus === "online" ? "bg-emerald-500" : "bg-red-500"}`}
-              />
+              <div className="flex items-center gap-2">
+                {!sidebarCollapsed && (
+                  <span
+                    title={text[apiStatus]}
+                    className={`h-2 w-2 rounded-full ${apiStatus === "online" ? "bg-emerald-500" : "bg-red-500"}`}
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={toggleSidebar}
+                  aria-label={
+                    sidebarCollapsed
+                      ? isZh ? "展开侧边栏" : "Expand sidebar"
+                      : isZh ? "收起侧边栏" : "Collapse sidebar"
+                  }
+                  title={
+                    sidebarCollapsed
+                      ? isZh ? "展开侧边栏" : "Expand sidebar"
+                      : isZh ? "收起侧边栏" : "Collapse sidebar"
+                  }
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-cedar-muted transition-colors hover:bg-cedar-surface-muted hover:text-cedar-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cedar-primary/40"
+                >
+                  {sidebarCollapsed ? (
+                    <PanelLeftOpen className="h-4 w-4" />
+                  ) : (
+                    <PanelLeftClose className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
             </div>
 
-            {session.workspaces.length > 0 ? (
-              <CedarSelect
-                ariaLabel={text.workspace}
-                size="sm"
-                className="w-full font-medium"
-                value={activeWorkspace?.id ?? ""}
-                onChange={onSwitchWorkspace}
-                options={session.workspaces.map(ws => ({
-                  value: ws.id,
-                  label: `${ws.name} (${ws.slug})`,
-                }))}
-              />
-            ) : (
-              <div className="rounded-xl bg-cedar-surface-muted px-3 py-2 text-xs text-cedar-muted">{text.noWorkspace}</div>
+            {!sidebarCollapsed && (
+              session.workspaces.length > 0 ? (
+                <CedarSelect
+                  ariaLabel={text.workspace}
+                  size="sm"
+                  className="w-full font-medium"
+                  value={activeWorkspace?.id ?? ""}
+                  onChange={onSwitchWorkspace}
+                  options={session.workspaces.map(ws => ({
+                    value: ws.id,
+                    label: `${ws.name} (${ws.slug})`,
+                  }))}
+                />
+              ) : (
+                <div className="rounded-xl bg-cedar-surface-muted px-3 py-2 text-xs text-cedar-muted">{text.noWorkspace}</div>
+              )
             )}
           </div>
 
-          <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+          <nav className={`flex-1 overflow-y-auto py-4 space-y-5 ${sidebarCollapsed ? "px-2" : "px-3"}`}>
             {activeWorkspace && (
               <div className="space-y-1">
-                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-cedar-subtle">
-                  {isZh ? "工作台" : "Workspace"}
-                </div>
+                {!sidebarCollapsed && (
+                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-cedar-subtle">
+                    {isZh ? "工作台" : "Workspace"}
+                  </div>
+                )}
                 {navButton("tasks", isZh ? "我的任务 (Tasks)" : "My Tasks", <ClipboardList className="h-4 w-4" />)}
                 {sidebarModules.map(mod => navButton(mod, text.moduleLabels[mod], MODULE_ICONS[mod]))}
               </div>
@@ -261,9 +381,13 @@ export function WorkspaceShell({
 
             {(activeWorkspace?.is_workspace_admin || session.user.is_platform_admin) && (
               <div className="space-y-1">
-                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-cedar-subtle">
-                  {isZh ? "权限与管理 (ACL)" : "Access & Admin"}
-                </div>
+                {!sidebarCollapsed ? (
+                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-cedar-subtle">
+                    {isZh ? "权限与管理 (ACL)" : "Access & Admin"}
+                  </div>
+                ) : (
+                  <Separator className="my-2" />
+                )}
                 {activeWorkspace?.is_workspace_admin &&
                   navButton("acl", isZh ? "用户权限 (User ACL)" : "User ACL", <ShieldCheck className="h-4 w-4" />)}
                 {session.user.is_platform_admin &&
@@ -277,68 +401,96 @@ export function WorkspaceShell({
             )}
 
             <div className="space-y-1">
-              <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-cedar-subtle">
-                {isZh ? "后台任务与工具" : "Background & Tools"}
-              </div>
-              {activeWorkspace && <AsyncTasksSidebarButton isZh={isZh} />}
+              {!sidebarCollapsed ? (
+                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-cedar-subtle">
+                  {isZh ? "后台任务与工具" : "Background & Tools"}
+                </div>
+              ) : (
+                <Separator className="my-2" />
+              )}
+              {activeWorkspace && <AsyncTasksSidebarButton isZh={isZh} collapsed={sidebarCollapsed} />}
               {navButton("cli", isZh ? "CLI 客户端" : "CLI Client", <Terminal className="h-4 w-4" />)}
             </div>
           </nav>
 
-          <div className="border-t border-cedar-separator p-3 space-y-3 bg-cedar-surface-subtle">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-medium text-cedar-muted">{text.language}</span>
-              <div className="flex items-center rounded-lg border border-cedar-border bg-cedar-surface p-0.5">
+          <div className={`border-t border-cedar-separator bg-cedar-surface-subtle ${sidebarCollapsed ? "p-2 space-y-2.5 flex flex-col items-center" : "p-3 space-y-3"}`}>
+            {sidebarCollapsed ? (
+              <>
                 <button
                   type="button"
-                  aria-pressed={locale === "en"}
-                  onClick={() => onLocaleChange("en")}
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cedar-primary/40 ${
-                    locale === "en" ? "bg-cedar-primary-soft text-cedar-primary-hover" : "text-cedar-muted"
-                  }`}
+                  onClick={() => onLocaleChange(locale === "en" ? "zh-CN" : "en")}
+                  title={text.language}
+                  className="rounded-lg border border-cedar-border bg-cedar-surface px-2 py-1 text-[10px] font-semibold text-cedar-ink hover:bg-cedar-surface-muted"
                 >
-                  EN
+                  {locale === "en" ? "EN" : "中"}
                 </button>
-                <button
-                  type="button"
-                  aria-pressed={locale === "zh-CN"}
-                  onClick={() => onLocaleChange("zh-CN")}
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cedar-primary/40 ${
-                    locale === "zh-CN" ? "bg-cedar-primary-soft text-cedar-primary-hover" : "text-cedar-muted"
-                  }`}
+                <div
+                  title={session.user.username}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cedar-primary to-cedar-accent text-xs font-bold text-white"
                 >
-                  中文
-                </button>
-              </div>
-            </div>
-
-            <Separator />
-
-            <div className="flex items-center justify-between gap-2 px-1">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cedar-primary to-cedar-accent text-xs font-bold text-white">
                   {session.user.username.slice(0, 2).toUpperCase()}
                 </div>
-                <div className="min-w-0">
-                  <div className="truncate text-xs font-semibold text-cedar-ink">{session.user.username}</div>
-                  <div className="flex items-center gap-1 mt-0.5">
-                    {session.user.is_platform_admin && (
-                      <Chip size="sm" variant="soft" color="accent" className="px-1.5 text-[10px]">
-                        Root
-                      </Chip>
-                    )}
-                    {activeWorkspace?.is_workspace_admin && (
-                      <Chip size="sm" variant="soft" className="px-1.5 text-[10px]">
-                        Admin
-                      </Chip>
-                    )}
+                <Button isIconOnly size="sm" variant="ghost" onPress={onLogout} aria-label={text.signOut}>
+                  <LogOut className="h-4 w-4 text-cedar-muted" />
+                </Button>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-medium text-cedar-muted">{text.language}</span>
+                  <div className="flex items-center rounded-lg border border-cedar-border bg-cedar-surface p-0.5">
+                    <button
+                      type="button"
+                      aria-pressed={locale === "en"}
+                      onClick={() => onLocaleChange("en")}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cedar-primary/40 ${
+                        locale === "en" ? "bg-cedar-primary-soft text-cedar-primary-hover" : "text-cedar-muted"
+                      }`}
+                    >
+                      EN
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={locale === "zh-CN"}
+                      onClick={() => onLocaleChange("zh-CN")}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cedar-primary/40 ${
+                        locale === "zh-CN" ? "bg-cedar-primary-soft text-cedar-primary-hover" : "text-cedar-muted"
+                      }`}
+                    >
+                      中文
+                    </button>
                   </div>
                 </div>
-              </div>
-              <Button isIconOnly size="sm" variant="ghost" onPress={onLogout} aria-label={text.signOut}>
-                <LogOut className="h-4 w-4 text-cedar-muted" />
-              </Button>
-            </div>
+
+                <Separator />
+
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cedar-primary to-cedar-accent text-xs font-bold text-white">
+                      {session.user.username.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-cedar-ink">{session.user.username}</div>
+                      <div className="flex items-center gap-1 mt-0.5">
+                        {session.user.is_platform_admin && (
+                          <Chip size="sm" variant="soft" color="accent" className="px-1.5 text-[10px]">
+                            Root
+                          </Chip>
+                        )}
+                        {activeWorkspace?.is_workspace_admin && (
+                          <Chip size="sm" variant="soft" className="px-1.5 text-[10px]">
+                            Admin
+                          </Chip>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <Button isIconOnly size="sm" variant="ghost" onPress={onLogout} aria-label={text.signOut}>
+                    <LogOut className="h-4 w-4 text-cedar-muted" />
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         </aside>
 

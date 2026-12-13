@@ -13,6 +13,7 @@ from apps.api.schemas.templates import (
     CreateBatchRequest,
     CreateProjectRequest,
     ProjectResponse,
+    UpdateProjectRequest,
 )
 from apps.api.schemas.workflow import (
     ProjectDetailsResponse,
@@ -25,6 +26,7 @@ from apps.api.services.templates import (
     create_project,
     list_project_batches,
     list_projects,
+    update_project,
 )
 from apps.api.services.workflow.management import (
     get_project_details,
@@ -63,6 +65,24 @@ def post_create_project(
         db=db,
         workspace_id=workspace_id,
         actor_user_id=auth.user.id,
+        name=payload.name,
+        description=payload.description,
+    )
+
+
+@router.patch("/{project_id}", response_model=ProjectResponse)
+def patch_update_project(
+    workspace_id: UUID,
+    project_id: UUID,
+    payload: UpdateProjectRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> ProjectResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    return update_project(
+        db=db,
+        workspace_id=workspace_id,
+        project_id=project_id,
         name=payload.name,
         description=payload.description,
     )

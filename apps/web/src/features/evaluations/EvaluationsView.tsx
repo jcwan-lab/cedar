@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Chip, Input, Tabs } from "@heroui/react";
-import { Activity, ArrowLeft, BarChart3, Box, Cpu, Download, Play, Plus, RotateCcw, Square } from "lucide-react";
+import { Activity, ArrowLeft, BarChart3, Box, Cpu, Download, ExternalLink, Play, Plus, RotateCcw, Square } from "lucide-react";
 import { CedarSelect } from "../../components/CedarSelect";
 import { ModalDialog } from "../../components/ModalSheet";
 import { PaginatedTable, type TableColumnDef } from "../../components/PaginatedTable";
@@ -74,6 +74,7 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
     tab: "pipeline" | "outputs";
     autoTrigger: boolean;
   } | null>(null);
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false);
 
   // Create Evaluation Modal (dynamic Runner input_schema form — ZERO JSON!)
   const [createOpen, setCreateOpen] = useState(false);
@@ -113,8 +114,30 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
       const firstMv = m.data.flatMap(item => item.versions)[0];
       if (firstMv && !modelVersionId) setModelVersionId(firstMv.id);
     }
-    if (ev.ok) setRuns(ev.data);
-    else setError(ev.error?.message ?? "Failed to load evaluations");
+    if (ev.ok) {
+      setRuns(ev.data);
+      if (!deepLinkHandled) {
+        const params = new URLSearchParams(window.location.search);
+        const urlRunId = params.get("runId");
+        const urlTab = params.get("tab") === "pipeline" ? "pipeline" : "outputs";
+        if (urlRunId) {
+          const matched = ev.data.find(item => item.id === urlRunId);
+          if (matched) {
+            if (urlTab === "outputs") {
+              setActiveRunView({ runId: matched.id, tab: "outputs", autoTrigger: false });
+              setReportLoading(true);
+              void getEvaluationReport(workspaceId, matched.id).then(rep => {
+                setReportLoading(false);
+                if (rep.ok) setReport(rep.data);
+              });
+            } else {
+              setActiveRunView({ runId: matched.id, tab: "pipeline", autoTrigger: false });
+            }
+          }
+          setDeepLinkHandled(true);
+        }
+      }
+    } else setError(ev.error?.message ?? "Failed to load evaluations");
   }
 
   useEffect(() => {
@@ -281,6 +304,15 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
               <BarChart3 className="h-3.5 w-3.5" />
               {isZh ? "输出结果" : "Outputs"}
             </Button>
+            <a
+              href={`/evaluations?runId=${encodeURIComponent(run.id)}&tab=outputs`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={isZh ? "在新标签页打开评测详情" : "Open evaluation in new tab"}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-cedar-border bg-cedar-surface text-cedar-muted transition-colors hover:border-cedar-primary hover:text-cedar-primary"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
             <Button size="sm" variant="ghost" onPress={() => void handleTriggerOrRerun(run)}>
               {run.status === "queued" ? <Play className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
               {run.status === "queued" ? (isZh ? "触发" : "Run") : isZh ? "重跑" : "Rerun"}
@@ -375,7 +407,38 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
           </div>
 
           {currentRun && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {currentRun.dataset_version_id && (
+                <a
+                  href={`/datasets?versionId=${encodeURIComponent(currentRun.dataset_version_id)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-cedar-border bg-cedar-surface px-2.5 py-1.5 text-xs font-semibold text-cedar-ink transition-colors hover:border-cedar-primary hover:text-cedar-primary"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  {isZh ? "查看测试集" : "Dataset"}
+                </a>
+              )}
+              {currentRun.runner_version_id && (
+                <a
+                  href={`/runners?runnerVersionId=${encodeURIComponent(currentRun.runner_version_id)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-cedar-border bg-cedar-surface px-2.5 py-1.5 text-xs font-semibold text-cedar-ink transition-colors hover:border-cedar-primary hover:text-cedar-primary"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  {isZh ? "查看 Runner" : "Runner"}
+                </a>
+              )}
+              <a
+                href={`/evaluations?runId=${encodeURIComponent(currentRun.id)}&tab=${activeRunView.tab}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-cedar-border bg-cedar-surface px-2.5 py-1.5 text-xs font-semibold text-cedar-ink transition-colors hover:border-cedar-primary hover:text-cedar-primary"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                {isZh ? "新标签页打开" : "New Tab"}
+              </a>
               <Button size="sm" variant="secondary" onPress={() => void handleTriggerOrRerun(currentRun)}>
                 <RotateCcw className="h-3.5 w-3.5" />
                 {isZh ? "重跑整条评估" : "Rerun"}

@@ -146,6 +146,10 @@ export function DatasetsView({
   const [exportVersion, setExportVersion] = useState<DatasetVersionListItem | null>(null);
   const [lineageVersion, setLineageVersion] = useState<DatasetVersionListItem | null>(null);
   const [managedDataset, setManagedDataset] = useState<DatasetSummary | null>(null);
+  const [deepLinkVersionId, setDeepLinkVersionId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("versionId"),
+  );
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false);
   const [recipeName, setRecipeName] = useState("Training Export v1");
   const [exportFmt, setExportFmt] = useState<ExportFormat>("jsonl");
   const [includeAttachments, setIncludeAttachments] = useState(true);
@@ -171,8 +175,26 @@ export function DatasetsView({
       setFolders(fRes.data);
       if (fRes.data[0] && !newDsFolder) setNewDsFolder(fRes.data[0].id);
     }
-    if (dRes.ok) setDatasets(dRes.data.items);
-    else setError(dRes.error?.message ?? "Failed to load datasets");
+    if (dRes.ok) {
+      setDatasets(dRes.data.items);
+      if (!deepLinkHandled) {
+        const params = new URLSearchParams(window.location.search);
+        const urlDsId = params.get("datasetId");
+        const urlVerId = params.get("versionId");
+        if (urlDsId) {
+          const match = dRes.data.items.find(d => d.id === urlDsId);
+          if (match) setManagedDataset(match);
+          setDeepLinkHandled(true);
+        } else if (urlVerId && vRes.ok) {
+          const ver = vRes.data.find(v => v.id === urlVerId);
+          if (ver) {
+            const match = dRes.data.items.find(d => d.id === ver.dataset_id);
+            if (match) setManagedDataset(match);
+          }
+          setDeepLinkHandled(true);
+        }
+      }
+    } else setError(dRes.error?.message ?? "Failed to load datasets");
     if (vRes.ok) setVersions(vRes.data);
     if (eRes.ok) setExportsList(eRes.data);
     if (tRes.ok) {
@@ -537,8 +559,12 @@ export function DatasetsView({
           workspaceId={workspaceId}
           dataset={latestDs}
           versions={versions}
+          initialVersionId={deepLinkVersionId}
           locale={locale}
-          onBack={() => setManagedDataset(null)}
+          onBack={() => {
+            setManagedDataset(null);
+            setDeepLinkVersionId(null);
+          }}
           onPublishVersion={openPublishModalForDataset}
           onExportVersion={v => {
             if (!canExport) return;

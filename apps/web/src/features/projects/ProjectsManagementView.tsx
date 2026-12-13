@@ -60,8 +60,14 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
       fetchWorkspaceProjects(workspaceId),
       fetchWorkspaceTemplates(workspaceId),
     ]);
-    if (pRes.ok) setProjects(pRes.data);
-    else setError(pRes.error?.message ?? "Failed to load projects");
+    if (pRes.ok) {
+      setProjects(pRes.data);
+      const urlProjectId = new URLSearchParams(window.location.search).get("projectId");
+      if (urlProjectId && !selectedProject) {
+        const match = pRes.data.find(p => p.id === urlProjectId);
+        if (match) setSelectedProject(match);
+      }
+    } else setError(pRes.error?.message ?? "Failed to load projects");
     if (tRes.ok) {
       setTemplates(tRes.data);
       const firstPub = tRes.data.flatMap(t => t.versions).find(v => v.status === "published");
@@ -144,6 +150,10 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
           roles={roles}
           onBack={() => setSelectedProject(null)}
           onOpenNewBatch={() => setBatchModal(true)}
+          onProjectUpdated={updated => {
+            setSelectedProject(updated);
+            setProjects(prev => prev.map(p => (p.id === updated.id ? updated : p)));
+          }}
           onBindMemberRole={async (userId, role) => {
             await bindProjectMemberRoleApi(workspaceId, selectedProject.id, { user_id: userId, role });
             await loadProjectDetail(selectedProject);

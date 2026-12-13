@@ -351,6 +351,16 @@ def open_reserved_attempt(
     if user_id not in eligible:
         raise WorkflowError(403, WorkflowErrorCode.NOT_ELIGIBLE, "User is no longer eligible for this step")
 
+    # If the user already holds an active edit lease on this attempt, resume it directly
+    if (
+        attempt.status == StepAttemptStatus.IN_PROGRESS.value
+        and attempt.lease_holder_id == user_id
+        and attempt.lease_expires_at is not None
+        and attempt.lease_expires_at > current
+    ):
+        db.commit()
+        return build_attempt_response(db, attempt)
+
     reservation = db.scalar(
         select(StepReservation)
         .where(

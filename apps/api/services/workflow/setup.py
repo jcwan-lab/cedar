@@ -23,6 +23,7 @@ from apps.api.db.models.workflow import (
 from apps.api.db.serialization import to_schema
 from apps.api.enums.templates import TemplateErrorCode
 from apps.api.enums.workflow import (
+    ClaimMode,
     DraftModule,
     StepAttemptStatus,
     StepKind,
@@ -165,6 +166,39 @@ def list_batch_steps(db: Session, workspace_id: UUID, batch_id: UUID) -> list[Ba
         select(BatchStep).where(BatchStep.batch_id == batch.id).order_by(BatchStep.step_order.asc())
     ).all()
     return [to_schema(r, BatchStepResponse) for r in rows]
+
+
+def update_batch_step(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    batch_id: UUID,
+    step_id: UUID,
+    claim_mode: ClaimMode | None = None,
+    max_reserved_per_user: int | None = None,
+    lease_seconds: int | None = None,
+    reservation_seconds: int | None = None,
+    allow_self_review: bool | None = None,
+) -> BatchStepResponse:
+    batch = db.scalar(select(Batch).where(Batch.id == batch_id, Batch.workspace_id == workspace_id))
+    if batch is None:
+        raise WorkflowError(404, WorkflowErrorCode.BATCH_NOT_FOUND, "Batch not found")
+    step = db.scalar(select(BatchStep).where(BatchStep.id == step_id, BatchStep.batch_id == batch.id))
+    if step is None:
+        raise WorkflowError(404, WorkflowErrorCode.STEP_NOT_FOUND, "Batch step not found")
+    if claim_mode is not None:
+        step.claim_mode = claim_mode.value
+    if max_reserved_per_user is not None:
+        step.max_reserved_per_user = max_reserved_per_user
+    if lease_seconds is not None:
+        step.lease_seconds = lease_seconds
+    if reservation_seconds is not None:
+        step.reservation_seconds = reservation_seconds
+    if allow_self_review is not None:
+        step.allow_self_review = allow_self_review
+    db.commit()
+    db.refresh(step)
+    return to_schema(step, BatchStepResponse)
 
 
 def import_batch_samples(

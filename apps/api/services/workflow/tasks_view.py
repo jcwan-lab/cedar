@@ -1,6 +1,7 @@
 """Default member task-queue discovery (Tasks) and project-level accepted batch export."""
 
 import json
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -18,13 +19,15 @@ from apps.api.db.models.workflow import (
     ProjectMemberRole,
     SourceItem,
     StepAttempt,
+    StepReservation,
     WorkItem,
     WorkspaceGroup,
     WorkspaceGroupMember,
 )
 from apps.api.enums.templates import TemplateRendererKey
-from apps.api.enums.workflow import ProjectRole, StepAttemptStatus, StepKind, WorkflowErrorCode
+from apps.api.enums.workflow import ClaimMode, ProjectRole, StepAttemptStatus, StepKind, WorkflowErrorCode
 from apps.api.schemas.workflow import (
+    MyClaimedTaskResponse,
     MyTaskBatchSummary,
     MyTaskProjectResponse,
     MyTaskStepSummary,
@@ -157,6 +160,8 @@ def list_my_task_projects(
                         name=st.name,
                         kind=StepKind(st.kind),
                         allowed_role=ProjectRole(st.allowed_role),
+                        claim_mode=ClaimMode(st.claim_mode),
+                        max_reserved_per_user=st.max_reserved_per_user,
                         total_count=total_items,
                         ready_count=ready_cnt,
                         in_progress_count=in_prog_cnt,
@@ -189,6 +194,109 @@ def list_my_task_projects(
             )
         )
     return result
+
+
+def list_my_claimed_tasks(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+) -> list[MyClaimedTaskResponse]:
+    """List all active in-progress leases and unexpired reservations currently held by this user."""
+    now = datetime.now(timezone.utc)
+
+    in_prog_rows = db.execute(
+        select(StepAttempt, WorkItem, SourceItem, BatchStep, Batch, Project, TemplateVersion, Template)
+        .join(WorkItem, WorkItem.id == StepAttempt.work_item_id)
+        .join(SourceItem, SourceItem.id == WorkItem.source_item_id)
+        .join(BatchStep, BatchStep.id == StepAttempt.step_id)
+        .join(Batch, Batch.id == StepAttempt.batch_id)
+        .join(Project, Project.id == Batch.project_id)
+        .join(TemplateVersion, TemplateVersion.id == Batch.template_version_id)
+        .join(Template, Template.id == TemplateVersion.template_id)
+        .where(
+            StepAttempt.workspace_id == workspace_id,
+            StepAttempt.status == StepAttemptStatus.IN_PROGRESS.value,
+            StepAttempt.lease_holder_id == user_id,
+            StepAttempt.lease_expires_at > now,
+        )
+        .order_by(StepAttempt.updated_at.desc())
+    ).all()
+
+    reserved_rows = db.execute(
+        select(StepReservation, StepAttempt, WorkItem, SourceItem, BatchStep, Batch, Project, TemplateVersion, Template)
+        .join(StepAttempt, StepAttempt.id == StepReservation.attempt_id)
+        .join(WorkItem, WorkItem.id == StepAttempt.work_item_id)
+        .join(SourceItem, SourceItem.id == WorkItem.source_item_id)
+        .join(BatchStep, BatchStep.id == StepAttempt.step_id)
+        .join(Batch, Batch.id == StepAttempt.batch_id)
+        .join(Project, Project.id == Batch.project_id)
+        .join(TemplateVersion, TemplateVersion.id == Batch.template_version_id)
+        .join(Template, Template.id == TemplateVersion.template_id)
+        .where(
+            StepAttempt.workspace_id == workspace_id,
+            StepAttempt.status == StepAttemptStatus.READY.value,
+            StepReservation.user_id == user_id,
+            StepReservation.released_at.is_(None),
+            StepReservation.expires_at > now,
+        )
+        .order_by(StepReservation.created_at.asc())
+    ).all()
+
+    items: list[MyClaimedTaskResponse] = []
+    seen_ids: set[UUID] = set()
+
+    for att, wi, src, step, batch, proj, tv, tpl in in_prog_rows:
+        seen_ids.add(att.id)
+        items.append(
+            MyClaimedTaskResponse(
+                attempt_id=att.id,
+                work_item_id=wi.id,
+                source_item_id=src.id,
+                stable_sample_key=src.stable_sample_key,
+                project_id=proj.id,
+                project_name=proj.name,
+                batch_id=batch.id,
+                batch_name=batch.name,
+                step_id=step.id,
+                step_name=step.name,
+                step_kind=StepKind(step.kind),
+                round=att.round,
+                claim_state="in_progress",
+                expires_at=att.lease_expires_at,
+                template_name=tpl.name,
+                renderer_key=tv.renderer_key,
+                annotation_schema=dict(tv.annotation_schema),
+            )
+        )
+
+    for res, att, wi, src, step, batch, proj, tv, tpl in reserved_rows:
+        if att.id in seen_ids:
+            continue
+        seen_ids.add(att.id)
+        items.append(
+            MyClaimedTaskResponse(
+                attempt_id=att.id,
+                work_item_id=wi.id,
+                source_item_id=src.id,
+                stable_sample_key=src.stable_sample_key,
+                project_id=proj.id,
+                project_name=proj.name,
+                batch_id=batch.id,
+                batch_name=batch.name,
+                step_id=step.id,
+                step_name=step.name,
+                step_kind=StepKind(step.kind),
+                round=att.round,
+                claim_state="reserved",
+                expires_at=res.expires_at,
+                template_name=tpl.name,
+                renderer_key=tv.renderer_key,
+                annotation_schema=dict(tv.annotation_schema),
+            )
+        )
+
+    return items
 
 
 def export_batch_accepted_jsonl(

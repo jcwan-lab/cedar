@@ -25,12 +25,34 @@ export interface MyTaskStepSummary {
   name: string;
   kind: "annotate" | "review" | "acceptance";
   allowed_role: "annotator" | "reviewer" | "project_admin";
+  claim_mode?: "single" | "batch_reserve";
+  max_reserved_per_user?: number;
   total_count: number;
   ready_count: number;
   in_progress_count: number;
   completed_count: number;
   returned_count: number;
   cancelled_count: number;
+}
+
+export interface MyClaimedTask {
+  attempt_id: string;
+  work_item_id: string;
+  source_item_id: string;
+  stable_sample_key: string;
+  project_id: string;
+  project_name: string;
+  batch_id: string;
+  batch_name: string;
+  step_id: string;
+  step_name: string;
+  step_kind: "annotate" | "review" | "acceptance";
+  round: number;
+  claim_state: "in_progress" | "reserved";
+  expires_at: string | null;
+  template_name: string;
+  renderer_key: string;
+  annotation_schema: Record<string, unknown>;
 }
 
 export interface MyTaskBatchSummary {
@@ -60,6 +82,39 @@ export interface ProjectRolesRecord {
 
 export function fetchMyTaskProjects(workspaceId: string): Promise<ApiResult<MyTaskProject[]>> {
   return apiRequest<MyTaskProject[]>(`/api/workspaces/${workspaceId}/tasks/projects`);
+}
+
+export function fetchMyClaimedTasks(workspaceId: string): Promise<ApiResult<MyClaimedTask[]>> {
+  return apiRequest<MyClaimedTask[]>(`/api/workspaces/${workspaceId}/tasks/claimed`);
+}
+
+export function updateProjectApi(
+  workspaceId: string,
+  projectId: string,
+  payload: { name?: string; description?: string },
+): Promise<ApiResult<ProjectSummary>> {
+  return apiRequest<ProjectSummary>(`/api/workspaces/${workspaceId}/projects/${projectId}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export function updateBatchStepApi(
+  workspaceId: string,
+  batchId: string,
+  stepId: string,
+  payload: {
+    claim_mode?: "single" | "batch_reserve";
+    max_reserved_per_user?: number;
+    lease_seconds?: number;
+    reservation_seconds?: number;
+    allow_self_review?: boolean;
+  },
+): Promise<ApiResult<BatchStep>> {
+  return apiRequest<BatchStep>(`/api/workspaces/${workspaceId}/batches/${batchId}/steps/${stepId}`, {
+    method: "PATCH",
+    body: payload,
+  });
 }
 
 export function createProjectApi(
@@ -253,6 +308,11 @@ export interface ProjectBatchProgress {
   batch_id: string;
   batch_name: string;
   template_version_id: string;
+  template_id?: string | null;
+  template_name?: string;
+  template_version?: number;
+  source_media_count?: number;
+  source_download_url?: string | null;
   total_items: number;
   ready_count: number;
   in_progress_count: number;
@@ -260,13 +320,29 @@ export interface ProjectBatchProgress {
   accepted_count: number;
   returned_count: number;
   completion_rate: number;
-  steps: Array<{ id: string; name: string; kind: string; step_order: number }>;
+  steps: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    step_order: number;
+    claim_mode?: "single" | "batch_reserve";
+    max_reserved_per_user?: number;
+    lease_seconds?: number;
+    reservation_seconds?: number;
+    allow_self_review?: boolean;
+  }>;
   created_at: string;
 }
 
 export interface ProjectOverview {
   project_id: string;
   project_name: string;
+  template_id?: string | null;
+  template_name?: string | null;
+  template_version?: number | null;
+  template_sources?: string[];
+  source_media_count?: number;
+  source_download_url?: string | null;
   total_batches: number;
   total_items: number;
   accepted_items: number;

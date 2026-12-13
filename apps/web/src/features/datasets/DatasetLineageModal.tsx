@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Chip } from "@heroui/react";
-import { ArrowRight, Download, FlaskConical, FolderTree, GitBranch, Layers } from "lucide-react";
+import { ArrowRight, Download, ExternalLink, FlaskConical, FolderTree, GitBranch, Layers } from "lucide-react";
 import { ModalDialog } from "../../components/ModalSheet";
 import { fetchDatasetVersionLineage } from "../../core/api/datasets";
 import type { Locale } from "../../core/enums";
@@ -83,15 +83,21 @@ export function DatasetLineageModal({ workspaceId, version, locale, onClose }: D
             <div className="flex flex-wrap items-center gap-2">
               {lineage.derivation_chain.map((node, idx) => (
                 <div key={node.version_id} className="flex items-center gap-2">
-                  <div
-                    className={`rounded-xl border px-3 py-2 text-xs ${
+                  <a
+                    href={`/datasets?versionId=${encodeURIComponent(node.version_id)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={isZh ? "在新标签页打开该数据版本" : "Open this dataset version in new tab"}
+                    className={`group block rounded-xl border px-3 py-2 text-xs transition-colors hover:border-cedar-primary ${
                       node.is_current
                         ? "border-cedar-primary bg-cedar-primary-soft shadow-xs"
-                        : "border-cedar-separator bg-cedar-bg"
+                        : "border-cedar-separator bg-cedar-bg hover:bg-cedar-primary-soft/30"
                     }`}
                   >
                     <div className="flex items-center gap-1.5">
-                      <span className="font-semibold text-cedar-ink">{node.version_label}</span>
+                      <span className="font-semibold text-cedar-ink group-hover:text-cedar-primary-hover">
+                        {node.version_label}
+                      </span>
                       <Chip size="sm" variant="soft" color={node.purpose === "test" ? "success" : "warning"}>
                         {node.purpose.toUpperCase()}
                       </Chip>
@@ -100,11 +106,12 @@ export function DatasetLineageModal({ workspaceId, version, locale, onClose }: D
                           {isZh ? "当前" : "Current"}
                         </Chip>
                       )}
+                      <ExternalLink className="h-3 w-3 text-cedar-subtle group-hover:text-cedar-primary" />
                     </div>
                     <div className="mt-1 font-mono text-[11px] text-cedar-muted">
                       {node.member_count} {isZh ? "样本" : "samples"} · {node.manifest_digest.slice(0, 12)}…
                     </div>
-                  </div>
+                  </a>
                   {idx < lineage.derivation_chain.length - 1 && (
                     <ArrowRight className="h-4 w-4 text-cedar-subtle shrink-0" />
                   )}
@@ -203,12 +210,19 @@ export function DatasetLineageModal({ workspaceId, version, locale, onClose }: D
               ) : (
                 <div className="space-y-2">
                   {lineage.downstream_evaluations.map(ev => (
-                    <div
+                    <a
                       key={ev.run_id}
-                      className="rounded-xl border border-cedar-separator bg-cedar-bg px-3 py-2 text-xs space-y-1"
+                      href={`/evaluations?runId=${encodeURIComponent(ev.run_id)}&tab=outputs`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={isZh ? "在新标签页打开评测报告" : "Open evaluation report in new tab"}
+                      className="group block rounded-xl border border-cedar-separator bg-cedar-bg px-3 py-2 text-xs space-y-1 transition-colors hover:border-cedar-primary hover:bg-cedar-primary-soft/30"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-semibold text-cedar-ink">{ev.model_label}</span>
+                        <span className="flex items-center gap-1 truncate font-semibold text-cedar-ink group-hover:text-cedar-primary-hover">
+                          <span className="truncate">{ev.model_label}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0 text-cedar-subtle group-hover:text-cedar-primary" />
+                        </span>
                         <Chip size="sm" variant="soft" color={ev.status === "succeeded" ? "success" : "warning"}>
                           {ev.status}
                         </Chip>
@@ -224,7 +238,7 @@ export function DatasetLineageModal({ workspaceId, version, locale, onClose }: D
                           ))}
                         </div>
                       )}
-                    </div>
+                    </a>
                   ))}
                 </div>
               )}

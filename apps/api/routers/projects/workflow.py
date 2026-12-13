@@ -17,6 +17,7 @@ from apps.api.schemas.workflow import (
     ConfigureBatchStepsRequest,
     DraftSnapshotResponse,
     ImportBatchSamplesRequest,
+    MyClaimedTaskResponse,
     MyTaskProjectResponse,
     OpenReservedRequest,
     ReleaseRemainingRequest,
@@ -29,6 +30,7 @@ from apps.api.schemas.workflow import (
     StepAttemptResponse,
     SubmissionResultResponse,
     SubmitAnnotationRequest,
+    UpdateBatchStepRequest,
     WorkItemSummaryResponse,
 )
 from apps.api.services.access import (
@@ -45,6 +47,7 @@ from apps.api.services.workflow import (
     get_attempt_active_time,
     import_batch_samples,
     list_batch_steps,
+    list_my_claimed_tasks,
     list_my_task_projects,
     open_reserved_attempt,
     release_remaining,
@@ -54,6 +57,12 @@ from apps.api.services.workflow import (
     skip_attempt,
     submit_annotation,
     submit_review_decision,
+    update_batch_step,
+)
+
+from apps.api.services.workflow.management import (
+    export_batch_source_data_zip,
+    export_project_source_data_zip,
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["workflow"])
@@ -70,6 +79,17 @@ def get_my_task_projects(
     return list_my_task_projects(db, workspace_id=workspace_id, user_id=auth.user.id)
 
 
+@router.get("/tasks/claimed", response_model=list[MyClaimedTaskResponse])
+def get_my_claimed_tasks(
+    workspace_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[MyClaimedTaskResponse]:
+    """List all active in-progress leases and unexpired reservations currently held by this member."""
+    assert_workspace_member(db, auth.user.id, workspace_id)
+    return list_my_claimed_tasks(db, workspace_id=workspace_id, user_id=auth.user.id)
+
+
 @router.get("/batches/{batch_id}/export-accepted")
 def get_batch_accepted_export(
     workspace_id: UUID,
@@ -82,6 +102,38 @@ def get_batch_accepted_export(
     return Response(
         content=content,
         media_type="application/x-ndjson; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/projects/{project_id}/source-data")
+def get_project_source_data_download(
+    workspace_id: UUID,
+    project_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    filename, zip_bytes = export_project_source_data_zip(db, workspace_id=workspace_id, project_id=project_id)
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/batches/{batch_id}/source-data")
+def get_batch_source_data_download(
+    workspace_id: UUID,
+    batch_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    filename, zip_bytes = export_batch_source_data_zip(db, workspace_id=workspace_id, batch_id=batch_id)
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
@@ -107,6 +159,29 @@ def get_batch_steps(
 ) -> list[BatchStepResponse]:
     assert_workspace_member(db, auth.user.id, workspace_id)
     return list_batch_steps(db, workspace_id, batch_id)
+
+
+@router.patch("/batches/{batch_id}/steps/{step_id}", response_model=BatchStepResponse)
+def patch_batch_step(
+    workspace_id: UUID,
+    batch_id: UUID,
+    step_id: UUID,
+    payload: UpdateBatchStepRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> BatchStepResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    return update_batch_step(
+        db,
+        workspace_id=workspace_id,
+        batch_id=batch_id,
+        step_id=step_id,
+        claim_mode=payload.claim_mode,
+        max_reserved_per_user=payload.max_reserved_per_user,
+        lease_seconds=payload.lease_seconds,
+        reservation_seconds=payload.reservation_seconds,
+        allow_self_review=payload.allow_self_review,
+    )
 
 
 @router.post(

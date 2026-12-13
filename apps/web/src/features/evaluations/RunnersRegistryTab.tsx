@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Chip, Input } from "@heroui/react";
 import { CheckCircle2, Copy, Eye, GitBranch, Pencil, Plus, Rocket } from "lucide-react";
 import { ModalDialog } from "../../components/ModalSheet";
@@ -40,6 +40,39 @@ export function RunnersRegistryTab({
 
   // Full-page DAG Designer navigation state
   const [dagSession, setDagSession] = useState<DagEditorSession | null>(null);
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false);
+
+  useEffect(() => {
+    if (deepLinkHandled || runners.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const urlRunnerVersionId = params.get("runnerVersionId");
+    const urlRunnerId = params.get("runnerId");
+    if (urlRunnerVersionId) {
+      for (const r of runners) {
+        const ver = r.versions.find(v => v.id === urlRunnerVersionId);
+        if (ver) {
+          setDagSession({
+            runner: r,
+            sourceVersion: ver,
+            mode: ver.status === "draft" ? "edit_draft" : "view_published",
+          });
+          break;
+        }
+      }
+      setDeepLinkHandled(true);
+    } else if (urlRunnerId) {
+      const r = runners.find(item => item.id === urlRunnerId);
+      if (r && r.versions[0]) {
+        const ver = r.versions[0];
+        setDagSession({
+          runner: r,
+          sourceVersion: ver,
+          mode: ver.status === "draft" ? "edit_draft" : "view_published",
+        });
+      }
+      setDeepLinkHandled(true);
+    }
+  }, [runners, deepLinkHandled]);
 
   // Create / Edit Runner metadata modal
   const [runnerModalOpen, setRunnerModalOpen] = useState(false);

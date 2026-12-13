@@ -216,6 +216,9 @@ export function RunnerDagDesigner({
   const [selectedId, setSelectedId] = useState<string>(() => parseSpecToNodes(sourceVersion?.workflow_template_spec)[0]?.id ?? "");
 
   const [templateId, setTemplateId] = useState<string>(() => sourceVersion?.template_id ?? templates[0]?.id ?? "");
+  const [compatibleVersions, setCompatibleVersions] = useState<number[]>(() =>
+    sourceVersion?.compatible_template_versions ? [...sourceVersion.compatible_template_versions] : [],
+  );
   const [namespace, setNamespace] = useState<string>(() => sourceVersion?.namespace || "cedar-eval");
   const [wftName, setWftName] = useState<string>(() => {
     if (sourceVersion) {
@@ -375,6 +378,7 @@ export function RunnerDagDesigner({
 
     const payload = {
       template_id: templateId,
+      compatible_template_versions: compatibleVersions,
       namespace: namespace.trim() || "cedar-eval",
       workflow_template_name: wftName.trim(),
       workflow_template_spec: {
@@ -510,9 +514,57 @@ export function RunnerDagDesigner({
             </label>
             <CedarSelect
               value={templateId}
-              onChange={val => !readOnly && setTemplateId(val)}
+              onChange={val => {
+                if (readOnly) return;
+                setTemplateId(val);
+                setCompatibleVersions([]);
+              }}
               options={templates.map(t => ({ value: t.id, label: t.name }))}
             />
+            {(() => {
+              const selectedTpl = templates.find(t => t.id === templateId);
+              const tplVers = (selectedTpl?.versions ?? []).map(v => v.version).sort((a, b) => a - b);
+              if (tplVers.length === 0) return null;
+              return (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px]">
+                  <span className="text-[#64607a]">{isZh ? "兼容版本：" : "Compat:"}</span>
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() => setCompatibleVersions([])}
+                    className={`rounded px-1.5 py-0.5 font-semibold transition-colors ${
+                      compatibleVersions.length === 0
+                        ? "bg-cedar-primary text-white"
+                        : "bg-cedar-surface-muted text-cedar-muted hover:text-cedar-ink"
+                    }`}
+                  >
+                    {isZh ? "全部" : "All"}
+                  </button>
+                  {tplVers.map(vNum => {
+                    const active = compatibleVersions.includes(vNum);
+                    return (
+                      <button
+                        key={vNum}
+                        type="button"
+                        disabled={readOnly}
+                        onClick={() =>
+                          setCompatibleVersions(prev =>
+                            prev.includes(vNum) ? prev.filter(x => x !== vNum) : [...prev, vNum].sort((a, b) => a - b),
+                          )
+                        }
+                        className={`rounded px-1.5 py-0.5 font-mono font-semibold transition-colors ${
+                          active
+                            ? "bg-cedar-primary text-white"
+                            : "bg-cedar-surface-muted text-cedar-muted hover:text-cedar-ink"
+                        }`}
+                      >
+                        v{vNum}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
           <div className="md:col-span-2 space-y-1">
             <label className="text-[11px] font-semibold text-[#64607a]">WorkflowTemplate 名称</label>

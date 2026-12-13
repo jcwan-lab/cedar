@@ -21,7 +21,7 @@ from apps.api.db.models.evaluation import (
     Runner,
     RunnerVersion,
 )
-from apps.api.db.models.templates import TemplateVersion
+from apps.api.db.models.templates import Batch, TemplateVersion
 from apps.api.db.models.workflow import AnnotationRevision, SourceItem
 from apps.api.enums.datasets import DatasetErrorCode, DatasetPurpose
 from apps.api.enums.evaluation import (
@@ -209,13 +209,32 @@ def create_evaluation_run(
     if runner_ver.status != RunnerVersionStatus.PUBLISHED.value:
         raise EvaluationError(409, EvaluationErrorCode.RUNNER_NOT_PUBLISHED, "Runner version must be published")
 
-    # E2: Runner template compatibility check
+    # E2: Runner template compatibility check (template_id + optional compatible_template_versions range)
     if runner_ver.template_id != ds_version.template_id:
         raise EvaluationError(
             422,
             EvaluationErrorCode.TEMPLATE_INCOMPATIBLE,
             "Runner template_id does not match test dataset template_id",
         )
+    allowed_versions = {int(v) for v in (runner_ver.compatible_template_versions or [])}
+    if allowed_versions:
+        sample_versions = set(
+            db.scalars(
+                select(TemplateVersion.version)
+                .distinct()
+                .join(Batch, Batch.template_version_id == TemplateVersion.id)
+                .join(SourceItem, SourceItem.batch_id == Batch.id)
+                .join(VersionMember, VersionMember.source_item_id == SourceItem.id)
+                .where(VersionMember.version_id == ds_version.id)
+            ).all()
+        )
+        incompatible = sorted(v for v in sample_versions if v not in allowed_versions)
+        if incompatible:
+            raise EvaluationError(
+                422,
+                EvaluationErrorCode.TEMPLATE_INCOMPATIBLE,
+                f"Test dataset contains template version(s) {incompatible}, outside runner compatible versions {sorted(allowed_versions)}",
+            )
 
     mv_row = db.execute(
         select(ModelVersion, Model)

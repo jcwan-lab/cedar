@@ -2,15 +2,20 @@ import { useEffect, useState } from "react";
 import { Button, Chip, Input } from "@heroui/react";
 import {
   ArrowLeft,
+  AudioLines,
   CheckCircle2,
   Code2,
   Eye,
   FileCheck2,
+  FileText,
   GitBranchPlus,
+  Image as ImageIcon,
   Layers,
   Pencil,
+  Play,
   Plus,
   Sparkles,
+  Type,
 } from "lucide-react";
 import { PaginatedTable, type TableColumnDef } from "../../components/PaginatedTable";
 import {
@@ -54,6 +59,222 @@ function parseFieldValueBySchema(raw: string, propSchema?: Record<string, unknow
     }
   }
   return raw;
+}
+
+function renderUiPreviewWidget(
+  zone: "input" | "annotation",
+  key: string,
+  label: string,
+  component: string,
+  propSchema: Record<string, unknown> | undefined,
+  required: boolean,
+  isZh: boolean,
+) {
+  const schemaType = String(propSchema?.type ?? "string");
+  const enumOpts = Array.isArray(propSchema?.enum)
+    ? propSchema.enum.map(String)
+    : Array.isArray((propSchema?.items as Record<string, unknown> | undefined)?.enum)
+      ? ((propSchema?.items as Record<string, unknown>).enum as unknown[]).map(String)
+      : [];
+  const comp = component.toLowerCase();
+  const isAudio = comp.includes("audio") || key.toLowerCase().includes("audio");
+  const isImage = comp.includes("image") || key.toLowerCase().includes("image");
+  const isTextArea = comp.includes("transcript") || comp.includes("textarea") || comp.includes("asr") || key.toLowerCase().includes("transcript");
+  const isBool = comp === "boolean" || schemaType === "boolean";
+  const isNum = comp === "slider" || comp === "number" || schemaType === "number" || schemaType === "integer";
+
+  return (
+    <div key={`${zone}-${key}`} className="rounded-xl border border-cedar-separator bg-cedar-bg p-3.5 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-cedar-ink">{label || key}</span>
+          {required && <span className="text-xs font-bold text-red-500">*</span>}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="rounded bg-cedar-surface-muted px-1.5 py-0.5 font-mono text-[10px] text-cedar-muted">
+            {key}
+          </span>
+          <Chip size="sm" variant="soft" color={zone === "annotation" ? "accent" : "default"}>
+            {component || schemaType}
+          </Chip>
+        </div>
+      </div>
+
+      {isAudio ? (
+        <div className="flex items-center gap-3 rounded-lg border border-indigo-200 bg-white px-3 py-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-cedar-primary text-white">
+            <Play className="h-3.5 w-3.5 ml-0.5" />
+          </div>
+          <div className="flex-1 space-y-1">
+            <div className="flex items-center justify-between text-[11px] text-cedar-muted">
+              <span className="inline-flex items-center gap-1 font-medium text-cedar-ink">
+                <AudioLines className="h-3.5 w-3.5 text-cedar-primary" />
+                {isZh ? "音频播放器组件" : "Audio Player Component"}
+              </span>
+              <span className="font-mono text-[10px]">00:00 / 00:12</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-cedar-surface-muted">
+              <div className="h-full w-1/3 rounded-full bg-cedar-primary" />
+            </div>
+          </div>
+        </div>
+      ) : isImage ? (
+        <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-cedar-border bg-white py-5 text-xs text-cedar-muted">
+          <ImageIcon className="h-4 w-4 text-cedar-primary" />
+          {isZh ? "图片展示组件预览" : "Image Display Preview"}
+        </div>
+      ) : enumOpts.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {enumOpts.map((opt, idx) => (
+            <span
+              key={opt}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                idx === 0
+                  ? "border-cedar-primary bg-cedar-primary-soft text-cedar-primary-hover"
+                  : "border-cedar-border bg-white text-cedar-muted"
+              }`}
+            >
+              {opt}
+            </span>
+          ))}
+        </div>
+      ) : isBool ? (
+        <div className="inline-flex items-center gap-2 rounded-lg border border-cedar-border bg-white px-3 py-1.5 text-xs text-cedar-muted">
+          <span className="inline-block h-4 w-7 rounded-full bg-cedar-primary/30 p-0.5">
+            <span className="block h-3 w-3 rounded-full bg-cedar-primary" />
+          </span>
+          {isZh ? "布尔开关组件 (true / false)" : "Boolean Switch (true / false)"}
+        </div>
+      ) : isNum ? (
+        <div className="flex items-center gap-3 rounded-lg border border-cedar-border bg-white px-3 py-2 text-xs text-cedar-muted">
+          <div className="h-1.5 flex-1 rounded-full bg-cedar-surface-muted">
+            <div className="h-full w-1/2 rounded-full bg-cedar-primary" />
+          </div>
+          <span className="font-mono font-semibold text-cedar-ink">0</span>
+        </div>
+      ) : isTextArea ? (
+        <div className="rounded-lg border border-cedar-border bg-white px-3 py-2.5 text-xs text-cedar-subtle min-h-[64px]">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-cedar-muted mb-1">
+            <Type className="h-3.5 w-3.5 text-cedar-primary" />
+            {isZh ? "多行文本 / 转写输入框组件" : "Multiline Text / Transcript Input"}
+          </div>
+          {isZh ? "在此输入转写文本或标注内容..." : "Enter transcript or annotation text here..."}
+        </div>
+      ) : zone === "input" ? (
+        <div className="rounded-lg border border-cedar-border bg-white px-3 py-2 text-xs text-cedar-muted flex items-center gap-2">
+          <FileText className="h-3.5 w-3.5 text-cedar-primary shrink-0" />
+          <span>{isZh ? "只读输入文本展示组件" : "Read-only input text display"}</span>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-cedar-border bg-white px-3 py-2 text-xs text-cedar-subtle">
+          {isZh ? "单行文本输入组件..." : "Text input field..."}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TemplateVisualPreview({ ver, isZh }: { ver: TemplateVersion; isZh: boolean }) {
+  const inputProps = (ver.input_schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
+  const annProps = (ver.annotation_schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
+  const inputReq = new Set(Array.isArray(ver.input_schema?.required) ? ver.input_schema.required.map(String) : []);
+  const annReq = new Set(Array.isArray(ver.annotation_schema?.required) ? ver.annotation_schema.required.map(String) : []);
+
+  const rawUiItems = Array.isArray((ver.ui_schema as Record<string, unknown> | undefined)?.items)
+    ? ((ver.ui_schema as Record<string, unknown>).items as Array<Record<string, unknown>>)
+    : [];
+
+  const uiMetaByKey = new Map<string, { label: string; component: string }>();
+  for (const item of rawUiItems) {
+    const k = String(item.key ?? "");
+    const zone = String(item.zone ?? "");
+    if (k) {
+      uiMetaByKey.set(`${zone}:${k}`, {
+        label: String(item.label ?? k),
+        component: String(item.component ?? ""),
+      });
+    }
+  }
+
+  const inputKeys = Object.keys(inputProps);
+  const annKeys = Object.keys(annProps);
+
+  return (
+    <div className="rounded-2xl border border-cedar-border bg-cedar-surface p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cedar-separator pb-3">
+        <div className="flex items-center gap-2">
+          <Eye className="h-4 w-4 text-cedar-primary" />
+          <h3 className="text-sm font-bold text-cedar-ink">
+            {isZh ? `可视化 UI 组件预览 · v${ver.version}` : `Live UI Component Preview · v${ver.version}`}
+          </h3>
+          <Chip size="sm" variant="soft">{ver.renderer_key}</Chip>
+        </div>
+        <span className="text-xs text-cedar-muted">
+          {isZh
+            ? `${inputKeys.length} 个输入组件 · ${annKeys.length} 个标注组件`
+            : `${inputKeys.length} input widget(s) · ${annKeys.length} annotation widget(s)`}
+        </span>
+      </div>
+
+      {ver.renderer_key === "dialogue_graph" ? (
+        <div className="rounded-xl border border-indigo-200 bg-cedar-primary-soft/30 px-4 py-6 text-center text-xs text-cedar-ink">
+          {isZh
+            ? "内置多轮对话图编辑器（Dialogue Graph Editor）：支持分支节点、角色切换与边顺序编排。"
+            : "Built-in Dialogue Graph Editor: supports multi-turn branching nodes, speaker roles, and ordered edges."}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="space-y-2.5">
+            <div className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
+              {isZh ? "输入材料区（Input Components）" : "Input Material Components"}
+            </div>
+            {inputKeys.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-cedar-border py-6 text-center text-xs text-cedar-subtle">
+                {isZh ? "无输入组件" : "No input components"}
+              </div>
+            ) : (
+              inputKeys.map(k => {
+                const meta = uiMetaByKey.get(`input:${k}`);
+                return renderUiPreviewWidget(
+                  "input",
+                  k,
+                  meta?.label || String(inputProps[k]?.title ?? k),
+                  meta?.component || String(inputProps[k]?.format ?? inputProps[k]?.type ?? "text"),
+                  inputProps[k],
+                  inputReq.has(k),
+                  isZh,
+                );
+              })
+            )}
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
+              {isZh ? "标注控件区（Annotation Components）" : "Annotation Form Components"}
+            </div>
+            {annKeys.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-cedar-border py-6 text-center text-xs text-cedar-subtle">
+                {isZh ? "无标注组件" : "No annotation components"}
+              </div>
+            ) : (
+              annKeys.map(k => {
+                const meta = uiMetaByKey.get(`annotation:${k}`);
+                return renderUiPreviewWidget(
+                  "annotation",
+                  k,
+                  meta?.label || String(annProps[k]?.title ?? k),
+                  meta?.component || String(annProps[k]?.format ?? annProps[k]?.type ?? "text"),
+                  annProps[k],
+                  annReq.has(k),
+                  isZh,
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
@@ -476,27 +697,31 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
                 </div>
               );
             })}
+            {activeVersion && <TemplateVisualPreview ver={activeVersion} isZh={isZh} />}
           </div>
         )}
 
         {/* Tab 2: Schema & Layout */}
         {detailTab === "schema" && activeVersion && (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <div className="rounded-2xl border border-cedar-border bg-cedar-surface p-5 space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
-                {isZh ? `输入 Schema（Input · ${Object.keys(inputProps).length} 个字段）` : `Input Schema (${Object.keys(inputProps).length} fields)`}
+          <div className="space-y-5">
+            <TemplateVisualPreview ver={activeVersion} isZh={isZh} />
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <div className="rounded-2xl border border-cedar-border bg-cedar-surface p-5 space-y-3">
+                <div className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
+                  {isZh ? `输入 Schema（Input · ${Object.keys(inputProps).length} 个字段）` : `Input Schema (${Object.keys(inputProps).length} fields)`}
+                </div>
+                <pre className="max-h-[420px] overflow-auto rounded-xl border border-cedar-separator bg-cedar-bg p-4 font-mono text-xs text-cedar-ink">
+                  {JSON.stringify(activeVersion.input_schema, null, 2)}
+                </pre>
               </div>
-              <pre className="max-h-[460px] overflow-auto rounded-xl border border-cedar-separator bg-cedar-bg p-4 font-mono text-xs text-cedar-ink">
-                {JSON.stringify(activeVersion.input_schema, null, 2)}
-              </pre>
-            </div>
-            <div className="rounded-2xl border border-cedar-border bg-cedar-surface p-5 space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
-                {isZh ? `标注 Schema（Annotation · ${Object.keys(annProps).length} 个字段）` : `Annotation Schema (${Object.keys(annProps).length} fields)`}
+              <div className="rounded-2xl border border-cedar-border bg-cedar-surface p-5 space-y-3">
+                <div className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
+                  {isZh ? `标注 Schema（Annotation · ${Object.keys(annProps).length} 个字段）` : `Annotation Schema (${Object.keys(annProps).length} fields)`}
+                </div>
+                <pre className="max-h-[420px] overflow-auto rounded-xl border border-cedar-separator bg-cedar-bg p-4 font-mono text-xs text-cedar-ink">
+                  {JSON.stringify(activeVersion.annotation_schema, null, 2)}
+                </pre>
               </div>
-              <pre className="max-h-[460px] overflow-auto rounded-xl border border-cedar-separator bg-cedar-bg p-4 font-mono text-xs text-cedar-ink">
-                {JSON.stringify(activeVersion.annotation_schema, null, 2)}
-              </pre>
             </div>
           </div>
         )}

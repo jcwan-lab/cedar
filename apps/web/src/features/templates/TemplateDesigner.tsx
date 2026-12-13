@@ -1,6 +1,7 @@
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Button, Chip, Input, Switch, TextArea } from "@heroui/react";
 import {
+  AlertTriangle,
   AlignLeft,
   ArrowDown,
   ArrowLeft,
@@ -406,6 +407,7 @@ export function TemplateDesigner({
   const [name, setName] = useState(initialDraft?.name ?? "");
   const [description, setDescription] = useState(initialDraft?.description ?? "");
   const [previewMode, setPreviewMode] = useState(false);
+  const [ackBreaking, setAckBreaking] = useState(false);
 
   const [fields, setFields] = useState<CanvasField[]>(() => {
     if (initialDraft) {
@@ -706,6 +708,44 @@ export function TemplateDesigner({
   const inputPalette = PALETTE.filter(p => p.zone === "input");
   const annPalette = PALETTE.filter(p => p.zone === "annotation");
 
+  const breakingChanges: string[] = [];
+  if (designerMode === "new_version" && initialDraft) {
+    const checkZone = (zone: "input" | "annotation", baseSchema: Record<string, unknown>) => {
+      const baseProps = (baseSchema?.properties ?? {}) as Record<string, Record<string, unknown>>;
+      const curByKey = new Map(fields.filter(f => f.zone === zone).map(f => [f.fieldKey.trim(), f]));
+      for (const [k, def] of Object.entries(baseProps)) {
+        const cur = curByKey.get(k);
+        if (!cur) {
+          breakingChanges.push(
+            isZh
+              ? `删除了原有 ${zone} 字段「${k}」（可能导致旧数据集或 Runner 找不到该字段）`
+              : `Removed existing ${zone} field "${k}" (may break existing datasets or runners)`,
+          );
+        } else {
+          const oldType = String(def?.type ?? "string");
+          if (cur.schemaType !== oldType) {
+            breakingChanges.push(
+              isZh
+                ? `修改了 ${zone} 字段「${k}」的数据类型：${oldType} → ${cur.schemaType}`
+                : `Changed type of ${zone} field "${k}": ${oldType} -> ${cur.schemaType}`,
+            );
+          }
+        }
+      }
+      for (const [k, cur] of curByKey.entries()) {
+        if (k && !(k in baseProps) && cur.required) {
+          breakingChanges.push(
+            isZh
+              ? `新增了必填 ${zone} 字段「${k}」（历史版本样本缺少该字段，建议设为可选或新建模板）`
+              : `Added new required ${zone} field "${k}" (historical samples lack it; consider making it optional or creating a new template)`,
+          );
+        }
+      }
+    };
+    checkZone("input", initialDraft.input_schema);
+    checkZone("annotation", initialDraft.annotation_schema);
+  }
+
   return (
     <div className="space-y-4">
       {/* Designer Header Bar */}
@@ -776,7 +816,7 @@ export function TemplateDesigner({
           <Button
             size="sm"
             variant="primary"
-            isDisabled={saving || !name.trim() || fields.length === 0}
+            isDisabled={saving || !name.trim() || fields.length === 0 || (breakingChanges.length > 0 && !ackBreaking)}
             onPress={() => void handleSaveClick()}
           >
             <Save className="h-3.5 w-3.5" />
@@ -801,6 +841,33 @@ export function TemplateDesigner({
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+      )}
+
+      {breakingChanges.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-xs text-amber-950 space-y-2">
+          <div className="flex items-center gap-2 font-bold text-amber-900">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            {isZh
+              ? `检测到 ${breakingChanges.length} 项破坏性 Schema 变更（相较于 v${initialDraft?.versionNumber ?? 1}）`
+              : `Detected ${breakingChanges.length} breaking schema change(s) compared to v${initialDraft?.versionNumber ?? 1}`}
+          </div>
+          <ul className="list-disc pl-5 space-y-1 text-amber-900">
+            {breakingChanges.map((msg, i) => (
+              <li key={i}>{msg}</li>
+            ))}
+          </ul>
+          <label className="flex items-center gap-2 pt-1 font-medium cursor-pointer text-amber-950">
+            <input
+              type="checkbox"
+              checked={ackBreaking}
+              onChange={e => setAckBreaking(e.target.checked)}
+              className="h-3.5 w-3.5 accent-amber-600 rounded"
+            />
+            {isZh
+              ? "我了解破坏性变更可能影响历史数据/Runner 兼容性，仍确认保存为新版本草稿"
+              : "I understand these breaking changes may affect dataset/runner compatibility and confirm saving this new draft version"}
+          </label>
+        </div>
       )}
 
       {/* 3-Column Low-Code Drag & Drop Studio */}

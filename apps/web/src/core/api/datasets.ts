@@ -1,6 +1,7 @@
 import type { DatasetPurpose, ExportFormat } from "../enums";
 import type {
   DatasetFolder,
+  DatasetItemDetail,
   DatasetItemLineage,
   DatasetListResponse,
   DatasetSummary,
@@ -210,6 +211,31 @@ export function regressRevisionsToDatasetApi(
     body: {
       accepted_revision_ids: acceptedRevisionIds,
       idempotency_key: idempotencyKey,
+    },
+  });
+}
+
+export function fetchDatasetItems(
+  workspaceId: string,
+  datasetId: string,
+): Promise<ApiResult<DatasetItemDetail[]>> {
+  return apiRequest<DatasetItemDetail[]>(`/api/workspaces/${workspaceId}/datasets/${datasetId}/items`);
+}
+
+export function saveDatasetItemDraftApi(
+  workspaceId: string,
+  datasetId: string,
+  sourceItemId: string,
+  payload: Record<string, unknown>,
+  expectedVersion: number,
+  requestId: string,
+): Promise<ApiResult<{ version: number; payload: Record<string, unknown>; updated_at: string }>> {
+  return apiRequest(`/api/workspaces/${workspaceId}/datasets/${datasetId}/items/${sourceItemId}/draft`, {
+    method: "PUT",
+    body: {
+      payload,
+      expected_version: expectedVersion,
+      request_id: requestId,
     },
   });
 }

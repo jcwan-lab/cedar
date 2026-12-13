@@ -89,6 +89,24 @@ class DatasetMemberResponse(CedarSchema):
     accepted_revision_created_at: datetime
 
 
+class DatasetItemDetailResponse(CedarSchema):
+    source_item_id: UUID
+    stable_sample_key: str
+    accepted_revision_id: UUID
+    status: str  # "draft" | "published"
+    published_version_label: str | None = None
+    input_payload: dict[str, Any] = Field(default_factory=dict)
+    annotation_payload: dict[str, Any] = Field(default_factory=dict)
+    draft_version: int = 0
+    draft_updated_at: datetime | None = None
+
+
+class SaveDatasetItemDraftRequest(CedarInputSchema):
+    payload: dict[str, Any]
+    expected_version: int = Field(ge=0)
+    request_id: str = Field(min_length=1, max_length=128)
+
+
 class PublishDatasetVersionRequest(CedarInputSchema):
     purpose: DatasetPurpose
     parent_version_id: UUID | None = None

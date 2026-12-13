@@ -25,11 +25,13 @@ from apps.api.services.datasets.regression import (
     create_dataset,
     get_dataset,
     get_dataset_version,
+    list_dataset_items,
     list_dataset_versions,
     list_datasets,
     move_dataset,
     publish_dataset_version,
     regress_revisions,
+    save_dataset_item_draft,
 )
 
 __all__ = [
@@ -49,6 +51,7 @@ __all__ = [
     "grant_folder_member",
     "import_mapped_preannotations_to_batch",
     "list_accessible_folders",
+    "list_dataset_items",
     "list_dataset_versions",
     "list_datasets",
     "list_export_records",
@@ -57,5 +60,6 @@ __all__ = [
     "publish_dataset_version",
     "regress_revisions",
     "revoke_folder_member",
+    "save_dataset_item_draft",
     "update_folder",
 ]

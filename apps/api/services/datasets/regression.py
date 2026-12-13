@@ -19,7 +19,9 @@ from apps.api.db.models.templates import Template, TemplateVersion
 from apps.api.db.models.workflow import AcceptedItem, AnnotationRevision, SourceItem
 from apps.api.enums.datasets import DatasetErrorCode, DatasetPurpose
 from apps.api.enums.templates import TemplateErrorCode, TemplateOwnership, TemplateRendererKey
+from apps.api.enums.workflow import DraftModule
 from apps.api.schemas.datasets import (
+    DatasetItemDetailResponse,
     DatasetListResponse,
     DatasetMemberResponse,
     DatasetResponse,
@@ -27,7 +29,9 @@ from apps.api.schemas.datasets import (
     DatasetVersionResponse,
     VersionMemberResponse,
 )
+from apps.api.schemas.workflow import DraftSnapshotResponse
 from apps.api.services.datasets.folders import assert_folder_access, get_accessible_folder_ids
+from apps.api.services.drafts import DraftKey, close_draft, load_draft, save_draft
 from packages.contracts.datasets import (
     MANIFEST_HASH_RULE,
     compute_manifest_digest,
@@ -388,6 +392,18 @@ def publish_dataset_version(
             sample_digest=sample_digest,
         )
         db.add(vm)
+        # Close any open dataset item draft upon freezing into a published version
+        close_draft(
+            db,
+            key=DraftKey(
+                workspace_id=workspace_id,
+                module=DraftModule.DATASET,
+                entity_id=f"{ds.id}:{src.id}",
+                baseline_ref=str(rev.id),
+            ),
+            expected_version=None,
+            actor_user_id=user_id,
+        )
         member_dtos.append(
             VersionMemberResponse(
                 source_item_id=src.id,
@@ -518,3 +534,129 @@ def get_dataset_version(
         members=members,
         created_at=version.created_at,
     )
+
+
+def list_dataset_items(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+) -> list[DatasetItemDetailResponse]:
+    """List item-level members of a dataset with draft vs published status and latest draft snapshot."""
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    rows = db.execute(
+        select(DatasetMember, SourceItem, AnnotationRevision)
+        .join(SourceItem, SourceItem.id == DatasetMember.source_item_id)
+        .join(AnnotationRevision, AnnotationRevision.id == DatasetMember.accepted_revision_id)
+        .where(DatasetMember.dataset_id == ds.id)
+        .order_by(SourceItem.stable_sample_key.asc())
+    ).all()
+
+    # Map (source_item_id, accepted_revision_id) -> highest published DatasetVersion label
+    pub_rows = db.execute(
+        select(VersionMember.source_item_id, VersionMember.accepted_revision_id, DatasetVersion.version_number)
+        .join(DatasetVersion, DatasetVersion.id == VersionMember.version_id)
+        .where(DatasetVersion.dataset_id == ds.id)
+        .order_by(DatasetVersion.version_number.desc())
+    ).all()
+    pub_label_map: dict[tuple[UUID, UUID], str] = {}
+    for sid, rev_id, vnum in pub_rows:
+        pub_label_map.setdefault((sid, rev_id), f"v{vnum}")
+
+    items: list[DatasetItemDetailResponse] = []
+    for dm, src, rev in rows:
+        pub_label = pub_label_map.get((src.id, rev.id))
+        is_published = pub_label is not None
+        draft_snap = load_draft(
+            db,
+            DraftKey(
+                workspace_id=workspace_id,
+                module=DraftModule.DATASET,
+                entity_id=f"{ds.id}:{src.id}",
+                baseline_ref=str(rev.id),
+            ),
+        )
+        effective_payload = (
+            dict(draft_snap.payload)
+            if (draft_snap is not None and not is_published)
+            else dict(rev.payload or {})
+        )
+        items.append(
+            DatasetItemDetailResponse(
+                source_item_id=src.id,
+                stable_sample_key=src.stable_sample_key,
+                accepted_revision_id=rev.id,
+                status="published" if is_published else "draft",
+                published_version_label=pub_label,
+                input_payload=dict(src.input_payload or {}),
+                annotation_payload=effective_payload,
+                draft_version=draft_snap.version if draft_snap is not None else 0,
+                draft_updated_at=draft_snap.updated_at if draft_snap is not None else None,
+            )
+        )
+    return items
+
+
+def save_dataset_item_draft(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+    source_item_id: UUID,
+    payload: dict[str, Any],
+    expected_version: int,
+    request_id: str,
+) -> DraftSnapshotResponse:
+    """Save an optimistic-locked draft edit for an unpublished dataset item (FOR UPDATE + expected_version CAS)."""
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    dm = db.scalar(
+        select(DatasetMember).where(
+            DatasetMember.dataset_id == ds.id,
+            DatasetMember.source_item_id == source_item_id,
+        )
+    )
+    if dm is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset item not found")
+
+    already_published = db.scalar(
+        select(VersionMember.id)
+        .join(DatasetVersion, DatasetVersion.id == VersionMember.version_id)
+        .where(
+            DatasetVersion.dataset_id == ds.id,
+            VersionMember.source_item_id == dm.source_item_id,
+            VersionMember.accepted_revision_id == dm.accepted_revision_id,
+        )
+        .limit(1)
+    )
+    if already_published is not None:
+        raise DatasetError(
+            409,
+            DatasetErrorCode.VERSION_IMMUTABLE,
+            "Published dataset items are read-only and cannot be edited",
+        )
+
+    snap = save_draft(
+        db,
+        key=DraftKey(
+            workspace_id=workspace_id,
+            module=DraftModule.DATASET,
+            entity_id=f"{ds.id}:{dm.source_item_id}",
+            baseline_ref=str(dm.accepted_revision_id),
+        ),
+        payload=payload,
+        expected_version=expected_version,
+        actor_user_id=user_id,
+        request_id=request_id,
+    )
+    db.commit()
+    return snap

@@ -10,6 +10,7 @@ from apps.api.enums.access import ModuleKey
 from apps.api.enums.datasets import DatasetPurpose, MemberDiffStatus
 from apps.api.schemas.datasets import (
     CreateDatasetRequest,
+    DatasetItemDetailResponse,
     DatasetItemLineageResponse,
     DatasetListResponse,
     DatasetMemberResponse,
@@ -21,7 +22,9 @@ from apps.api.schemas.datasets import (
     MoveDatasetRequest,
     PublishDatasetVersionRequest,
     RegressRevisionsRequest,
+    SaveDatasetItemDraftRequest,
 )
+from apps.api.schemas.workflow import DraftSnapshotResponse
 from apps.api.services.access import AuthenticatedContext, assert_workspace_module_access
 from apps.api.services.datasets import (
     create_dataset,
@@ -29,12 +32,14 @@ from apps.api.services.datasets import (
     get_dataset_item_lineage,
     get_dataset_version,
     get_dataset_version_lineage,
+    list_dataset_items,
     list_dataset_version_members_with_diff,
     list_dataset_versions,
     list_datasets,
     move_dataset,
     publish_dataset_version,
     regress_revisions,
+    save_dataset_item_draft,
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/datasets", tags=["datasets"])
@@ -141,6 +146,44 @@ def get_version_members_diff(
         diff_status=diff_status,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get("/{dataset_id}/items", response_model=list[DatasetItemDetailResponse])
+def get_dataset_items(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[DatasetItemDetailResponse]:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return list_dataset_items(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
+    )
+
+
+@router.put("/{dataset_id}/items/{source_item_id}/draft", response_model=DraftSnapshotResponse)
+def put_dataset_item_draft(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    source_item_id: UUID,
+    payload: SaveDatasetItemDraftRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DraftSnapshotResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return save_dataset_item_draft(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
+        source_item_id=source_item_id,
+        payload=payload.payload,
+        expected_version=payload.expected_version,
+        request_id=payload.request_id,
     )
 
 

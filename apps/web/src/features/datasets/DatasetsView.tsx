@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Chip, Input, Switch, Tabs } from "@heroui/react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Button, Chip, Input, Switch, Tabs, TextArea } from "@heroui/react";
 import {
   ArrowLeft,
+  ChevronDown,
   ChevronRight,
   Clock,
   Database,
   Download,
+  Eye,
   Folder,
   FolderInput,
   FolderPlus,
@@ -13,9 +15,12 @@ import {
   Globe,
   Layers,
   Loader2,
+  Lock,
   PackagePlus,
   Paperclip,
+  Pencil,
   Plus,
+  Save,
   Search,
   Settings2,
   Trash2,
@@ -27,12 +32,14 @@ import {
 import { CedarSelect } from "../../components/CedarSelect";
 import { ModalDialog } from "../../components/ModalSheet";
 import { PaginatedTable, type TableColumnDef } from "../../components/PaginatedTable";
+import { StructuredFields } from "../../components/StructuredDataDisplay";
 import { listWorkspaceMembers, type WorkspaceMemberRecord } from "../../core/api/acl";
 import {
   createDatasetApi,
   createDatasetFolder,
   createExportApi,
   fetchDatasetFolders,
+  fetchDatasetItems,
   fetchDatasets,
   fetchDatasetVersions,
   fetchExportRecords,
@@ -41,6 +48,7 @@ import {
   moveDatasetFolderApi,
   publishDatasetVersionApi,
   revokeFolderMemberApi,
+  saveDatasetItemDraftApi,
   updateDatasetFolderApi,
 } from "../../core/api/datasets";
 import { withAttachmentDownload } from "../../core/api/jobs";
@@ -48,6 +56,7 @@ import { fetchWorkspaceTemplates } from "../../core/api/templates";
 import type { DatasetPurpose, ExportFormat, Locale } from "../../core/enums";
 import type {
   DatasetFolder,
+  DatasetItemDetail,
   DatasetSummary,
   DatasetVersionListItem,
   ExportRecordSummary,
@@ -165,6 +174,112 @@ export function DatasetsView({
   const [movingFolder, setMovingFolder] = useState<DatasetFolder | null>(null);
   const [movingDataset, setMovingDataset] = useState<DatasetSummary | null>(null);
   const [modalBusy, setModalBusy] = useState(false);
+
+  // Expandable item-level sub-list per dataset + Draft Edit / Published Read-Only modal
+  const [expandedDatasets, setExpandedDatasets] = useState<Record<string, boolean>>({});
+  const [itemsByDataset, setItemsByDataset] = useState<Record<string, DatasetItemDetail[]>>({});
+  const [loadingItemsFor, setLoadingItemsFor] = useState<Record<string, boolean>>({});
+  const [activeItemModal, setActiveItemModal] = useState<{
+    dataset: DatasetSummary;
+    item: DatasetItemDetail;
+  } | null>(null);
+  const [itemDraftJson, setItemDraftJson] = useState("");
+  const [itemDraftError, setItemDraftError] = useState<string | null>(null);
+  const [itemDraftSaving, setItemDraftSaving] = useState(false);
+
+  async function toggleExpandDatasetItems(ds: DatasetSummary) {
+    const next = !expandedDatasets[ds.id];
+    setExpandedDatasets(prev => ({ ...prev, [ds.id]: next }));
+    if (next && !itemsByDataset[ds.id]) {
+      setLoadingItemsFor(prev => ({ ...prev, [ds.id]: true }));
+      const res = await fetchDatasetItems(workspaceId, ds.id);
+      setLoadingItemsFor(prev => ({ ...prev, [ds.id]: false }));
+      if (res.ok) {
+        setItemsByDataset(prev => ({ ...prev, [ds.id]: res.data }));
+      } else {
+        setError(res.error?.message ?? "Failed to load dataset items");
+      }
+    }
+  }
+
+  function openDatasetItemModal(dataset: DatasetSummary, item: DatasetItemDetail) {
+    setActiveItemModal({ dataset, item });
+    setItemDraftJson(JSON.stringify(item.annotation_payload, null, 2));
+    setItemDraftError(null);
+  }
+
+  async function handleSaveDatasetItemDraft() {
+    if (!activeItemModal) return;
+    setItemDraftError(null);
+    let parsed: Record<string, unknown>;
+    try {
+      const val = JSON.parse(itemDraftJson);
+      if (!val || typeof val !== "object" || Array.isArray(val)) {
+        setItemDraftError(isZh ? "标注内容必须是 JSON 对象" : "Annotation payload must be a JSON object");
+        return;
+      }
+      parsed = val as Record<string, unknown>;
+    } catch {
+      setItemDraftError(isZh ? "JSON 格式不正确，请检查语法" : "Invalid JSON syntax");
+      return;
+    }
+
+    setItemDraftSaving(true);
+    const { dataset, item } = activeItemModal;
+    const reqId = `ds-draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const res = await saveDatasetItemDraftApi(
+      workspaceId,
+      dataset.id,
+      item.source_item_id,
+      parsed,
+      item.draft_version,
+      reqId,
+    );
+    setItemDraftSaving(false);
+    if (!res.ok) {
+      if (res.status === 409) {
+        setItemDraftError(
+          isZh
+            ? "并发冲突 (409)：该条草稿已被其他标签页或成员更新，请点击「刷新最新」后再编辑。"
+            : "Concurrency conflict (409): this draft was modified elsewhere. Click Reload Latest to refresh.",
+        );
+      } else {
+        setItemDraftError(res.error?.message ?? "Failed to save draft");
+      }
+      return;
+    }
+    const updatedItem: DatasetItemDetail = {
+      ...item,
+      annotation_payload: res.data.payload,
+      draft_version: res.data.version,
+      draft_updated_at: res.data.updated_at,
+    };
+    setActiveItemModal({ dataset, item: updatedItem });
+    setItemsByDataset(prev => ({
+      ...prev,
+      [dataset.id]: (prev[dataset.id] ?? []).map(i => (i.source_item_id === item.source_item_id ? updatedItem : i)),
+    }));
+    setNotice(
+      isZh
+        ? `已保存草稿 ${item.stable_sample_key}（版本 v${res.data.version}）`
+        : `Saved draft for ${item.stable_sample_key} (draft v${res.data.version})`,
+    );
+  }
+
+  async function handleReloadActiveItem() {
+    if (!activeItemModal) return;
+    const { dataset, item } = activeItemModal;
+    const res = await fetchDatasetItems(workspaceId, dataset.id);
+    if (res.ok) {
+      setItemsByDataset(prev => ({ ...prev, [dataset.id]: res.data }));
+      const latest = res.data.find(i => i.source_item_id === item.source_item_id);
+      if (latest) {
+        setActiveItemModal({ dataset, item: latest });
+        setItemDraftJson(JSON.stringify(latest.annotation_payload, null, 2));
+        setItemDraftError(null);
+      }
+    }
+  }
 
   async function loadAll() {
     setError(null);
@@ -1227,70 +1342,171 @@ export function DatasetsView({
                       </tr>
                     </thead>
                     <tbody>
-                      {folderDatasets.map(d => (
-                        <tr
-                          key={d.id}
-                          className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors"
-                        >
-                          <td className="px-5 py-3">
-                            <button
-                              type="button"
-                              onClick={() => setManagedDataset(d)}
-                              className="text-left group focus-visible:outline-none"
-                            >
-                              <div className="font-semibold text-cedar-ink group-hover:text-cedar-primary transition-colors">
-                                {d.name}
-                              </div>
-                              <div className="text-[11px] text-cedar-muted">
-                                {d.description || d.id.slice(0, 8)}
-                              </div>
-                            </button>
-                          </td>
-                          <td className="px-4 py-3">
-                            {d.language ? (
-                              <Chip size="sm" variant="soft" color="accent">
-                                <Globe className="mr-1 inline h-3 w-3" />
-                                {d.language}
-                              </Chip>
-                            ) : (
-                              <span className="text-cedar-subtle">—</span>
+                      {folderDatasets.map(d => {
+                        const isExpanded = Boolean(expandedDatasets[d.id]);
+                        const dsItems = itemsByDataset[d.id] ?? [];
+                        const isLoadingItems = Boolean(loadingItemsFor[d.id]);
+                        return (
+                          <Fragment key={d.id}>
+                            <tr className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors">
+                              <td className="px-5 py-3">
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => void toggleExpandDatasetItems(d)}
+                                    title={isZh ? "展开 / 收起样本明细" : "Expand / Collapse items"}
+                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-cedar-border bg-white text-cedar-muted transition-colors hover:border-cedar-primary hover:text-cedar-primary"
+                                  >
+                                    {isExpanded ? (
+                                      <ChevronDown className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <ChevronRight className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setManagedDataset(d)}
+                                    className="text-left group focus-visible:outline-none"
+                                  >
+                                    <div className="font-semibold text-cedar-ink group-hover:text-cedar-primary transition-colors">
+                                      {d.name}
+                                    </div>
+                                    <div className="text-[11px] text-cedar-muted">
+                                      {d.description || d.id.slice(0, 8)}
+                                    </div>
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3">
+                                {d.language ? (
+                                  <Chip size="sm" variant="soft" color="accent">
+                                    <Globe className="mr-1 inline h-3 w-3" />
+                                    {d.language}
+                                  </Chip>
+                                ) : (
+                                  <span className="text-cedar-subtle">—</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3">
+                                <Chip size="sm" variant="soft">
+                                  {templateNameById.get(d.template_id) ?? d.template_id.slice(0, 8)}
+                                </Chip>
+                              </td>
+                              <td className="px-4 py-3 text-center">
+                                <Chip size="sm" variant="soft" color="accent">
+                                  {d.member_count}
+                                </Chip>
+                              </td>
+                              <td className="px-4 py-3 text-cedar-muted">
+                                {new Date(d.created_at).toLocaleDateString()}
+                              </td>
+                              <td className="px-5 py-3 text-right">
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  <Button size="sm" variant="ghost" onPress={() => void toggleExpandDatasetItems(d)}>
+                                    {isExpanded ? (
+                                      <ChevronDown className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <ChevronRight className="h-3.5 w-3.5" />
+                                    )}
+                                    {isZh ? "样本明细" : "Items"}
+                                  </Button>
+                                  <Button size="sm" variant="ghost" onPress={() => setManagedDataset(d)}>
+                                    <GitBranch className="h-3.5 w-3.5" />
+                                    {isZh ? "版本管理" : "Versions"}
+                                  </Button>
+                                  {folders.length > 1 && (
+                                    <Button size="sm" variant="ghost" onPress={() => setMovingDataset(d)}>
+                                      <FolderInput className="h-3.5 w-3.5" />
+                                      {isZh ? "移动" : "Move"}
+                                    </Button>
+                                  )}
+                                  <Button size="sm" variant="secondary" onPress={() => void openPublishModalForDataset(d.id, "train")}>
+                                    {isZh ? "发布训练集" : "Publish Train"}
+                                  </Button>
+                                  <Button size="sm" variant="primary" onPress={() => void openPublishModalForDataset(d.id, "test")}>
+                                    {isZh ? "发布测试集" : "Publish Test"}
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr className="border-b border-cedar-separator bg-cedar-bg/60">
+                                <td colSpan={6} className="px-6 py-3">
+                                  {isLoadingItems ? (
+                                    <div className="flex items-center gap-2 py-3 text-xs text-cedar-muted">
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-cedar-primary" />
+                                      {isZh ? "正在加载样本列表..." : "Loading dataset items..."}
+                                    </div>
+                                  ) : dsItems.length === 0 ? (
+                                    <div className="py-3 text-xs text-cedar-subtle">
+                                      {isZh ? "该数据集暂无已回归样本" : "No regressed items in this dataset yet"}
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1.5">
+                                      <div className="text-[11px] font-semibold text-cedar-muted">
+                                        {isZh
+                                          ? `样本明细（共 ${dsItems.length} 条 · 草稿可编辑，已发布版本只读）`
+                                          : `Items (${dsItems.length} · Draft items editable with concurrency lock, Published items read-only)`}
+                                      </div>
+                                      <div className="divide-y divide-cedar-separator rounded-xl border border-cedar-border bg-white overflow-hidden">
+                                        {dsItems.map(item => {
+                                          const isDraft = item.status === "draft";
+                                          return (
+                                            <div
+                                              key={item.source_item_id}
+                                              className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 hover:bg-cedar-surface-subtle transition-colors"
+                                            >
+                                              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                                <span className="font-mono text-xs font-bold text-cedar-ink">
+                                                  {item.stable_sample_key}
+                                                </span>
+                                                {isDraft ? (
+                                                  <Chip size="sm" variant="soft" color="warning">
+                                                    {isZh ? "草稿 · 可编辑" : "Draft · Editable"}
+                                                  </Chip>
+                                                ) : (
+                                                  <Chip size="sm" variant="soft" color="success">
+                                                    <Lock className="mr-1 inline h-3 w-3" />
+                                                    {isZh
+                                                      ? `已发布 ${item.published_version_label ?? ""} · 只读`
+                                                      : `Published ${item.published_version_label ?? ""} · Read-Only`}
+                                                  </Chip>
+                                                )}
+                                                {item.draft_version > 0 && isDraft && (
+                                                  <span className="font-mono text-[10px] text-cedar-muted">
+                                                    draft v{item.draft_version}
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <Button
+                                                size="sm"
+                                                variant={isDraft ? "primary" : "secondary"}
+                                                onPress={() => openDatasetItemModal(d, item)}
+                                              >
+                                                {isDraft ? (
+                                                  <>
+                                                    <Pencil className="h-3.5 w-3.5" />
+                                                    {isZh ? "编辑草稿" : "Edit Draft"}
+                                                  </>
+                                                ) : (
+                                                  <>
+                                                    <Eye className="h-3.5 w-3.5" />
+                                                    {isZh ? "只读查看" : "View (Read-Only)"}
+                                                  </>
+                                                )}
+                                              </Button>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
                             )}
-                          </td>
-                          <td className="px-4 py-3">
-                            <Chip size="sm" variant="soft">
-                              {templateNameById.get(d.template_id) ?? d.template_id.slice(0, 8)}
-                            </Chip>
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            <Chip size="sm" variant="soft" color="accent">
-                              {d.member_count}
-                            </Chip>
-                          </td>
-                          <td className="px-4 py-3 text-cedar-muted">
-                            {new Date(d.created_at).toLocaleDateString()}
-                          </td>
-                          <td className="px-5 py-3 text-right">
-                            <div className="flex flex-wrap items-center justify-end gap-1.5">
-                              <Button size="sm" variant="ghost" onPress={() => setManagedDataset(d)}>
-                                <GitBranch className="h-3.5 w-3.5" />
-                                {isZh ? "版本管理" : "Versions"}
-                              </Button>
-                              {folders.length > 1 && (
-                                <Button size="sm" variant="ghost" onPress={() => setMovingDataset(d)}>
-                                  <FolderInput className="h-3.5 w-3.5" />
-                                  {isZh ? "移动" : "Move"}
-                                </Button>
-                              )}
-                              <Button size="sm" variant="secondary" onPress={() => void openPublishModalForDataset(d.id, "train")}>
-                                {isZh ? "发布训练集" : "Publish Train"}
-                              </Button>
-                              <Button size="sm" variant="primary" onPress={() => void openPublishModalForDataset(d.id, "test")}>
-                                {isZh ? "发布测试集" : "Publish Test"}
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                          </Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1447,6 +1663,96 @@ export function DatasetsView({
           </Tabs>
         </>
       )}
+
+      {/* Dataset Item Modal (Draft Editable with Optimistic Lock / Published Read-Only) */}
+      <ModalDialog
+        open={Boolean(activeItemModal)}
+        title={
+          activeItemModal
+            ? `${activeItemModal.dataset.name} · ${activeItemModal.item.stable_sample_key}`
+            : ""
+        }
+        subtitle={
+          activeItemModal?.item.status === "published"
+            ? isZh
+              ? `该样本已冻结发布在 ${activeItemModal.item.published_version_label ?? ""} 中，当前为严格只读视图。`
+              : `This item is frozen in ${activeItemModal.item.published_version_label ?? ""} and is strictly read-only.`
+            : isZh
+              ? `草稿编辑受行锁 + 乐观版本锁（v${activeItemModal?.item.draft_version ?? 0}）并发保护，防止多人覆盖。`
+              : `Draft edits are protected by row lock + optimistic version CAS (v${activeItemModal?.item.draft_version ?? 0}).`
+        }
+        maxWidthClass="max-w-3xl"
+        onClose={() => setActiveItemModal(null)}
+        footer={
+          activeItemModal?.item.status === "draft" ? (
+            <>
+              <Button size="sm" variant="ghost" onPress={() => void handleReloadActiveItem()} isDisabled={itemDraftSaving}>
+                {isZh ? "刷新最新" : "Reload Latest"}
+              </Button>
+              <Button size="sm" variant="ghost" onPress={() => setActiveItemModal(null)} isDisabled={itemDraftSaving}>
+                {isZh ? "取消" : "Cancel"}
+              </Button>
+              <Button size="sm" variant="primary" isDisabled={itemDraftSaving} onPress={() => void handleSaveDatasetItemDraft()}>
+                <Save className="h-3.5 w-3.5" />
+                {itemDraftSaving ? (isZh ? "保存中..." : "Saving...") : isZh ? "保存草稿" : "Save Draft"}
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="secondary" onPress={() => setActiveItemModal(null)}>
+              {isZh ? "关闭" : "Close"}
+            </Button>
+          )
+        }
+      >
+        {activeItemModal && (
+          <div className="space-y-4">
+            {itemDraftError && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                {itemDraftError}
+              </div>
+            )}
+            <div className="space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
+                {isZh ? "输入材料 (Input Payload)" : "Input Payload"}
+              </div>
+              <div className="rounded-xl border border-cedar-separator bg-cedar-bg p-3.5">
+                <StructuredFields data={activeItemModal.item.input_payload} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
+                  {activeItemModal.item.status === "draft"
+                    ? isZh ? "标注内容（草稿可编辑）" : "Annotation Payload (Editable Draft)"
+                    : isZh ? "标注内容（已发布只读）" : "Annotation Payload (Published Read-Only)"}
+                </span>
+                {activeItemModal.item.status === "draft" ? (
+                  <Chip size="sm" variant="soft" color="warning">
+                    draft v{activeItemModal.item.draft_version}
+                  </Chip>
+                ) : (
+                  <Chip size="sm" variant="soft" color="success">
+                    <Lock className="mr-1 inline h-3 w-3" />
+                    {activeItemModal.item.published_version_label ?? "published"}
+                  </Chip>
+                )}
+              </div>
+              {activeItemModal.item.status === "draft" ? (
+                <TextArea
+                  rows={8}
+                  value={itemDraftJson}
+                  onChange={e => setItemDraftJson(e.target.value)}
+                  className="w-full font-mono text-xs"
+                />
+              ) : (
+                <div className="rounded-xl border border-cedar-separator bg-cedar-bg p-3.5">
+                  <StructuredFields data={activeItemModal.item.annotation_payload} />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </ModalDialog>
 
       {/* New Folder Modal */}
       <ModalDialog

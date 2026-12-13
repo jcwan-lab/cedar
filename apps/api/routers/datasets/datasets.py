@@ -155,6 +155,7 @@ def get_dataset_items(
     dataset_id: UUID,
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
+    version_id: UUID | None = None,
 ) -> list[DatasetItemDetailResponse]:
     assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
     return list_dataset_items(
@@ -162,6 +163,7 @@ def get_dataset_items(
         workspace_id=workspace_id,
         user_id=auth.user.id,
         dataset_id=dataset_id,
+        version_id=version_id,
     )
 
 

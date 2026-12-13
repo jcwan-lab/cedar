@@ -223,9 +223,11 @@ export function DatasetsView({
           const match = dRes.data.items.find(d => d.id === urlDsId);
           if (match) {
             setSelectedFolderId(match.folder_id);
-            const itemsRes = await fetchDatasetItems(workspaceId, match.id);
+            const itemsRes = await fetchDatasetItems(workspaceId, match.id, urlVerId);
             if (itemsRes.ok) {
-              setItemsByDataset(prev => ({ ...prev, [match.id]: itemsRes.data }));
+              if (!urlVerId) {
+                setItemsByDataset(prev => ({ ...prev, [match.id]: itemsRes.data }));
+              }
               const foundItem = itemsRes.data.find(i => i.source_item_id === urlItemId);
               if (foundItem) {
                 setActiveCanvasItem({ dataset: match, item: foundItem });
@@ -1393,8 +1395,8 @@ export function DatasetsView({
                                     <div className="space-y-1.5">
                                       <div className="text-[11px] font-semibold text-cedar-muted">
                                         {isZh
-                                          ? `样本明细（共 ${dsItems.length} 条 · 草稿可编辑，已发布版本只读）`
-                                          : `Items (${dsItems.length} · Draft items editable with concurrency lock, Published items read-only)`}
+                                          ? `工作区草稿样本（共 ${dsItems.length} 条 · 整体草稿可编辑，发布后整体冻结为新版本）`
+                                          : `Working Draft Items (${dsItems.length} · Entire working draft is editable until published as a frozen version)`}
                                       </div>
                                       <div className="divide-y divide-cedar-separator rounded-xl border border-cedar-border bg-white overflow-hidden">
                                         {dsItems.map(item => {

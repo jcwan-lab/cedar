@@ -542,13 +542,58 @@ def list_dataset_items(
     workspace_id: UUID,
     user_id: UUID,
     dataset_id: UUID,
+    version_id: UUID | None = None,
 ) -> list[DatasetItemDetailResponse]:
-    """List item-level members of a dataset with draft vs published status and latest draft snapshot."""
+    """List items for either the mutable Working Draft (version_id=None) or a frozen Published Version (version_id set)."""
     ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
     if ds is None:
         raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
     assert_folder_access(db, workspace_id, user_id, ds.folder_id)
 
+    # Mode A: Frozen Published Version (whole version is strictly read-only)
+    if version_id is not None:
+        ver = db.scalar(
+            select(DatasetVersion).where(
+                DatasetVersion.id == version_id,
+                DatasetVersion.dataset_id == ds.id,
+                DatasetVersion.workspace_id == workspace_id,
+            )
+        )
+        if ver is None:
+            raise DatasetError(404, DatasetErrorCode.VERSION_NOT_FOUND, "Dataset version not found")
+        v_rows = db.execute(
+            select(VersionMember, SourceItem, AnnotationRevision)
+            .join(SourceItem, SourceItem.id == VersionMember.source_item_id)
+            .join(AnnotationRevision, AnnotationRevision.id == VersionMember.accepted_revision_id)
+            .where(VersionMember.version_id == ver.id)
+            .order_by(VersionMember.stable_sample_key.asc())
+        ).all()
+        v_rev_ids = [rev.id for _, _, rev in v_rows]
+        v_graph_by_rev: dict[UUID, dict[str, Any]] = (
+            {
+                g.revision_id: {"graph": dict(g.graph_snapshot)}
+                for g in db.scalars(select(GraphRevision).where(GraphRevision.revision_id.in_(v_rev_ids))).all()
+            }
+            if v_rev_ids
+            else {}
+        )
+        v_label = f"v{ver.version_number}"
+        return [
+            DatasetItemDetailResponse(
+                source_item_id=src.id,
+                stable_sample_key=src.stable_sample_key,
+                accepted_revision_id=rev.id,
+                status="published",
+                published_version_label=v_label,
+                input_payload=dict(src.input_payload or {}),
+                annotation_payload=v_graph_by_rev.get(rev.id, dict(rev.payload or {})),
+                draft_version=0,
+                draft_updated_at=None,
+            )
+            for _vm, src, rev in v_rows
+        ]
+
+    # Mode B: Working Draft (whole dataset working copy is editable to prepare the next version)
     rows = db.execute(
         select(DatasetMember, SourceItem, AnnotationRevision)
         .join(SourceItem, SourceItem.id == DatasetMember.source_item_id)
@@ -556,17 +601,6 @@ def list_dataset_items(
         .where(DatasetMember.dataset_id == ds.id)
         .order_by(SourceItem.stable_sample_key.asc())
     ).all()
-
-    # Map (source_item_id, accepted_revision_id) -> highest published DatasetVersion label
-    pub_rows = db.execute(
-        select(VersionMember.source_item_id, VersionMember.accepted_revision_id, DatasetVersion.version_number)
-        .join(DatasetVersion, DatasetVersion.id == VersionMember.version_id)
-        .where(DatasetVersion.dataset_id == ds.id)
-        .order_by(DatasetVersion.version_number.desc())
-    ).all()
-    pub_label_map: dict[tuple[UUID, UUID], str] = {}
-    for sid, rev_id, vnum in pub_rows:
-        pub_label_map.setdefault((sid, rev_id), f"v{vnum}")
 
     rev_ids = [rev.id for _, _, rev in rows]
     graph_by_rev: dict[UUID, dict[str, Any]] = (
@@ -579,9 +613,7 @@ def list_dataset_items(
     )
 
     items: list[DatasetItemDetailResponse] = []
-    for dm, src, rev in rows:
-        pub_label = pub_label_map.get((src.id, rev.id))
-        is_published = pub_label is not None
+    for _dm, src, rev in rows:
         draft_snap = load_draft(
             db,
             DraftKey(
@@ -594,7 +626,7 @@ def list_dataset_items(
         base_payload = graph_by_rev.get(rev.id, dict(rev.payload or {}))
         effective_payload = (
             dict(draft_snap.payload)
-            if (draft_snap is not None and not is_published)
+            if (draft_snap is not None and not draft_snap.is_closed)
             else base_payload
         )
         items.append(
@@ -602,12 +634,12 @@ def list_dataset_items(
                 source_item_id=src.id,
                 stable_sample_key=src.stable_sample_key,
                 accepted_revision_id=rev.id,
-                status="published" if is_published else "draft",
-                published_version_label=pub_label,
+                status="draft",
+                published_version_label=None,
                 input_payload=dict(src.input_payload or {}),
                 annotation_payload=effective_payload,
-                draft_version=draft_snap.version if draft_snap is not None else 0,
-                draft_updated_at=draft_snap.updated_at if draft_snap is not None else None,
+                draft_version=draft_snap.version if (draft_snap is not None and not draft_snap.is_closed) else 0,
+                draft_updated_at=draft_snap.updated_at if (draft_snap is not None and not draft_snap.is_closed) else None,
             )
         )
     return items
@@ -624,7 +656,7 @@ def save_dataset_item_draft(
     expected_version: int,
     request_id: str,
 ) -> DraftSnapshotResponse:
-    """Save an optimistic-locked draft edit for an unpublished dataset item (FOR UPDATE + expected_version CAS)."""
+    """Save an optimistic-locked draft edit in the dataset's Working Draft (FOR UPDATE + expected_version CAS)."""
     ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
     if ds is None:
         raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
@@ -638,23 +670,6 @@ def save_dataset_item_draft(
     )
     if dm is None:
         raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset item not found")
-
-    already_published = db.scalar(
-        select(VersionMember.id)
-        .join(DatasetVersion, DatasetVersion.id == VersionMember.version_id)
-        .where(
-            DatasetVersion.dataset_id == ds.id,
-            VersionMember.source_item_id == dm.source_item_id,
-            VersionMember.accepted_revision_id == dm.accepted_revision_id,
-        )
-        .limit(1)
-    )
-    if already_published is not None:
-        raise DatasetError(
-            409,
-            DatasetErrorCode.VERSION_IMMUTABLE,
-            "Published dataset items are read-only and cannot be edited",
-        )
 
     snap = save_draft(
         db,

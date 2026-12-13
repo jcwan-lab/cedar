@@ -218,8 +218,10 @@ export function regressRevisionsToDatasetApi(
 export function fetchDatasetItems(
   workspaceId: string,
   datasetId: string,
+  versionId?: string | null,
 ): Promise<ApiResult<DatasetItemDetail[]>> {
-  return apiRequest<DatasetItemDetail[]>(`/api/workspaces/${workspaceId}/datasets/${datasetId}/items`);
+  const qs = versionId ? `?version_id=${encodeURIComponent(versionId)}` : "";
+  return apiRequest<DatasetItemDetail[]>(`/api/workspaces/${workspaceId}/datasets/${datasetId}/items${qs}`);
 }
 
 export function saveDatasetItemDraftApi(

@@ -5,6 +5,8 @@ import {
   Check,
   Copy,
   Download,
+  ExternalLink,
+  Eye,
   GitBranch,
   GitCommitHorizontal,
   Plus,
@@ -434,9 +436,21 @@ export function DatasetVersionManagementView({
                           </div>
                         </div>
 
-                        <Button size="sm" variant="secondary" onPress={() => setDetailItem(item)}>
-                          {isZh ? "查看血缘与对比" : "View details"}
-                        </Button>
+                        <div className="flex items-center gap-1.5">
+                          <a
+                            href={`/datasets?datasetId=${encodeURIComponent(dataset.id)}&versionId=${encodeURIComponent(selectedVersion.id)}&itemId=${encodeURIComponent(item.source_item_id)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-cedar-border bg-cedar-surface px-3 py-1.5 text-xs font-semibold text-cedar-ink transition-colors hover:border-cedar-primary hover:text-cedar-primary"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            {isZh ? "只读画布" : "View Canvas"}
+                            <ExternalLink className="h-3 w-3 opacity-80" />
+                          </a>
+                          <Button size="sm" variant="secondary" onPress={() => setDetailItem(item)}>
+                            {isZh ? "查看血缘与对比" : "View details"}
+                          </Button>
+                        </div>
                       </div>
                     ))}
                   </div>

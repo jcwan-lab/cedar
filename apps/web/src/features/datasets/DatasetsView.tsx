@@ -14,7 +14,6 @@ import {
   FolderPlus,
   GitBranch,
   Globe,
-  Layers,
   Loader2,
   Lock,
   PackagePlus,
@@ -31,7 +30,7 @@ import {
 } from "lucide-react";
 import { CedarSelect } from "../../components/CedarSelect";
 import { ModalDialog } from "../../components/ModalSheet";
-import { PaginatedTable, type TableColumnDef } from "../../components/PaginatedTable";
+import { PaginatedTable } from "../../components/PaginatedTable";
 import { listWorkspaceMembers, type WorkspaceMemberRecord } from "../../core/api/acl";
 import {
   createDatasetApi,
@@ -67,7 +66,6 @@ import {
   PublishDatasetVersionModal,
 } from "./DatasetActionModals";
 import { DatasetItemCanvasView } from "./DatasetItemCanvasView";
-import { DatasetLineageModal } from "./DatasetLineageModal";
 import { DatasetVersionManagementView } from "./DatasetVersionManagementView";
 
 interface DatasetsViewProps {
@@ -154,7 +152,6 @@ export function DatasetsView({
 
   // Export & Lineage & Full-Page Version Management
   const [exportVersion, setExportVersion] = useState<DatasetVersionListItem | null>(null);
-  const [lineageVersion, setLineageVersion] = useState<DatasetVersionListItem | null>(null);
   const [managedDataset, setManagedDataset] = useState<DatasetSummary | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get("folderId"),
@@ -548,68 +545,6 @@ export function DatasetsView({
   }, [folders, datasets, folderSearch, templateNameById]);
 
   const membersFolder = folders.find(f => f.id === membersFolderId) ?? null;
-
-  const versionColumns: TableColumnDef<DatasetVersionListItem>[] = [
-    {
-      key: "ver",
-      header: isZh ? "冻结版本" : "Frozen Version",
-      render: v => (
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-cedar-ink">{v.dataset_name}</span>
-          <Chip size="sm" variant="soft" color="accent">
-            {v.version_label}
-          </Chip>
-        </div>
-      ),
-    },
-    {
-      key: "purpose",
-      header: isZh ? "用途" : "Purpose",
-      render: v => (
-        <Chip size="sm" variant="soft" color={v.purpose === "test" ? "success" : "warning"}>
-          {v.purpose.toUpperCase()}
-        </Chip>
-      ),
-    },
-    {
-      key: "members",
-      header: isZh ? "样本数" : "Samples",
-      align: "center",
-      render: v => <span className="font-medium tabular-nums">{v.member_count}</span>,
-    },
-    {
-      key: "digest",
-      header: isZh ? "清单哈希 (SHA-256)" : "Manifest Digest",
-      render: v => <span className="font-mono text-xs text-cedar-muted">{v.manifest_digest.slice(0, 16)}…</span>,
-    },
-    {
-      key: "actions",
-      header: isZh ? "操作" : "Actions",
-      align: "right",
-      render: v => (
-        <div className="flex items-center justify-end gap-2">
-          <Button size="sm" variant="ghost" onPress={() => setLineageVersion(v)}>
-            <GitBranch className="h-3.5 w-3.5" />
-            {isZh ? "血缘" : "Lineage"}
-          </Button>
-          {canExport && (
-            <Button
-              size="sm"
-              variant="secondary"
-              onPress={() => {
-                setExportVersion(v);
-                setRecipeName(`${v.dataset_name}-${v.version_label}`);
-                setMappingRows([]);
-              }}
-            >
-              <Download className="h-3.5 w-3.5" />
-              {isZh ? "导出数据包" : "Export"}
-            </Button>
-          )}
-        </div>
-      ),
-    },
-  ];
 
   const selectedFolder = useMemo(
     () => (selectedFolderId ? (folders.find(f => f.id === selectedFolderId) ?? null) : null),
@@ -1263,11 +1198,6 @@ export function DatasetsView({
                   {isZh ? `数据集 (${folderDatasets.length})` : `Datasets (${folderDatasets.length})`}
                   <Tabs.Indicator />
                 </Tabs.Tab>
-                <Tabs.Tab id="versions" className="px-4 py-1.5 text-sm font-medium">
-                  <Layers className="mr-1.5 inline h-4 w-4" />
-                  {isZh ? `冻结版本 (${folderVersions.length})` : `Frozen Versions (${folderVersions.length})`}
-                  <Tabs.Indicator />
-                </Tabs.Tab>
                 {canExport && (
                   <Tabs.Tab id="exports" className="px-4 py-1.5 text-sm font-medium">
                     <Download className="mr-1.5 inline h-4 w-4" />
@@ -1469,21 +1399,7 @@ export function DatasetsView({
               )}
             </Tabs.Panel>
 
-            {/* TAB 2: FROZEN VERSIONS IN THIS FOLDER */}
-            <Tabs.Panel id="versions" className="pt-4">
-              <PaginatedTable
-                rows={folderVersions}
-                rowKey={v => v.id}
-                columns={versionColumns}
-                locale={locale}
-                searchPlaceholder={isZh ? "按数据集名称或版本号筛选..." : "Filter by dataset or version..."}
-                searchFilter={(v, q) =>
-                  v.dataset_name.toLowerCase().includes(q) || v.version_label.toLowerCase().includes(q)
-                }
-              />
-            </Tabs.Panel>
-
-            {/* TAB 3: EXPORTS IN THIS FOLDER */}
+            {/* TAB 2: EXPORTS IN THIS FOLDER */}
             <Tabs.Panel id="exports" className="pt-4">
               <PaginatedTable
                 rows={folderExports}
@@ -2053,13 +1969,6 @@ export function DatasetsView({
         busy={modalBusy}
         onClose={() => setMovingDataset(null)}
         onConfirm={handleConfirmMoveDataset}
-      />
-
-      <DatasetLineageModal
-        workspaceId={workspaceId}
-        version={lineageVersion}
-        locale={locale}
-        onClose={() => setLineageVersion(null)}
       />
     </div>
   );

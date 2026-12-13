@@ -55,6 +55,10 @@ class CreateDatasetRequest(CedarInputSchema):
     language: str = Field(default="", max_length=64)
 
 
+class MoveDatasetRequest(CedarInputSchema):
+    folder_id: UUID
+
+
 class DatasetResponse(CedarSchema):
     id: UUID
     workspace_id: UUID

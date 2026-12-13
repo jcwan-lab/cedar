@@ -3,6 +3,7 @@ import { Button, Chip, Input } from "@heroui/react";
 import {
   ArrowLeft,
   ArrowRight,
+  Ban,
   BarChart3,
   Clock,
   Download,
@@ -12,12 +13,17 @@ import {
   ListChecks,
   Plus,
   Search,
+  Upload,
+  UserCheck,
   Users,
 } from "lucide-react";
 import { CedarSelect } from "../../components/CedarSelect";
+import { ModalDialog } from "../../components/ModalSheet";
 import { StructuredFields } from "../../components/StructuredDataDisplay";
 import type { WorkspaceGroupRecord, WorkspaceMemberRecord } from "../../core/api/acl";
 import {
+  assignAttemptApi,
+  cancelWorkItemApi,
   fetchProjectDetailsApi,
   fetchProjectMetricsApi,
   fetchProjectOverviewApi,
@@ -32,6 +38,7 @@ import type { Locale } from "../../core/enums";
 import type { DialogueGraph } from "../../core/types/dialogue";
 import type { ProjectSummary } from "../../core/types/workflow";
 import { DialogueGraphEditor } from "../dialogue/DialogueGraphEditor";
+import { BatchImportModal } from "./BatchImportModal";
 import { ProjectExportPanel } from "./ProjectExportPanel";
 
 interface ProjectManagementDetailViewProps {
@@ -120,6 +127,16 @@ export function ProjectManagementDetailView({
   const [pickGroupId, setPickGroupId] = useState("");
   const [pickGroupRole, setPickGroupRole] = useState<"annotator" | "reviewer">("annotator");
 
+  // Batch Sample Import modal
+  const [importBatch, setImportBatch] = useState<{ id: string; name: string } | null>(null);
+
+  // Admin task scheduling actions (reassign attempt / cancel work item)
+  const [reassignTarget, setReassignTarget] = useState<ProjectTaskDetailRow | null>(null);
+  const [reassignUserId, setReassignUserId] = useState<string>("");
+  const [cancelTarget, setCancelTarget] = useState<ProjectTaskDetailRow | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+
   const loadOverview = useCallback(async () => {
     const res = await fetchProjectOverviewApi(workspaceId, project.id);
     if (res.ok) setOverview(res.data);
@@ -160,6 +177,54 @@ export function ProjectManagementDetailView({
   useEffect(() => {
     if (activeTab === "metrics") void loadMetrics();
   }, [activeTab, loadMetrics]);
+
+  async function handleConfirmReassign() {
+    if (!reassignTarget) return;
+    setActionBusy(true);
+    setError(null);
+    const res = await assignAttemptApi(
+      workspaceId,
+      reassignTarget.attempt_id,
+      reassignUserId || null,
+    );
+    setActionBusy(false);
+    if (!res.ok) {
+      setError(res.error?.message ?? "Failed to reassign task");
+      return;
+    }
+    const targetName = members.find(m => m.user_id === reassignUserId)?.username;
+    setNotice(
+      reassignUserId
+        ? isZh
+          ? `已将样本 ${reassignTarget.stable_sample_key} 改派给 ${targetName ?? reassignUserId.slice(0, 8)}。`
+          : `Reassigned ${reassignTarget.stable_sample_key} to ${targetName ?? reassignUserId.slice(0, 8)}.`
+        : isZh
+          ? `已清除样本 ${reassignTarget.stable_sample_key} 的指定执行人。`
+          : `Cleared designated assignee for ${reassignTarget.stable_sample_key}.`,
+    );
+    setReassignTarget(null);
+    await Promise.all([loadDetails(), loadOverview()]);
+  }
+
+  async function handleConfirmCancelWorkItem() {
+    if (!cancelTarget || !cancelReason.trim()) return;
+    setActionBusy(true);
+    setError(null);
+    const res = await cancelWorkItemApi(workspaceId, cancelTarget.work_item_id, cancelReason.trim());
+    setActionBusy(false);
+    if (!res.ok) {
+      setError(res.error?.message ?? "Failed to cancel work item");
+      return;
+    }
+    setNotice(
+      isZh
+        ? `已取消工作项 ${cancelTarget.stable_sample_key}（状态：${res.data.lifecycle}）。`
+        : `Cancelled work item ${cancelTarget.stable_sample_key} (lifecycle: ${res.data.lifecycle}).`,
+    );
+    setCancelTarget(null);
+    setCancelReason("");
+    await Promise.all([loadDetails(), loadOverview()]);
+  }
 
   const allBatches = overview?.batches ?? [];
   const allSteps = useMemo(() => {
@@ -435,16 +500,26 @@ export function ProjectManagementDetailView({
                         ))}
                       </div>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onPress={() => {
-                        setDetailsBatchId(b.batch_id);
-                        setActiveTab("details");
-                      }}
-                    >
-                      {isZh ? "查看批次明细" : "Inspect Details"}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onPress={() => setImportBatch({ id: b.batch_id, name: b.batch_name })}
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        {isZh ? "导入样本" : "Import Samples"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onPress={() => {
+                          setDetailsBatchId(b.batch_id);
+                          setActiveTab("details");
+                        }}
+                      >
+                        {isZh ? "查看批次明细" : "Inspect Details"}
+                      </Button>
+                    </div>
                   </div>
 
                   {/* Progress bar */}
@@ -573,7 +648,7 @@ export function ProjectManagementDetailView({
                     <th className="px-4 py-3 font-semibold">{isZh ? "轮次" : "Round"}</th>
                     <th className="px-4 py-3 font-semibold">{isZh ? "状态" : "Status"}</th>
                     <th className="px-4 py-3 font-semibold">{isZh ? "执行人" : "Assignee"}</th>
-                    <th className="px-4 py-3 font-semibold text-right">{isZh ? "只读查看" : "Inspect"}</th>
+                    <th className="px-4 py-3 font-semibold text-right">{isZh ? "操作" : "Actions"}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -584,33 +659,64 @@ export function ProjectManagementDetailView({
                       </td>
                     </tr>
                   ) : (
-                    (details?.tasks ?? []).map(row => (
-                      <tr key={row.attempt_id} className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle">
-                        <td className="px-4 py-3 font-mono font-semibold text-cedar-ink">{row.stable_sample_key}</td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-cedar-ink">{row.batch_name}</div>
-                          <div className="text-[11px] text-cedar-muted">{row.step_name} ({row.step_kind})</div>
-                        </td>
-                        <td className="px-4 py-3 font-mono">R{row.round}</td>
-                        <td className="px-4 py-3">
-                          <Chip size="sm" variant="soft" color={statusChipColor(row.status)}>
-                            {row.status}
-                          </Chip>
-                        </td>
-                        <td className="px-4 py-3 text-cedar-muted">{row.assignee_username ?? "—"}</td>
-                        <td className="px-4 py-3 text-right">
-                          <Button
-                            isIconOnly
-                            size="sm"
-                            variant="secondary"
-                            aria-label="Read-only inspect task"
-                            onPress={() => setInspectingTask(row)}
-                          >
-                            <Eye className="h-4 w-4 text-cedar-primary" />
-                          </Button>
-                        </td>
-                      </tr>
-                    ))
+                    (details?.tasks ?? []).map(row => {
+                      const canManage = row.status === "ready" || row.status === "in_progress";
+                      return (
+                        <tr key={row.attempt_id} className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle">
+                          <td className="px-4 py-3 font-mono font-semibold text-cedar-ink">{row.stable_sample_key}</td>
+                          <td className="px-4 py-3">
+                            <div className="font-medium text-cedar-ink">{row.batch_name}</div>
+                            <div className="text-[11px] text-cedar-muted">{row.step_name} ({row.step_kind})</div>
+                          </td>
+                          <td className="px-4 py-3 font-mono">R{row.round}</td>
+                          <td className="px-4 py-3">
+                            <Chip size="sm" variant="soft" color={statusChipColor(row.status)}>
+                              {row.status}
+                            </Chip>
+                          </td>
+                          <td className="px-4 py-3 text-cedar-muted">{row.assignee_username ?? "—"}</td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {canManage && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onPress={() => {
+                                      setReassignTarget(row);
+                                      setReassignUserId(row.assignee_user_id ?? "");
+                                    }}
+                                  >
+                                    <UserCheck className="h-3.5 w-3.5" />
+                                    {isZh ? "改派" : "Assign"}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="danger-soft"
+                                    onPress={() => {
+                                      setCancelTarget(row);
+                                      setCancelReason("");
+                                    }}
+                                  >
+                                    <Ban className="h-3.5 w-3.5" />
+                                    {isZh ? "取消" : "Cancel"}
+                                  </Button>
+                                </>
+                              )}
+                              <Button
+                                isIconOnly
+                                size="sm"
+                                variant="secondary"
+                                aria-label="Read-only inspect task"
+                                onPress={() => setInspectingTask(row)}
+                              >
+                                <Eye className="h-4 w-4 text-cedar-primary" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -874,6 +980,103 @@ export function ProjectManagementDetailView({
           </div>
         </div>
       )}
+      {importBatch && (
+        <BatchImportModal
+          open={Boolean(importBatch)}
+          workspaceId={workspaceId}
+          batchId={importBatch.id}
+          batchName={importBatch.name}
+          locale={locale}
+          onClose={() => setImportBatch(null)}
+          onImported={summary => {
+            setNotice(summary);
+            void loadOverview();
+            if (activeTab === "details") void loadDetails();
+          }}
+        />
+      )}
+
+      {/* Admin Reassign Attempt Modal */}
+      <ModalDialog
+        open={Boolean(reassignTarget)}
+        title={
+          isZh
+            ? `改派任务 · ${reassignTarget?.stable_sample_key ?? ""}`
+            : `Reassign Task · ${reassignTarget?.stable_sample_key ?? ""}`
+        }
+        subtitle={
+          isZh
+            ? "将当前步骤任务指定给特定成员，或留空放回公共领取池。"
+            : "Designate a specific workspace member, or clear to return the attempt to the shared pool."
+        }
+        onClose={() => setReassignTarget(null)}
+        footer={
+          <>
+            <Button size="sm" variant="ghost" onPress={() => setReassignTarget(null)} isDisabled={actionBusy}>
+              {isZh ? "取消" : "Cancel"}
+            </Button>
+            <Button size="sm" variant="primary" isDisabled={actionBusy} onPress={() => void handleConfirmReassign()}>
+              {isZh ? "确认改派" : "Confirm Reassign"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-2">
+          <label className="text-xs font-semibold text-cedar-muted">
+            {isZh ? "目标执行人" : "Target Assignee"}
+          </label>
+          <CedarSelect
+            className="w-full"
+            value={reassignUserId}
+            onChange={setReassignUserId}
+            placeholder={isZh ? "不指定（放回公共队列）" : "Unassigned (shared pool)"}
+            options={members.map(m => ({ value: m.user_id, label: m.username }))}
+          />
+        </div>
+      </ModalDialog>
+
+      {/* Admin Cancel Work Item Modal */}
+      <ModalDialog
+        open={Boolean(cancelTarget)}
+        title={
+          isZh
+            ? `取消工作项 · ${cancelTarget?.stable_sample_key ?? ""}`
+            : `Cancel Work Item · ${cancelTarget?.stable_sample_key ?? ""}`
+        }
+        subtitle={
+          isZh
+            ? "取消后该样本将退出当前批次流转，请填写取消原因留痕。"
+            : "Cancelling removes this work item from active workflow steps. Provide a reason for audit."
+        }
+        onClose={() => setCancelTarget(null)}
+        footer={
+          <>
+            <Button size="sm" variant="ghost" onPress={() => setCancelTarget(null)} isDisabled={actionBusy}>
+              {isZh ? "返回" : "Back"}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              isDisabled={actionBusy || !cancelReason.trim()}
+              onPress={() => void handleConfirmCancelWorkItem()}
+            >
+              {isZh ? "确认取消工作项" : "Confirm Cancel"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-2">
+          <label className="text-xs font-semibold text-cedar-muted">
+            {isZh ? "取消原因（必填）" : "Cancellation Reason (required)"}
+          </label>
+          <Input
+            value={cancelReason}
+            onChange={e => setCancelReason(e.target.value)}
+            placeholder={isZh ? "例如：音频损坏 / 重复样本" : "e.g. Corrupted audio / duplicate sample"}
+            className="w-full"
+          />
+        </div>
+      </ModalDialog>
     </div>
   );
 }

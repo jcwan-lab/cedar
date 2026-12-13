@@ -19,7 +19,7 @@ from apps.api.schemas.evaluation import (
 )
 from apps.api.services.access import (
     AuthenticatedContext,
-    assert_workspace_admin,
+    assert_workspace_any_module_access,
     assert_workspace_module_access,
 )
 from apps.api.services.evaluation import (
@@ -43,7 +43,7 @@ def get_runners(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[RunnerResponse]:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    assert_workspace_any_module_access(db, auth.user.id, workspace_id, (ModuleKey.RUNNERS, ModuleKey.EVALUATIONS))
     return list_runners(db, workspace_id)
 
 
@@ -54,7 +54,7 @@ def post_create_runner(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunnerResponse:
-    assert_workspace_admin(db, auth.user.id, workspace_id)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return create_runner(
         db,
         workspace_id=workspace_id,
@@ -72,7 +72,7 @@ def put_update_runner(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunnerResponse:
-    assert_workspace_admin(db, auth.user.id, workspace_id)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return update_runner(
         db,
         workspace_id=workspace_id,
@@ -94,7 +94,7 @@ def post_create_runner_version(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunnerVersionResponse:
-    assert_workspace_admin(db, auth.user.id, workspace_id)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return create_runner_version(
         db,
         workspace_id=workspace_id,
@@ -123,7 +123,7 @@ def put_update_runner_version(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunnerVersionResponse:
-    assert_workspace_admin(db, auth.user.id, workspace_id)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return update_runner_version(
         db,
         workspace_id=workspace_id,
@@ -152,7 +152,7 @@ def post_publish_runner_version(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunnerVersionResponse:
-    assert_workspace_admin(db, auth.user.id, workspace_id)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return publish_runner_version(
         db,
         workspace_id=workspace_id,
@@ -168,7 +168,7 @@ def get_models(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[ModelResponse]:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    assert_workspace_any_module_access(db, auth.user.id, workspace_id, (ModuleKey.RUNNERS, ModuleKey.EVALUATIONS))
     return list_models(db, workspace_id)
 
 
@@ -179,7 +179,7 @@ def post_create_model(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ModelResponse:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return create_model(
         db,
         workspace_id=workspace_id,
@@ -201,7 +201,7 @@ def post_create_model_version(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ModelVersionResponse:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return create_model_version(
         db,
         workspace_id=workspace_id,

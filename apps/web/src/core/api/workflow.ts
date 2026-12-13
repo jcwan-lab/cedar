@@ -1,15 +1,23 @@
-import type { ProjectExportMode } from "../enums";
+import type { ActivitySignalType, ProjectExportMode, WorkItemLifecycle } from "../enums";
 import type { ProjectExportTask } from "../types/datasets";
 import type {
   BatchStep,
   BatchSummary,
   ClaimNextResponse,
   DraftSnapshot,
+  ImportDialoguePackagePayload,
+  ImportedDialogueItem,
+  ImportedPreannotationItem,
+  ImportPreannotationsPayload,
   ProjectSummary,
+  ReportActivityResponse,
+  SourceItemInput,
   StepAttempt,
   SubmissionResult,
+  UploadedStorageObject,
+  WorkItemSummary,
 } from "../types/workflow";
-import { apiRequest, type ApiResult } from "./client";
+import { apiRequest, apiUploadBinary, type ApiResult } from "./client";
 
 export interface MyTaskStepSummary {
   id: string;
@@ -412,4 +420,141 @@ export function fetchProjectExportTaskDetailApi(
   exportId: string,
 ): Promise<ApiResult<ProjectExportTask>> {
   return apiRequest<ProjectExportTask>(`/api/workspaces/${workspaceId}/projects/${projectId}/exports/${exportId}`);
+}
+
+export function uploadWorkspaceObjectApi(
+  workspaceId: string,
+  objectKey: string,
+  file: File | Blob,
+): Promise<ApiResult<UploadedStorageObject>> {
+  const encodedKey = objectKey
+    .replace(/^\/+/, "")
+    .split("/")
+    .map(segment => encodeURIComponent(segment))
+    .join("/");
+  return apiUploadBinary<UploadedStorageObject>(
+    `/api/workspaces/${workspaceId}/storage/objects/${encodedKey}`,
+    file,
+    { method: "PUT", contentType: file.type || "application/octet-stream" },
+  );
+}
+
+export function importBatchSamplesApi(
+  workspaceId: string,
+  batchId: string,
+  samples: SourceItemInput[],
+): Promise<ApiResult<WorkItemSummary[]>> {
+  return apiRequest<WorkItemSummary[]>(`/api/workspaces/${workspaceId}/batches/${batchId}/samples`, {
+    method: "POST",
+    body: { samples },
+  });
+}
+
+export function importMappedPreannotationsApi(
+  workspaceId: string,
+  batchId: string,
+  payload: ImportPreannotationsPayload,
+): Promise<ApiResult<ImportedPreannotationItem[]>> {
+  return apiRequest<ImportedPreannotationItem[]>(
+    `/api/workspaces/${workspaceId}/batches/${batchId}/import-preannotations`,
+    {
+      method: "POST",
+      body: payload,
+    },
+  );
+}
+
+export function importDialoguePackageApi(
+  workspaceId: string,
+  batchId: string,
+  payload: ImportDialoguePackagePayload,
+): Promise<ApiResult<ImportedDialogueItem[]>> {
+  return apiRequest<ImportedDialogueItem[]>(
+    `/api/workspaces/${workspaceId}/dialogue/batches/${batchId}/import-package`,
+    {
+      method: "POST",
+      body: payload,
+    },
+  );
+}
+
+export function reportAttemptActivityApi(
+  workspaceId: string,
+  attemptId: string,
+  payload: {
+    lease_generation: number;
+    event_seq: number;
+    activity_type: ActivitySignalType;
+    duration_seconds: number;
+    active_audio_progress?: boolean;
+  },
+): Promise<ApiResult<ReportActivityResponse>> {
+  return apiRequest<ReportActivityResponse>(
+    `/api/workspaces/${workspaceId}/attempts/${attemptId}/activity`,
+    {
+      method: "POST",
+      body: {
+        lease_generation: payload.lease_generation,
+        event_seq: payload.event_seq,
+        activity_type: payload.activity_type,
+        duration_seconds: payload.duration_seconds,
+        active_audio_progress: payload.active_audio_progress ?? false,
+      },
+    },
+  );
+}
+
+export function renewAttemptLeaseApi(
+  workspaceId: string,
+  attemptId: string,
+  leaseGeneration: number,
+): Promise<ApiResult<StepAttempt>> {
+  return apiRequest<StepAttempt>(`/api/workspaces/${workspaceId}/attempts/${attemptId}/renew`, {
+    method: "POST",
+    body: { lease_generation: leaseGeneration },
+  });
+}
+
+export function skipAttemptApi(
+  workspaceId: string,
+  attemptId: string,
+  payload: {
+    lease_generation: number;
+    reason?: string;
+    cooldown_seconds?: number;
+  },
+): Promise<ApiResult<StepAttempt>> {
+  return apiRequest<StepAttempt>(`/api/workspaces/${workspaceId}/attempts/${attemptId}/skip`, {
+    method: "POST",
+    body: {
+      lease_generation: payload.lease_generation,
+      reason: payload.reason ?? "",
+      cooldown_seconds: payload.cooldown_seconds ?? 600,
+    },
+  });
+}
+
+export function assignAttemptApi(
+  workspaceId: string,
+  attemptId: string,
+  userId: string | null,
+): Promise<ApiResult<StepAttempt>> {
+  return apiRequest<StepAttempt>(`/api/workspaces/${workspaceId}/attempts/${attemptId}/assign`, {
+    method: "POST",
+    body: { user_id: userId },
+  });
+}
+
+export function cancelWorkItemApi(
+  workspaceId: string,
+  workItemId: string,
+  reason: string,
+): Promise<ApiResult<{ lifecycle: WorkItemLifecycle }>> {
+  return apiRequest<{ lifecycle: WorkItemLifecycle }>(
+    `/api/workspaces/${workspaceId}/work-items/${workItemId}/cancel`,
+    {
+      method: "POST",
+      body: { reason },
+    },
+  );
 }

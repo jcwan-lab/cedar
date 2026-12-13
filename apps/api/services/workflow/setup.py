@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import select
@@ -48,15 +49,20 @@ def attempt_draft_key(attempt: StepAttempt) -> DraftKey:
     )
 
 
-def _enrich_media_download_urls(value: object) -> object:
-    """Attach fresh presigned download_url to any media reference dict containing storage_key."""
+def _enrich_media_download_urls(value: object, *, workspace_id: UUID) -> object:
+    """Attach fresh presigned download_url only for storage_key references scoped to this workspace."""
     if isinstance(value, list):
-        return [_enrich_media_download_urls(item) for item in value]
+        return [_enrich_media_download_urls(item, workspace_id=workspace_id) for item in value]
     if isinstance(value, dict):
-        enriched = {k: _enrich_media_download_urls(v) for k, v in value.items()}
+        enriched = {k: _enrich_media_download_urls(v, workspace_id=workspace_id) for k, v in value.items()}
         storage_key = enriched.get("storage_key")
-        if isinstance(storage_key, str) and storage_key and not enriched.get("download_url"):
-            enriched["download_url"] = get_object_storage().presign_download(storage_key).url
+        expected_prefix = f"workspaces/{workspace_id}/"
+        if isinstance(storage_key, str) and storage_key:
+            normalized_key = storage_key.lstrip("/")
+            if normalized_key.startswith(expected_prefix) and ".." not in Path(normalized_key).parts:
+                enriched["download_url"] = get_object_storage().presign_download(normalized_key).url
+            else:
+                enriched.pop("download_url", None)
         return enriched
     return value
 
@@ -91,7 +97,11 @@ def build_attempt_response(
         round=attempt.round,
         status=StepAttemptStatus(attempt.status),
         designated_user_id=attempt.designated_user_id,
-        input_payload=_enrich_media_download_urls(dict(source_item.input_payload)) if source_item else {},
+        input_payload=(
+            _enrich_media_download_urls(dict(source_item.input_payload), workspace_id=attempt.workspace_id)
+            if source_item
+            else {}
+        ),
         input_revision_id=attempt.input_revision_id,
         input_revision_payload=input_rev_payload,
         submitted_revision_id=attempt.submitted_revision_id,

@@ -9,6 +9,7 @@ import { fetchDatasetVersions } from "../../core/api/datasets";
 import { fetchWorkspaceTemplates } from "../../core/api/templates";
 import {
   cancelEvaluation,
+  compareEvaluationRunsApi,
   createEvaluationRun,
   getEvaluationReport,
   listEvaluationRuns,
@@ -19,6 +20,7 @@ import {
 import type { Locale } from "../../core/enums";
 import type { DatasetVersionListItem } from "../../core/types/datasets";
 import type {
+  EvaluationCompareResult,
   EvaluationPrediction,
   EvaluationReport,
   EvaluationRunSummary,
@@ -80,6 +82,13 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
   const [runnerVersionId, setRunnerVersionId] = useState("");
   const [runnerInputValues, setRunnerInputValues] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+
+  // Compare Runs modal state
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareLeftId, setCompareLeftId] = useState("");
+  const [compareRightId, setCompareRightId] = useState("");
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareResult, setCompareResult] = useState<EvaluationCompareResult | null>(null);
 
   async function refresh() {
     const [tv, r, m, ev, tpls] = await Promise.all([
@@ -149,17 +158,30 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
     setActiveRunView({ runId: res.data.id, tab: "pipeline", autoTrigger: true });
   }
 
-  async function handleOpenOutputs(runId: string) {
+  async function handleOpenOutputs(runId: string, attemptId?: string) {
     setError(null);
     setActiveRunView({ runId, tab: "outputs", autoTrigger: false });
     setReportLoading(true);
-    const res = await getEvaluationReport(workspaceId, runId);
+    const res = await getEvaluationReport(workspaceId, runId, attemptId);
     setReportLoading(false);
     if (!res.ok) {
       setError(res.error?.message ?? "Failed to load outputs");
       return;
     }
     setReport(res.data);
+  }
+
+  async function handleCompareRuns() {
+    if (!compareLeftId || !compareRightId) return;
+    setError(null);
+    setCompareLoading(true);
+    const res = await compareEvaluationRunsApi(workspaceId, compareLeftId, compareRightId);
+    setCompareLoading(false);
+    if (!res.ok) {
+      setError(res.error?.message ?? "Failed to compare evaluation runs");
+      return;
+    }
+    setCompareResult(res.data);
   }
 
   async function handleTriggerOrRerun(run: EvaluationRunSummary) {
@@ -413,29 +435,54 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
             ) : report ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cedar-border bg-cedar-surface px-5 py-3.5">
-                  <div className="text-xs text-cedar-muted">
-                    Attempt #{report.attempt.attempt_number} · {report.predictions.length}{" "}
-                    {isZh ? "条样本预测结果" : "sample predictions"}
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-cedar-muted">
+                    {report.run.attempts.length > 1 ? (
+                      <CedarSelect
+                        size="sm"
+                        className="min-w-[160px]"
+                        value={report.attempt.id}
+                        onChange={attId => void handleOpenOutputs(report.run.id, attId)}
+                        options={report.run.attempts.map(att => ({
+                          value: att.id,
+                          label: `Attempt #${att.attempt_number} (${att.status})`,
+                        }))}
+                      />
+                    ) : (
+                      <span>Attempt #{report.attempt.attempt_number}</span>
+                    )}
+                    <span>
+                      · {report.predictions.length} {isZh ? "条样本预测结果" : "sample predictions"}
+                    </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <a
-                      href={`/api/workspaces/${workspaceId}/evaluations/${report.run.id}/report/export?locale=en&format=markdown`}
+                      href={`/api/workspaces/${workspaceId}/evaluations/${report.run.id}/report/export?locale=en&format=markdown&attempt_id=${report.attempt.id}`}
                       target="_blank"
                       rel="noreferrer"
                     >
                       <Button size="sm" variant="secondary">
                         <Download className="h-3.5 w-3.5" />
-                        {isZh ? "导出英文报告 (.md)" : "Export EN (.md)"}
+                        {isZh ? "导出英文 (.md)" : "Export EN (.md)"}
                       </Button>
                     </a>
                     <a
-                      href={`/api/workspaces/${workspaceId}/evaluations/${report.run.id}/report/export?locale=zh-CN&format=markdown`}
+                      href={`/api/workspaces/${workspaceId}/evaluations/${report.run.id}/report/export?locale=zh-CN&format=markdown&attempt_id=${report.attempt.id}`}
                       target="_blank"
                       rel="noreferrer"
                     >
                       <Button size="sm" variant="secondary">
                         <Download className="h-3.5 w-3.5" />
-                        {isZh ? "导出中文报告 (.md)" : "Export ZH (.md)"}
+                        {isZh ? "导出中文 (.md)" : "Export ZH (.md)"}
+                      </Button>
+                    </a>
+                    <a
+                      href={`/api/workspaces/${workspaceId}/evaluations/${report.run.id}/report/export?locale=${locale}&format=json&attempt_id=${report.attempt.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <Button size="sm" variant="secondary">
+                        <Download className="h-3.5 w-3.5" />
+                        {isZh ? "导出 JSON" : "Export JSON"}
                       </Button>
                     </a>
                     {report.metrics_download_url && (
@@ -514,10 +561,27 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
               : "Bound to frozen test dataset versions (e.g. v1); stream live Argo DAGs via WebSocket or inspect structured outputs."}
           </p>
         </div>
-        <Button variant="primary" size="sm" onPress={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4" />
-          {isZh ? "发起评估任务" : "New Evaluation"}
-        </Button>
+        <div className="flex items-center gap-2">
+          {runs.length >= 2 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onPress={() => {
+                setCompareLeftId(runs[0]?.id ?? "");
+                setCompareRightId(runs[1]?.id ?? "");
+                setCompareResult(null);
+                setCompareOpen(true);
+              }}
+            >
+              <BarChart3 className="h-4 w-4" />
+              {isZh ? "对比评估" : "Compare Runs"}
+            </Button>
+          )}
+          <Button variant="primary" size="sm" onPress={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" />
+            {isZh ? "发起评估任务" : "New Evaluation"}
+          </Button>
+        </div>
       </div>
 
       {error && (
@@ -584,6 +648,120 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
           />
         </Tabs.Panel>
       </Tabs>
+
+      {/* Compare Two Evaluation Runs Modal */}
+      <ModalDialog
+        open={compareOpen}
+        title={isZh ? "评估结果并排对比" : "Compare Evaluation Runs"}
+        subtitle={
+          isZh
+            ? "选择两次评估运行，自动校验基线一致性并并排展示指标变化。"
+            : "Select two runs to verify baseline compatibility and compare metrics side by side."
+        }
+        maxWidthClass="max-w-3xl"
+        onClose={() => setCompareOpen(false)}
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onPress={() => setCompareOpen(false)}>
+              {isZh ? "关闭" : "Close"}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isDisabled={!compareLeftId || !compareRightId || compareLeftId === compareRightId || compareLoading}
+              onPress={() => void handleCompareRuns()}
+            >
+              {compareLoading ? (isZh ? "对比中..." : "Comparing...") : isZh ? "开始对比" : "Compare"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-cedar-muted">{isZh ? "基准运行 (Left)" : "Baseline Run (Left)"}</label>
+              <CedarSelect
+                size="sm"
+                className="w-full"
+                value={compareLeftId}
+                onChange={setCompareLeftId}
+                options={runs.map(r => ({
+                  value: r.id,
+                  label: `${String(r.request_snapshot.model_name ?? r.id.slice(0, 8))} · ${String(r.request_snapshot.dataset_name ?? "")} (${r.status})`,
+                }))}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-cedar-muted">{isZh ? "对比运行 (Right)" : "Candidate Run (Right)"}</label>
+              <CedarSelect
+                size="sm"
+                className="w-full"
+                value={compareRightId}
+                onChange={setCompareRightId}
+                options={runs.map(r => ({
+                  value: r.id,
+                  label: `${String(r.request_snapshot.model_name ?? r.id.slice(0, 8))} · ${String(r.request_snapshot.dataset_name ?? "")} (${r.status})`,
+                }))}
+              />
+            </div>
+          </div>
+
+          {compareResult && (
+            <div className="space-y-3">
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                  compareResult.comparable
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-amber-200 bg-amber-50 text-amber-900"
+                }`}
+              >
+                {compareResult.comparable
+                  ? isZh
+                    ? "两次评估使用相同的冻结测试集与 Runner 基线，指标可直接对比。"
+                    : "Both runs share the exact same frozen test dataset and runner baseline."
+                  : isZh
+                    ? `基线存在差异：${compareResult.differences.join("；")}`
+                    : `Baseline differences: ${compareResult.differences.join("; ")}`}
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-cedar-separator">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-cedar-separator bg-cedar-bg text-cedar-muted">
+                      <th className="px-3 py-2 font-semibold">{isZh ? "指标" : "Metric"}</th>
+                      <th className="px-3 py-2 font-semibold text-right">Left</th>
+                      <th className="px-3 py-2 font-semibold text-right">Right</th>
+                      <th className="px-3 py-2 font-semibold text-right">Delta</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Array.from(
+                      new Set([
+                        ...compareResult.left.metrics.map(m => m.metric_key),
+                        ...compareResult.right.metrics.map(m => m.metric_key),
+                      ]),
+                    ).map(metricName => {
+                      const lm = compareResult.left.metrics.find(m => m.metric_key === metricName);
+                      const rm = compareResult.right.metrics.find(m => m.metric_key === metricName);
+                      const delta = lm && rm ? rm.value - lm.value : null;
+                      return (
+                        <tr key={metricName} className="border-b border-cedar-separator last:border-b-0">
+                          <td className="px-3 py-2 font-semibold text-cedar-ink">{metricName}</td>
+                          <td className="px-3 py-2 text-right font-mono">{lm ? `${lm.value} ${lm.unit ?? ""}` : "—"}</td>
+                          <td className="px-3 py-2 text-right font-mono">{rm ? `${rm.value} ${rm.unit ?? ""}` : "—"}</td>
+                          <td className="px-3 py-2 text-right font-mono text-cedar-primary">
+                            {delta !== null ? `${delta >= 0 ? "+" : ""}${delta.toFixed(4)}` : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      </ModalDialog>
 
       {/* New Evaluation Modal (Dynamic Runner Schema Inputs — Zero JSON!) */}
       <ModalDialog

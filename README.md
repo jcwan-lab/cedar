@@ -42,12 +42,12 @@
 | **Dialogue Graph Editor** | Visual multi-turn branching & tool-use dialogue graph editor with lossless round-trip export/re-import (`cedar-exchange-v1` + standard OpenAI JSONL). | Web · API · CLI |
 | **Datasets, Versioning & Lineage** | Folder tree with inherited ACLs & sibling isolation; CSV/JSONL pre-annotation import (with multi-audio `split` + local S3 media binding); same-template data regression; 3-layer SHA-256 content hashing; immutable `train` / `test` versions with `v1 → v2` derivation & split-overlap guards; **cross-module Lineage viewer**; reverse-mapped CSV/JSONL training exports with signed download URLs. | Web · API · CLI |
 | **Argo Runners, Models & Evaluations** | Full-page visual **Argo DAG Designer** (supporting arbitrary fan-out branching & fan-in merging, cycle prevention, pinned `@sha256` digests, and dynamic parameter schemas); pinned Model Registry; evaluation runs bound to frozen test versions (`v1`), real-time WebSocket Argo DAG viewer, per-sample WER/metrics drill-down, and bilingual (EN/ZH) report export. | Web · API · CLI |
-| **Background Jobs & Local Demo Skill** | PostgreSQL outbox + Taskiq Worker/Scheduler (with async export timeline drawer) and one-command idempotent demo data seeding via [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md). | API · Worker · Web |
+| **Background Jobs & Async Exports** | PostgreSQL outbox + Taskiq Worker/Scheduler, unified real-time async job timeline (`/jobs/ws` + toast alerts), async ZIP exports with optional media attachments (Project Download/Migrate & Dataset Version), and idempotent demo seeding via [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md). | API · Worker · Web · CLI |
 
 ### 🚧 In Progress / Planned Next
 
-- [ ] **Production Argo & External S3 Deployment**: Helm / K8s deployment manifests for connecting a live Argo Workflows cluster (`CEDAR_ARGO_MODE=http`) and external S3/MinIO object storage *(local development currently defaults to local filesystem S3 & deterministic in-process Argo simulator)*.
-- [ ] **Account Onboarding & Enterprise Auth**: One-time invite / password-reset tokens and optional OIDC/SSO integration.
+- [ ] **Kubernetes / Helm Production Manifests**: Turnkey Helm charts for connecting external Argo Workflows clusters (`CEDAR_ARGO_MODE=http`, HTTP client & `WorkflowTemplate` sync already implemented) and external S3/MinIO object storage (`S3ObjectStorage` AWS SigV4 backend already implemented).
+- [ ] **Enterprise OIDC / SSO Integration**: External identity provider integration beyond built-in Argon2id accounts and one-time invite / password-reset tokens.
 - [ ] **Large-Scale Performance Benchmarks**: Automated browser stress tests for large branching dialogue graphs and high-volume batch imports.
 - [ ] **Extended Evaluation Metrics & Custom Scorers**: Additional built-in scorer templates beyond ASR WER and Dialogue benchmarks.
 

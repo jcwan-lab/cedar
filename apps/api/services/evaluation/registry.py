@@ -7,7 +7,9 @@ from uuid import UUID
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from apps.api.core.argo import get_argo_client
 from apps.api.core.errors import EvaluationError, TemplateError
+from apps.api.core.settings import get_settings
 from apps.api.db.models.evaluation import Model, ModelVersion, Runner, RunnerVersion
 from apps.api.db.models.templates import Template
 from apps.api.enums.evaluation import (
@@ -269,6 +271,14 @@ def publish_runner_version(
             "Runner WorkflowTemplate failed pre-publish lint validation",
             details=[{"message": e} for e in lint_errors],
         )
+
+    if get_settings().argo.mode == "http":
+        template_doc = dict(rv.workflow_template_spec or {})
+        meta = dict(template_doc.get("metadata") or {})
+        meta["name"] = rv.workflow_template_name
+        meta["namespace"] = rv.namespace
+        template_doc["metadata"] = meta
+        get_argo_client().upsert_workflow_template(rv.namespace, template_doc)
 
     rv.image_digests = image_digests
     rv.spec_digest = spec_digest

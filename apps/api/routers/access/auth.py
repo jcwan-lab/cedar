@@ -7,11 +7,18 @@ from apps.api.core.deps import CSRF_COOKIE_NAME, SESSION_COOKIE_NAME, get_curren
 from apps.api.core.settings import get_settings
 from apps.api.db.session import get_db
 from apps.api.enums.access import ClientType
-from apps.api.schemas.access import AuthSessionResponse, LoginRequest, SwitchWorkspaceRequest
+from apps.api.schemas.access import (
+    AuthSessionResponse,
+    LoginRequest,
+    RedeemTokenRequest,
+    SwitchWorkspaceRequest,
+    UserProfile,
+)
 from apps.api.services.access import (
     AuthenticatedContext,
     get_session_summary,
     login_local_user,
+    redeem_one_time_token,
     revoke_session,
     switch_active_workspace,
 )
@@ -96,3 +103,11 @@ def post_switch_workspace(
     db: Annotated[Session, Depends(get_db)],
 ) -> AuthSessionResponse:
     return switch_active_workspace(db, auth, payload.workspace_id)
+
+
+@router.post("/redeem-token", response_model=UserProfile)
+def post_redeem_token(
+    payload: RedeemTokenRequest,
+    db: Annotated[Session, Depends(get_db)],
+) -> UserProfile:
+    return redeem_one_time_token(db, raw_token=payload.token, new_password=payload.new_password)

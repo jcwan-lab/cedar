@@ -9,6 +9,9 @@ from apps.api.db.session import get_db
 from apps.api.schemas.access import (
     CreateUserRequest,
     CreateWorkspaceRequest,
+    InviteUserRequest,
+    IssueResetTokenRequest,
+    OneTimeTokenResponse,
     ResetPasswordRequest,
     UserProfile,
     WorkspaceResponse,
@@ -19,6 +22,8 @@ from apps.api.services.access import (
     create_user,
     create_workspace,
     deactivate_user,
+    invite_user,
+    issue_password_reset_token,
     list_users,
     list_workspaces,
     reset_user_password,
@@ -48,6 +53,37 @@ def post_create_user(
         username=payload.username,
         password=payload.password,
         is_platform_admin=payload.is_platform_admin,
+    )
+
+
+@router.post("/users/invite", response_model=OneTimeTokenResponse, status_code=status.HTTP_201_CREATED)
+def post_invite_user(
+    payload: InviteUserRequest,
+    auth: Annotated[AuthenticatedContext, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> OneTimeTokenResponse:
+    return invite_user(
+        db=db,
+        actor_user_id=auth.user.id,
+        username=payload.username,
+        is_platform_admin=payload.is_platform_admin,
+        ttl_minutes=payload.ttl_minutes,
+    )
+
+
+@router.post("/users/{user_id}/reset-token", response_model=OneTimeTokenResponse, status_code=status.HTTP_201_CREATED)
+def post_issue_reset_token(
+    user_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(require_platform_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    payload: IssueResetTokenRequest | None = None,
+) -> OneTimeTokenResponse:
+    ttl_minutes = payload.ttl_minutes if payload is not None else 60
+    return issue_password_reset_token(
+        db=db,
+        actor_user_id=auth.user.id,
+        target_user_id=user_id,
+        ttl_minutes=ttl_minutes,
     )
 
 

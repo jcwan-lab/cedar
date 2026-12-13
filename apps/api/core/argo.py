@@ -4,9 +4,12 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 from typing import Any, Protocol
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 from uuid import uuid4
+
+try:
+    import httpx
+except ImportError:  # pragma: no cover - project installs httpx2
+    import httpx2 as httpx
 
 from apps.api.core.settings import get_settings
 from apps.api.core.storage import get_object_storage
@@ -15,6 +18,8 @@ from packages.contracts.evaluation import (
     WER_CALCULATOR_VERSION,
     compute_asr_wer,
 )
+
+_STRUCTURAL_NODE_TYPES = {"DAG", "Steps", "StepGroup"}
 
 
 @dataclass
@@ -32,14 +37,40 @@ class ArgoClient(Protocol):
     def get_workflow(self, namespace: str, name: str) -> ArgoWorkflowState | None: ...
     def submit_workflow(self, namespace: str, manifest: dict[str, Any]) -> ArgoWorkflowState: ...
     def terminate_workflow(self, namespace: str, name: str) -> ArgoWorkflowState | None: ...
+    def upsert_workflow_template(self, namespace: str, spec: dict[str, Any]) -> dict[str, Any]: ...
+    def get_pod_logs(
+        self,
+        namespace: str,
+        workflow_name: str,
+        pod_name: str,
+        container: str = "main",
+    ) -> list[str]: ...
+    def retry_workflow(
+        self,
+        namespace: str,
+        name: str,
+        *,
+        restart_successful: bool = False,
+        node_field_selector: str | None = None,
+        parameters: dict[str, Any] | None = None,
+    ) -> ArgoWorkflowState | None: ...
 
 
 class HttpArgoClient:
-    """Real Argo Server REST API client (argoproj.io/v1alpha1)."""
+    """Real Argo Server REST API client (argoproj.io/v1alpha1) backed by httpx."""
 
-    def __init__(self, server_url: str, token: str | None = None) -> None:
+    def __init__(
+        self,
+        server_url: str,
+        token: str | None = None,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        timeout: float = 15.0,
+    ) -> None:
         self.server_url = server_url.rstrip("/")
         self.token = token
+        self._transport = transport
+        self._timeout = timeout
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
@@ -47,35 +78,82 @@ class HttpArgoClient:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
-    def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any] | None:
-        data = json.dumps(body).encode("utf-8") if body is not None else None
-        req = Request(f"{self.server_url}{path}", data=data, headers=self._headers(), method=method)
-        try:
-            with urlopen(req, timeout=15) as resp:  # noqa: S310
-                return json.loads(resp.read().decode("utf-8"))
-        except HTTPError as err:
-            if err.code == 404:
-                return None
-            raise
+    def _client(self) -> httpx.Client:
+        return httpx.Client(transport=self._transport, timeout=self._timeout)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        params: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
+        url = f"{self.server_url}{path}"
+        with self._client() as client:
+            resp = client.request(
+                method,
+                url,
+                json=body,
+                params=params,
+                headers=self._headers(),
+            )
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        if not resp.content:
+            return {}
+        return resp.json()
 
     @staticmethod
     def _parse(doc: dict[str, Any]) -> ArgoWorkflowState:
         meta = doc.get("metadata") or {}
         status = doc.get("status") or {}
-        nodes = status.get("nodes") or {}
-        diags = [
-            {
-                "id": str(nid),
-                "node": n.get("displayName") or nid,
-                "phase": n.get("phase") or "Pending",
-                "dependencies": list(n.get("children") or []),
-                "message": n.get("message") or "",
-                "started_at": n.get("startedAt"),
-                "finished_at": n.get("finishedAt"),
-            }
-            for nid, n in nodes.items()
-            if isinstance(n, dict)
-        ]
+        raw_nodes = status.get("nodes") or {}
+        dict_nodes: dict[str, dict[str, Any]] = {
+            str(nid): n for nid, n in raw_nodes.items() if isinstance(n, dict)
+        }
+
+        has_non_structural = any(
+            str(n.get("type") or "") not in _STRUCTURAL_NODE_TYPES for n in dict_nodes.values()
+        )
+        id_to_name: dict[str, str] = {
+            nid: str(n.get("displayName") or nid) for nid, n in dict_nodes.items()
+        }
+
+        # Invert outgoing `children` edges into incoming upstream `dependencies`.
+        upstream_by_id: dict[str, list[str]] = {nid: [] for nid in dict_nodes}
+        for nid, n in dict_nodes.items():
+            node_type = str(n.get("type") or "")
+            if has_non_structural and node_type in _STRUCTURAL_NODE_TYPES:
+                continue
+            parent_name = id_to_name[nid]
+            for child_id in n.get("children") or []:
+                cid = str(child_id)
+                if cid in upstream_by_id and parent_name not in upstream_by_id[cid]:
+                    upstream_by_id[cid].append(parent_name)
+
+        diags: list[dict[str, Any]] = []
+        for nid, n in dict_nodes.items():
+            node_type = str(n.get("type") or "")
+            if has_non_structural and node_type in _STRUCTURAL_NODE_TYPES:
+                continue
+            deps = list(upstream_by_id.get(nid, []))
+            for raw_dep in n.get("dependencies") or []:
+                dep_name = id_to_name.get(str(raw_dep), str(raw_dep))
+                if dep_name not in deps:
+                    deps.append(dep_name)
+            diags.append(
+                {
+                    "id": nid,
+                    "node": id_to_name[nid],
+                    "phase": n.get("phase") or "Pending",
+                    "dependencies": deps,
+                    "message": n.get("message") or "",
+                    "started_at": n.get("startedAt"),
+                    "finished_at": n.get("finishedAt"),
+                }
+            )
+
         return ArgoWorkflowState(
             name=str(meta.get("name") or ""),
             namespace=str(meta.get("namespace") or ""),
@@ -99,6 +177,95 @@ class HttpArgoClient:
         doc = self._request("PUT", f"/api/v1/workflows/{namespace}/{name}/terminate", {})
         return self._parse(doc) if doc is not None else None
 
+    def upsert_workflow_template(self, namespace: str, spec: dict[str, Any]) -> dict[str, Any]:
+        template_doc = json.loads(json.dumps(spec))
+        meta = dict(template_doc.get("metadata") or {})
+        name = str(meta.get("name") or "").strip()
+        if not name:
+            raise ValueError("WorkflowTemplate spec must include metadata.name")
+        meta["namespace"] = namespace
+        template_doc["metadata"] = meta
+
+        existing = self._request("GET", f"/api/v1/workflow-templates/{namespace}/{name}")
+        if existing is not None:
+            existing_rv = (existing.get("metadata") or {}).get("resourceVersion")
+            if existing_rv:
+                template_doc["metadata"]["resourceVersion"] = existing_rv
+            updated = self._request(
+                "PUT",
+                f"/api/v1/workflow-templates/{namespace}/{name}",
+                {"template": template_doc},
+            )
+            assert updated is not None
+            return updated
+
+        created = self._request(
+            "POST",
+            f"/api/v1/workflow-templates/{namespace}",
+            {"template": template_doc},
+        )
+        assert created is not None
+        return created
+
+    def get_pod_logs(
+        self,
+        namespace: str,
+        workflow_name: str,
+        pod_name: str,
+        container: str = "main",
+    ) -> list[str]:
+        url = f"{self.server_url}/api/v1/workflows/{namespace}/{workflow_name}/log"
+        headers = {"Accept": "application/json, text/plain"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        with self._client() as client:
+            resp = client.get(
+                url,
+                params={"podName": pod_name, "logOptions.container": container},
+                headers=headers,
+            )
+        if resp.status_code == 404:
+            return []
+        resp.raise_for_status()
+        lines: list[str] = []
+        for raw_line in resp.text.splitlines():
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            try:
+                parsed = json.loads(stripped)
+                if isinstance(parsed, dict) and isinstance(parsed.get("result"), dict) and "content" in parsed["result"]:
+                    lines.append(str(parsed["result"]["content"]))
+                    continue
+            except ValueError:
+                pass
+            lines.append(raw_line)
+        return lines
+
+    def retry_workflow(
+        self,
+        namespace: str,
+        name: str,
+        *,
+        restart_successful: bool = False,
+        node_field_selector: str | None = None,
+        parameters: dict[str, Any] | None = None,
+    ) -> ArgoWorkflowState | None:
+        body: dict[str, Any] = {
+            "name": name,
+            "namespace": namespace,
+            "restartSuccessful": restart_successful,
+        }
+        if node_field_selector:
+            body["nodeFieldSelector"] = node_field_selector
+        if parameters:
+            body["parameters"] = [
+                f"{k}={v if isinstance(v, str) else json.dumps(v, sort_keys=True, ensure_ascii=False)}"
+                for k, v in sorted(parameters.items())
+            ]
+        doc = self._request("PUT", f"/api/v1/workflows/{namespace}/{name}/retry", body)
+        return self._parse(doc) if doc is not None else None
+
 
 class LocalSimulatedArgoClient:
     """Deterministic in-process Argo WorkflowTemplate executor backed by LocalFilesystemS3Storage.
@@ -109,12 +276,14 @@ class LocalSimulatedArgoClient:
 
     def __init__(self) -> None:
         self._workflows: dict[tuple[str, str], ArgoWorkflowState] = {}
+        self._templates: dict[tuple[str, str], dict[str, Any]] = {}
         self.submit_call_count: int = 0
         self.drop_prediction_keys: set[str] = set()
         self.hold_in_phase: str | None = None
 
     def reset(self) -> None:
         self._workflows.clear()
+        self._templates.clear()
         self.submit_call_count = 0
         self.drop_prediction_keys.clear()
         self.hold_in_phase = None
@@ -124,6 +293,33 @@ class LocalSimulatedArgoClient:
         self._workflows.pop((namespace, name), None)
 
     def get_workflow(self, namespace: str, name: str) -> ArgoWorkflowState | None:
+        return self._workflows.get((namespace, name))
+
+    def upsert_workflow_template(self, namespace: str, spec: dict[str, Any]) -> dict[str, Any]:
+        name = str((spec.get("metadata") or {}).get("name") or "unnamed")
+        self._templates[(namespace, name)] = dict(spec)
+        return dict(spec)
+
+    def get_pod_logs(
+        self,
+        namespace: str,
+        workflow_name: str,
+        pod_name: str,
+        container: str = "main",
+    ) -> list[str]:
+        _ = (namespace, workflow_name, pod_name, container)
+        return []
+
+    def retry_workflow(
+        self,
+        namespace: str,
+        name: str,
+        *,
+        restart_successful: bool = False,
+        node_field_selector: str | None = None,
+        parameters: dict[str, Any] | None = None,
+    ) -> ArgoWorkflowState | None:
+        _ = (restart_successful, node_field_selector, parameters)
         return self._workflows.get((namespace, name))
 
     def submit_workflow(self, namespace: str, manifest: dict[str, Any]) -> ArgoWorkflowState:

@@ -1,5 +1,7 @@
 """Package apps/cli into a standalone executable zipapp (cedar-cli.pyz)."""
 
+from __future__ import annotations
+
 from pathlib import Path
 import shutil
 import sys
@@ -17,6 +19,10 @@ def build_cli_zipapp(output_path: Path) -> Path:
         target_cli = stage / "apps" / "cli"
         target_cli.mkdir(parents=True)
         (stage / "apps" / "__init__.py").write_text("", encoding="utf-8")
+        (stage / "__main__.py").write_text(
+            "from apps.cli.__main__ import main\nraise SystemExit(main())\n",
+            encoding="utf-8",
+        )
 
         for py_file in CLI_DIR.rglob("*.py"):
             if py_file.name == Path(__file__).name or "__pycache__" in py_file.parts:
@@ -30,7 +36,6 @@ def build_cli_zipapp(output_path: Path) -> Path:
             stage,
             target=output_path,
             interpreter="/usr/bin/env python3",
-            main="apps.cli.__main__:main",
             compressed=True,
         )
     return output_path

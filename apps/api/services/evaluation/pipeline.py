@@ -2,12 +2,14 @@
 
 from datetime import datetime, timezone
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from apps.api.core.argo import HttpArgoClient, get_argo_client
 from apps.api.core.errors import EvaluationError
+from apps.api.core.storage import get_object_storage
 from apps.api.db.models.datasets import Dataset, DatasetVersion
 from apps.api.db.models.evaluation import EvaluationAttempt, EvaluationRun, RunnerVersion
 from apps.api.enums.evaluation import EvaluationErrorCode, EvaluationRunStatus
@@ -22,7 +24,7 @@ from apps.api.schemas.evaluation import (
 from apps.api.services.datasets.folders import assert_folder_access
 from apps.api.services.evaluation.reconcile import reconcile_evaluation_attempt, submit_evaluation_attempt
 from apps.api.services.evaluation.runs import to_run_response
-from packages.contracts.evaluation import build_argo_workflow_manifest
+from packages.contracts.evaluation import build_argo_workflow_manifest, build_deterministic_workflow_name
 
 TERMINAL_STATUSES = {
     EvaluationRunStatus.SUCCEEDED.value,
@@ -294,17 +296,21 @@ def get_workflow_yaml(
     attempt_id: UUID | None = None,
 ) -> ArgoWorkflowYamlResponse:
     """Assemble and return the full Argo Workflow YAML manifest for this evaluation attempt."""
-    run, ds_ver, _ds, runner_ver, attempt = _load_run_context(
+    run, _ds_ver, _ds, runner_ver, attempt = _load_run_context(
         db, workspace_id=workspace_id, user_id=user_id, run_id=run_id, attempt_id=attempt_id
     )
+    storage = get_object_storage()
+    run_manifest_uri = f"s3://{storage.bucket}/{attempt.run_manifest_storage_key}"
+    output_prefix_uri = f"s3://{storage.bucket}/{attempt.output_prefix}"
     manifest = build_argo_workflow_manifest(
         workflow_name=attempt.argo_workflow_name,
         namespace=attempt.argo_namespace,
         workflow_template_name=runner_ver.workflow_template_name,
-        run_id=str(run.id),
-        attempt_id=str(attempt.id),
-        dataset_manifest_digest=ds_ver.manifest_digest,
-        inputs=dict(run.inputs or {}),
+        run_id=run.id,
+        attempt_id=attempt.id,
+        run_manifest_uri=run_manifest_uri,
+        output_prefix=output_prefix_uri,
+        declared_inputs=dict(run.inputs or {}),
     )
     spec_section = dict(manifest.get("spec") or {})
     tpl_spec = dict(runner_ver.workflow_template_spec or {}).get("spec") or {}
@@ -365,10 +371,31 @@ def get_node_logs(
     message = str(diag.get("message") or "")
     started_at = diag.get("started_at") or (attempt.started_at.isoformat() if attempt.started_at else None)
     finished_at = diag.get("finished_at") or (attempt.finished_at.isoformat() if attempt.finished_at else None)
-    pod_name = f"{attempt.argo_workflow_name}-{node_name}"
+    pod_name = str(diag.get("pod_name") or f"{attempt.argo_workflow_name}-{node_name}")
+    live_pod_name = (
+        str(diag["id"])
+        if isinstance(diag.get("id"), str) and str(diag["id"]).startswith(attempt.argo_workflow_name)
+        else pod_name
+    )
+
+    live_logs: list[str] = []
+    if attempt.argo_workflow_uid:
+        argo = get_argo_client()
+        if hasattr(argo, "get_pod_logs"):
+            try:
+                live_logs = argo.get_pod_logs(
+                    attempt.argo_namespace,
+                    attempt.argo_workflow_name,
+                    live_pod_name,
+                    container="main",
+                )
+            except Exception:
+                live_logs = []
 
     raw_logs = diag.get("logs")
-    if isinstance(raw_logs, list) and raw_logs:
+    if live_logs:
+        logs = [str(line) for line in live_logs]
+    elif isinstance(raw_logs, list) and raw_logs:
         logs = [str(line) for line in raw_logs]
     else:
         ts_start = started_at or _utcnow().isoformat()
@@ -436,17 +463,62 @@ def retry_evaluation_node(
         merged_inputs.update(parameters)
         run.inputs = merged_inputs
 
-    next_attempt_num = prev_attempt.attempt_number + 1
-    new_wf_name = f"eval-{str(run.id)[:12]}-a{next_attempt_num}"
     selector = node_field_selector or f"name={node_name}"
+    argo = get_argo_client()
+    if isinstance(argo, HttpArgoClient) and prev_attempt.argo_workflow_uid:
+        retried_state = argo.retry_workflow(
+            prev_attempt.argo_namespace,
+            prev_attempt.argo_workflow_name,
+            restart_successful=restart_successful,
+            node_field_selector=selector,
+            parameters=parameters,
+        )
+        if retried_state is not None:
+            prev_attempt.argo_workflow_uid = retried_state.uid or prev_attempt.argo_workflow_uid
+            prev_attempt.argo_phase = retried_state.phase
+            prev_attempt.node_diagnostics = retried_state.node_diagnostics
+            prev_attempt.error_code = None
+            prev_attempt.error_message = None
+            prev_attempt.finished_at = None
+            prev_attempt.status = (
+                EvaluationRunStatus.RUNNING.value
+                if retried_state.phase == "Running"
+                else EvaluationRunStatus.SUBMITTED.value
+            )
+            run.status = prev_attempt.status
+            run.updated_at = now
+            db.commit()
+            return build_pipeline_snapshot(
+                db,
+                workspace_id=workspace_id,
+                user_id=actor_user_id,
+                run_id=run.id,
+                attempt_id=prev_attempt.id,
+                event_type="pipeline_snapshot",
+            )
+
+    prev_max = db.scalar(
+        select(func.max(EvaluationAttempt.attempt_number)).where(EvaluationAttempt.run_id == run.id)
+    ) or prev_attempt.attempt_number
+    next_attempt_num = prev_max + 1
+    new_attempt_id = uuid4()
+    new_wf_name = build_deterministic_workflow_name(new_attempt_id, next_attempt_num)
+    manifest_key = (
+        prev_attempt.run_manifest_storage_key
+        or f"workspaces/{workspace_id}/evaluations/{run.id}/input.json"
+    )
+    output_prefix = f"workspaces/{workspace_id}/evaluations/{run.id}/attempt-{next_attempt_num}/"
 
     new_attempt = EvaluationAttempt(
+        id=new_attempt_id,
         workspace_id=workspace_id,
         run_id=run.id,
         attempt_number=next_attempt_num,
         status=EvaluationRunStatus.QUEUED.value,
         argo_namespace=prev_attempt.argo_namespace,
         argo_workflow_name=new_wf_name,
+        run_manifest_storage_key=manifest_key,
+        output_prefix=output_prefix,
         node_diagnostics=[
             {
                 "id": node_name,

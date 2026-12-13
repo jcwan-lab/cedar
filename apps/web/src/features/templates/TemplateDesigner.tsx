@@ -230,12 +230,143 @@ interface CanvasField {
   visibleWhenValue: string;
 }
 
+export interface TemplateDesignerInitialDraft {
+  mode: "create" | "edit_draft" | "new_version";
+  templateId?: string;
+  versionId?: string;
+  versionNumber?: number;
+  name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+  annotation_schema: Record<string, unknown>;
+  ui_schema: Record<string, unknown>;
+}
+
 interface TemplateDesignerProps {
   locale: Locale;
   saving: boolean;
   error: string | null;
+  initialDraft?: TemplateDesignerInitialDraft | null;
   onCancel: () => void;
   onSave: (payload: CreateTemplatePayload) => Promise<void>;
+}
+
+function hydrateCanvasFieldsFromDraft(draft: TemplateDesignerInitialDraft, isZh: boolean): CanvasField[] {
+  const inputProps = (draft.input_schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
+  const inputReq = new Set(
+    Array.isArray(draft.input_schema?.required)
+      ? draft.input_schema.required.filter((k): k is string => typeof k === "string")
+      : [],
+  );
+  const annProps = (draft.annotation_schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
+  const annReq = new Set(
+    Array.isArray(draft.annotation_schema?.required)
+      ? draft.annotation_schema.required.filter((k): k is string => typeof k === "string")
+      : [],
+  );
+
+  const uiItems = Array.isArray(draft.ui_schema?.items)
+    ? (draft.ui_schema.items as Array<Record<string, unknown>>)
+    : [];
+
+  const fields: CanvasField[] = [];
+  const seen = new Set<string>();
+
+  function resolvePaletteDef(
+    zone: "input" | "annotation",
+    component: string | undefined,
+    schemaDef: Record<string, unknown> | undefined,
+  ): PaletteDefinition {
+    if (component) {
+      const exact = PALETTE.find(p => p.zone === zone && p.component === component);
+      if (exact) return exact;
+    }
+    const schemaType = String(schemaDef?.type ?? "string");
+    if (zone === "input") {
+      if (schemaType === "array") return PALETTE.find(p => p.kind === "input_audio_list") ?? PALETTE[0];
+      if (schemaType === "object") return PALETTE.find(p => p.kind === "input_audio") ?? PALETTE[0];
+      return PALETTE.find(p => p.kind === "input_text") ?? PALETTE[0];
+    }
+    if (schemaType === "boolean") return PALETTE.find(p => p.kind === "ann_boolean") ?? PALETTE[5];
+    if (schemaType === "number" || schemaType === "integer") return PALETTE.find(p => p.kind === "ann_number") ?? PALETTE[5];
+    if (schemaType === "array") {
+      const itemsObj = schemaDef?.items as Record<string, unknown> | undefined;
+      if (Array.isArray(itemsObj?.enum)) return PALETTE.find(p => p.kind === "ann_multi_choice") ?? PALETTE[5];
+      return PALETTE.find(p => p.kind === "ann_asr") ?? PALETTE[5];
+    }
+    if (schemaType === "object") return PALETTE.find(p => p.kind === "ann_json") ?? PALETTE[5];
+    if (Array.isArray(schemaDef?.enum)) return PALETTE.find(p => p.kind === "ann_choice") ?? PALETTE[5];
+    return PALETTE.find(p => p.kind === "ann_transcript") ?? PALETTE[5];
+  }
+
+  uiItems.forEach((item, idx) => {
+    const rawField = typeof item.field === "string" ? item.field : "";
+    const zone: "input" | "annotation" = rawField.startsWith("input.") ? "input" : "annotation";
+    const fieldKey = rawField.includes(".") ? rawField.split(".").slice(1).join(".") : rawField || `field_${idx + 1}`;
+    const schemaDef = zone === "input" ? inputProps[fieldKey] : annProps[fieldKey];
+    const reqSet = zone === "input" ? inputReq : annReq;
+    const def = resolvePaletteDef(zone, typeof item.component === "string" ? item.component : undefined, schemaDef);
+    const itemsObj = schemaDef?.items as Record<string, unknown> | undefined;
+    const opts = Array.isArray(item.options)
+      ? item.options.map(String)
+      : Array.isArray(schemaDef?.enum)
+        ? schemaDef.enum.map(String)
+        : Array.isArray(itemsObj?.enum)
+          ? itemsObj.enum.map(String)
+          : [];
+    const vis = item.visible_when && typeof item.visible_when === "object"
+      ? (item.visible_when as Record<string, unknown>)
+      : null;
+
+    seen.add(`${zone}.${fieldKey}`);
+    fields.push({
+      id: `fld-init-${idx}-${fieldKey}`,
+      kind: def.kind,
+      zone,
+      component: typeof item.component === "string" ? item.component : def.component,
+      schemaType: (typeof schemaDef?.type === "string" ? schemaDef.type : def.schemaType) as CanvasField["schemaType"],
+      fieldKey,
+      label: typeof item.label === "string" && item.label.trim() ? item.label : fieldKey,
+      placeholder: typeof item.placeholder === "string" ? item.placeholder : "",
+      required: reqSet.has(fieldKey),
+      options: opts,
+      visibleWhenField: typeof vis?.field === "string" ? vis.field : "",
+      visibleWhenValue: vis?.value !== undefined && vis?.value !== null ? String(vis.value) : "",
+    });
+  });
+
+  // Append any schema properties not explicitly listed in ui_schema.items
+  const extraEntries: Array<["input" | "annotation", string, Record<string, unknown>]> = [
+    ...Object.entries(inputProps).map(([k, v]) => ["input", k, v] as ["input", string, Record<string, unknown>]),
+    ...Object.entries(annProps).map(([k, v]) => ["annotation", k, v] as ["annotation", string, Record<string, unknown>]),
+  ];
+  extraEntries.forEach(([zone, fieldKey, schemaDef], idx) => {
+    if (seen.has(`${zone}.${fieldKey}`)) return;
+    const def = resolvePaletteDef(zone, undefined, schemaDef);
+    const reqSet = zone === "input" ? inputReq : annReq;
+    const itemsObj = schemaDef?.items as Record<string, unknown> | undefined;
+    const opts = Array.isArray(schemaDef?.enum)
+      ? schemaDef.enum.map(String)
+      : Array.isArray(itemsObj?.enum)
+        ? itemsObj.enum.map(String)
+        : [];
+    fields.push({
+      id: `fld-extra-${idx}-${fieldKey}`,
+      kind: def.kind,
+      zone,
+      component: def.component,
+      schemaType: (typeof schemaDef?.type === "string" ? schemaDef.type : def.schemaType) as CanvasField["schemaType"],
+      fieldKey,
+      label: typeof schemaDef?.title === "string" ? schemaDef.title : (isZh ? def.labelZh : fieldKey),
+      placeholder: "",
+      required: reqSet.has(fieldKey),
+      options: opts,
+      visibleWhenField: "",
+      visibleWhenValue: "",
+    });
+  });
+
+  return fields;
 }
 
 function createFieldFromDef(def: PaletteDefinition, existingKeys: Set<string>, isZh: boolean): CanvasField {
@@ -261,19 +392,32 @@ function createFieldFromDef(def: PaletteDefinition, existingKeys: Set<string>, i
   };
 }
 
-export function TemplateDesigner({ locale, saving, error, onCancel, onSave }: TemplateDesignerProps) {
+export function TemplateDesigner({
+  locale,
+  saving,
+  error,
+  initialDraft = null,
+  onCancel,
+  onSave,
+}: TemplateDesignerProps) {
   const isZh = locale === "zh-CN";
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
+  const designerMode = initialDraft?.mode ?? "create";
+  const isVersionMode = designerMode === "edit_draft" || designerMode === "new_version";
+  const [name, setName] = useState(initialDraft?.name ?? "");
+  const [description, setDescription] = useState(initialDraft?.description ?? "");
   const [previewMode, setPreviewMode] = useState(false);
 
   const [fields, setFields] = useState<CanvasField[]>(() => {
+    if (initialDraft) {
+      const hydrated = hydrateCanvasFieldsFromDraft(initialDraft, isZh);
+      if (hydrated.length > 0) return hydrated;
+    }
     const used = new Set<string>();
-    const f1 = createFieldFromDef(PALETTE[2], used, isZh); // Multi-Audio
+    const f1 = createFieldFromDef(PALETTE[2], used, isZh); // Single Audio
     used.add(`${f1.zone}.${f1.fieldKey}`);
-    const f2 = createFieldFromDef(PALETTE[5], used, isZh); // Transcript
+    const f2 = createFieldFromDef(PALETTE[6], used, isZh); // Transcript
     used.add(`${f2.zone}.${f2.fieldKey}`);
-    const f3 = createFieldFromDef(PALETTE[6], used, isZh); // Single Choice
+    const f3 = createFieldFromDef(PALETTE[8], used, isZh); // Choice
     return [f1, f2, f3];
   });
   const [selectedId, setSelectedId] = useState<string>(() => fields[0]?.id ?? "");
@@ -434,8 +578,11 @@ export function TemplateDesigner({ locale, saving, error, onCancel, onSave }: Te
     for (const f of fields) {
       const cleanKey = f.fieldKey.trim() || f.id;
       const schemaDef: Record<string, unknown> = { type: f.schemaType };
-      if (f.component === "choice" && f.options.length > 0) {
+      if ((f.component === "choice" || f.component === "select") && f.options.length > 0) {
         schemaDef.enum = f.options;
+      }
+      if (f.component === "multi_choice" && f.options.length > 0) {
+        schemaDef.items = { type: "string", enum: f.options };
       }
       if (f.zone === "input") {
         inputProps[cleanKey] = schemaDef;
@@ -570,16 +717,32 @@ export function TemplateDesigner({ locale, saving, error, onCancel, onSave }: Te
           </Button>
           <Input
             value={name}
+            disabled={isVersionMode}
             onChange={e => setName(e.target.value)}
             placeholder={isZh ? "输入模板名称（如：多轨音频质检模板）" : "Template name (e.g. Multi-Audio QA)"}
             className="w-64 font-semibold"
           />
           <Input
             value={description}
+            disabled={isVersionMode}
             onChange={e => setDescription(e.target.value)}
             placeholder={isZh ? "简要说明（可选）" : "Short description (optional)"}
             className="w-64"
           />
+          {designerMode === "edit_draft" && (
+            <Chip size="sm" variant="soft" color="warning">
+              {isZh
+                ? `编辑草稿 v${initialDraft?.versionNumber ?? 1}`
+                : `Editing Draft v${initialDraft?.versionNumber ?? 1}`}
+            </Chip>
+          )}
+          {designerMode === "new_version" && (
+            <Chip size="sm" variant="soft" color="accent">
+              {isZh
+                ? `派生新版本 (基于 v${initialDraft?.versionNumber ?? 1})`
+                : `New Version (from v${initialDraft?.versionNumber ?? 1})`}
+            </Chip>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -617,7 +780,21 @@ export function TemplateDesigner({ locale, saving, error, onCancel, onSave }: Te
             onPress={() => void handleSaveClick()}
           >
             <Save className="h-3.5 w-3.5" />
-            {saving ? (isZh ? "保存中..." : "Saving...") : isZh ? "保存模板草稿" : "Save Draft"}
+            {saving
+              ? isZh
+                ? "保存中..."
+                : "Saving..."
+              : designerMode === "edit_draft"
+                ? isZh
+                  ? "更新草稿版本"
+                  : "Update Draft"
+                : designerMode === "new_version"
+                  ? isZh
+                    ? "保存为新版本草稿"
+                    : "Create New Version"
+                  : isZh
+                    ? "保存模板草稿"
+                    : "Save Draft"}
           </Button>
         </div>
       </div>
@@ -875,7 +1052,9 @@ export function TemplateDesigner({ locale, saving, error, onCancel, onSave }: Te
                 </Switch>
               </div>
 
-              {(selectedField.component === "choice" || selectedField.component === "multi_choice") && (
+              {(selectedField.component === "choice" ||
+                selectedField.component === "select" ||
+                selectedField.component === "multi_choice") && (
                 <div className="space-y-2 rounded-xl border border-cedar-separator bg-cedar-bg p-3">
                   <div className="text-xs font-semibold text-cedar-muted">{isZh ? "选项列表" : "Options"}</div>
                   <div className="flex flex-wrap gap-1.5">

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Button, Card, Chip, Input } from "@heroui/react";
-import { Globe, Lock, User } from "lucide-react";
+import { Globe, Lock, Terminal, User } from "lucide-react";
 import type { ConnectionState, Locale } from "../../core/enums";
 import type { AppMessages } from "../../core/i18n/messages";
 
@@ -12,6 +12,7 @@ interface LoginPageProps {
   submitting: boolean;
   onLocaleChange: (locale: Locale) => void;
   onSubmit: (username: string, password: string) => void;
+  onOpenCli?: () => void;
 }
 
 export function LoginPage({
@@ -22,6 +23,7 @@ export function LoginPage({
   submitting,
   onLocaleChange,
   onSubmit,
+  onOpenCli,
 }: LoginPageProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -119,9 +121,21 @@ export function LoginPage({
             </Button>
           </form>
 
-          <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-cedar-subtle">
-            <Globe className="h-3.5 w-3.5" />
-            <span>{isZh ? "数据整理 · 版本管理 · 原生 Argo 模型评估" : "Curation · Versioning · Native Argo Evaluation"}</span>
+          <div className="mt-5 flex flex-col items-center gap-2 text-[11px] text-cedar-subtle">
+            <div className="flex items-center justify-center gap-1.5">
+              <Globe className="h-3.5 w-3.5" />
+              <span>{isZh ? "数据整理 · 版本管理 · 原生 Argo 模型评估" : "Curation · Versioning · Native Argo Evaluation"}</span>
+            </div>
+            {onOpenCli && (
+              <button
+                type="button"
+                onClick={onOpenCli}
+                className="inline-flex items-center gap-1.5 font-medium text-cedar-primary hover:underline"
+              >
+                <Terminal className="h-3.5 w-3.5" />
+                {isZh ? "免登录访问 CLI 客户端与文档 (/cli)" : "Open CLI Client & Docs without signing in (/cli)"}
+              </button>
+            )}
           </div>
         </Card.Content>
       </Card>

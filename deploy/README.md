@@ -57,14 +57,15 @@ docker compose -f compose.yaml -f deploy/compose.rabbitmq.yaml up --build --deta
 
 ## CLI 如何发布给用户？
 
-首版由 Web 服务直接分发。Compose 构建 Web 镜像时，从同一份代码中的 `apps/cli/__main__.py` 生成静态文件 `/downloads/cedar-cli.py`，随页面一起交给 Nginx。发布新版 Web 镜像即可更新页面和客户端，用户重新下载即可升级。下载使用站点本身的访问地址；数据集 bucket 和对象存储凭据专用于业务数据。Vite 开发服务器也提供同一下载路径。
+首版由 Web 服务直接分发。Compose 构建 Web 镜像时，基于同一份仓库中的 `apps/cli/`（打包规范与本地 `apps/cli/build_bundle.py` 一致）生成零第三方依赖的单文件 Python `zipapp` 静态产物 `/downloads/cedar-cli.pyz`，随页面一起交给 Nginx。发布新版 Web 镜像即可同步更新页面和客户端，用户重新下载即可升级；本地也可运行 `python3 apps/cli/build_bundle.py cedar-cli.pyz` 独立构建。下载使用站点本身的访问地址；数据集 bucket 和对象存储凭据专用于业务数据。Vite 开发服务器也提供同一下载路径。
 
-启动后打开 [CLI 下载与命令参考](http://127.0.0.1:8080/cli)。选择操作系统后，页面按当前站点生成命令。可在装有 Python 3.12 或 3.13 的机器上从 Compose 默认入口验证：
+启动后打开 [CLI 下载与命令参考](http://127.0.0.1:8080/cli)。选择操作系统后，页面按当前站点生成命令。可在装有 Python 3.9+（推荐 3.12 或 3.13）的机器上从 Compose 默认入口验证：
 
 ```sh
-curl -fsSLo cedar-cli.py http://127.0.0.1:8080/downloads/cedar-cli.py
-python3 cedar-cli.py --help
-python3 cedar-cli.py health --api-url http://127.0.0.1:8080
+curl -fsSLo cedar-cli.pyz http://127.0.0.1:8080/downloads/cedar-cli.pyz
+python3 cedar-cli.pyz --version
+python3 cedar-cli.pyz --help
+python3 cedar-cli.pyz health --api-url http://127.0.0.1:8080
 ```
 
 ## 后续部署计划

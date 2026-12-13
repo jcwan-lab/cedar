@@ -14,6 +14,11 @@ from apps.api.schemas.templates import (
     CreateProjectRequest,
     ProjectResponse,
 )
+from apps.api.schemas.workflow import (
+    ProjectDetailsResponse,
+    ProjectMetricsResponse,
+    ProjectOverviewResponse,
+)
 from apps.api.services.access import AuthenticatedContext, assert_workspace_module_access
 from apps.api.services.templates import (
     create_batch,
@@ -22,9 +27,6 @@ from apps.api.services.templates import (
     list_projects,
 )
 from apps.api.services.workflow.management import (
-    ProjectDetailsResponse,
-    ProjectMetricsResponse,
-    ProjectOverviewResponse,
     get_project_details,
     get_project_metrics,
     get_project_overview,

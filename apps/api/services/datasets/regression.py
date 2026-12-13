@@ -122,6 +122,36 @@ def get_dataset(db: Session, workspace_id: UUID, user_id: UUID, dataset_id: UUID
     return _to_dataset_response(db, ds)
 
 
+def move_dataset(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+    target_folder_id: UUID,
+) -> DatasetResponse:
+    """Move a dataset to another folder after verifying A2 access on both source and destination folders."""
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    target_folder = db.scalar(
+        select(DatasetFolder).where(
+            DatasetFolder.id == target_folder_id,
+            DatasetFolder.workspace_id == workspace_id,
+        )
+    )
+    if target_folder is None:
+        raise DatasetError(404, DatasetErrorCode.FOLDER_NOT_FOUND, "Target dataset folder not found")
+    assert_folder_access(db, workspace_id, user_id, target_folder.id)
+
+    if ds.folder_id != target_folder.id:
+        ds.folder_id = target_folder.id
+        db.commit()
+    return _to_dataset_response(db, ds)
+
+
 def regress_revisions(
     db: Session,
     *,

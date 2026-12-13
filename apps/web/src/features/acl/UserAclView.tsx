@@ -14,6 +14,7 @@ import {
   removeWorkspaceMember,
   revokeDatasetFolderMember,
   setWorkspaceMemberModules,
+  updateWorkspaceGroup,
   upsertWorkspaceMember,
   type WorkspaceGroupRecord,
   type WorkspaceMemberRecord,
@@ -63,10 +64,13 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
   const [pickedUserId, setPickedUserId] = useState("");
   const [pickedIsAdmin, setPickedIsAdmin] = useState(false);
 
-  // Create Group modal
+  // Create / Edit Group modal
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupDesc, setGroupDesc] = useState("");
+  const [editingGroup, setEditingGroup] = useState<WorkspaceGroupRecord | null>(null);
+  const [editGroupName, setEditGroupName] = useState("");
+  const [editGroupDesc, setEditGroupDesc] = useState("");
 
   // Folder grant state
   const [grantUserId, setGrantUserId] = useState("");
@@ -294,6 +298,17 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
                 </option>
               ))}
           </select>
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => {
+              setEditingGroup(g);
+              setEditGroupName(g.name);
+              setEditGroupDesc(g.description ?? "");
+            }}
+          >
+            {isZh ? "编辑" : "Edit"}
+          </Button>
           <Button
             size="sm"
             variant="secondary"
@@ -578,6 +593,52 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
           <div className="space-y-1">
             <label className="text-xs font-semibold text-cedar-muted">{isZh ? "描述" : "Description"}</label>
             <Input value={groupDesc} onChange={e => setGroupDesc(e.target.value)} placeholder={isZh ? "可选说明" : "Optional description"} className="w-full" />
+          </div>
+        </div>
+      </ModalDialog>
+      {/* Edit Group Modal */}
+      <ModalDialog
+        open={Boolean(editingGroup)}
+        title={isZh ? "编辑人员组" : "Edit Workspace Group"}
+        onClose={() => setEditingGroup(null)}
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onPress={() => setEditingGroup(null)}>
+              {isZh ? "取消" : "Cancel"}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isDisabled={!editGroupName.trim()}
+              onPress={() => {
+                if (!editingGroup) return;
+                void updateWorkspaceGroup(workspaceId, editingGroup.id, {
+                  name: editGroupName.trim(),
+                  description: editGroupDesc.trim(),
+                }).then(res => {
+                  if (!res.ok) {
+                    setError(res.error?.message ?? "Failed to update group");
+                    return;
+                  }
+                  setEditingGroup(null);
+                  setNotice(isZh ? `已更新人员组「${res.data.name}」` : `Updated group "${res.data.name}"`);
+                  return refresh();
+                });
+              }}
+            >
+              {isZh ? "保存" : "Save"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "人员组名称" : "Group Name"}</label>
+            <Input value={editGroupName} onChange={e => setEditGroupName(e.target.value)} className="w-full" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "说明" : "Description"}</label>
+            <Input value={editGroupDesc} onChange={e => setEditGroupDesc(e.target.value)} className="w-full" />
           </div>
         </div>
       </ModalDialog>

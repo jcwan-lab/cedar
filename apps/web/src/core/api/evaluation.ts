@@ -3,6 +3,7 @@ import type {
   ArgoNodeLogs,
   ArgoPipelineSnapshot,
   ArgoWorkflowYaml,
+  EvaluationCompareResult,
   EvaluationReport,
   EvaluationRunSummary,
   ModelSummary,
@@ -158,6 +159,20 @@ export function getEvaluationReport(
   const qs = attemptId ? `?attempt_id=${encodeURIComponent(attemptId)}` : "";
   return apiRequest<EvaluationReport>(
     `/api/workspaces/${workspaceId}/evaluations/${runId}/report${qs}`,
+  );
+}
+
+export function compareEvaluationRunsApi(
+  workspaceId: string,
+  leftRunId: string,
+  rightRunId: string,
+): Promise<ApiResult<EvaluationCompareResult>> {
+  const params = new URLSearchParams({
+    left_run_id: leftRunId,
+    right_run_id: rightRunId,
+  });
+  return apiRequest<EvaluationCompareResult>(
+    `/api/workspaces/${workspaceId}/evaluations/compare?${params.toString()}`,
   );
 }
 

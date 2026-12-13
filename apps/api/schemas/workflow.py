@@ -264,3 +264,114 @@ class MyTaskProjectResponse(CedarSchema):
     project_description: str
     roles: list[ProjectRole]
     batches: list[MyTaskBatchSummary]
+
+
+class BatchStepBrief(CedarSchema):
+    id: UUID
+    name: str
+    kind: str
+    step_order: int
+
+
+class ProjectBatchProgressResponse(CedarSchema):
+    batch_id: UUID
+    batch_name: str
+    template_version_id: UUID
+    total_items: int
+    ready_count: int
+    in_progress_count: int
+    submitted_count: int
+    accepted_count: int
+    returned_count: int
+    completion_rate: float
+    steps: list[BatchStepBrief]
+    created_at: datetime
+
+
+class ProjectOverviewResponse(CedarSchema):
+    project_id: UUID
+    project_name: str
+    total_batches: int
+    total_items: int
+    accepted_items: int
+    in_progress_items: int
+    returned_attempts: int
+    overall_completion_rate: float
+    batches: list[ProjectBatchProgressResponse]
+
+
+class ProjectTaskDetailRow(CedarSchema):
+    attempt_id: UUID
+    work_item_id: UUID
+    source_item_id: UUID
+    stable_sample_key: str
+    batch_id: UUID
+    batch_name: str
+    step_id: UUID
+    step_name: str
+    step_kind: str
+    round: int
+    status: str
+    assignee_user_id: UUID | None
+    assignee_username: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    return_reason: str | None
+    accepted_revision_id: UUID | None
+    input_payload: dict[str, Any]
+    annotation_payload: dict[str, Any]
+
+
+class ProjectDataWorkflowTrailEntry(CedarSchema):
+    attempt_id: UUID
+    step_id: UUID
+    step_name: str
+    step_kind: str
+    round: int
+    status: str
+    assignee_username: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    return_reason: str | None
+    submitted_revision_id: UUID | None
+
+
+class ProjectDataDetailRow(CedarSchema):
+    source_item_id: UUID
+    stable_sample_key: str
+    batch_id: UUID
+    batch_name: str
+    current_status: str
+    accepted_revision_id: UUID | None
+    input_payload: dict[str, Any]
+    latest_payload: dict[str, Any]
+    trail: list[ProjectDataWorkflowTrailEntry]
+
+
+class ProjectDetailsResponse(CedarSchema):
+    project_id: UUID
+    tasks: list[ProjectTaskDetailRow]
+    items: list[ProjectDataDetailRow]
+
+
+class ProjectMemberMetricRow(CedarSchema):
+    user_id: UUID
+    username: str
+    batch_id: UUID
+    batch_name: str
+    step_id: UUID
+    step_name: str
+    step_kind: str
+    claimed_count: int
+    submitted_count: int
+    accepted_count: int
+    returned_count: int
+    active_seconds: int
+    avg_seconds_per_submit: float
+
+
+class ProjectMetricsResponse(CedarSchema):
+    project_id: UUID
+    total_active_seconds: int
+    total_submitted: int
+    rows: list[ProjectMemberMetricRow]

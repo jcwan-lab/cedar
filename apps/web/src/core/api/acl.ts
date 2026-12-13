@@ -99,6 +99,17 @@ export function createWorkspaceGroup(
   });
 }
 
+export function updateWorkspaceGroup(
+  workspaceId: string,
+  groupId: string,
+  payload: { name?: string; description?: string },
+): Promise<ApiResult<WorkspaceGroupRecord>> {
+  return apiRequest<WorkspaceGroupRecord>(`/api/workspaces/${workspaceId}/groups/${groupId}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
 export function addWorkspaceGroupMember(
   workspaceId: string,
   groupId: string,

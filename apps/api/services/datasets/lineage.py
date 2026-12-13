@@ -15,6 +15,7 @@ from apps.api.db.models.datasets import (
     ExportRecord,
     VersionMember,
 )
+from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.evaluation import (
     EvaluationAttempt,
     EvaluationMetric,
@@ -37,7 +38,7 @@ from apps.api.schemas.datasets import (
     VersionMemberCountsResponse,
     VersionMemberDiffItemResponse,
 )
-from apps.api.services.datasets.folders import assert_folder_access
+from apps.api.services.datasets.folders import assert_folder_access, get_accessible_folder_ids
 
 
 def _build_folder_path(db: Session, workspace_id: UUID, folder_id: UUID) -> str:
@@ -370,6 +371,16 @@ def get_dataset_item_lineage(
         .order_by(DatasetVersion.version_number.asc())
     ).all()
 
+    rev_ids = [vm.accepted_revision_id for vm, _dv, _rev in rows]
+    graph_map: dict[UUID, dict[str, Any]] = (
+        {
+            g.revision_id: {"graph": dict(g.graph_snapshot)}
+            for g in db.scalars(select(GraphRevision).where(GraphRevision.revision_id.in_(rev_ids))).all()
+        }
+        if rev_ids
+        else {}
+    )
+
     memberships: list[ItemMembershipHistoryEntry] = []
     prev_digest: str | None = None
     for vm, dv, rev in rows:
@@ -380,6 +391,7 @@ def get_dataset_item_lineage(
         else:
             status_val = MemberDiffStatus.UNCHANGED
         prev_digest = vm.sample_digest
+        ann_payload = graph_map[rev.id] if rev.id in graph_map else dict(rev.payload or {})
         memberships.append(
             ItemMembershipHistoryEntry(
                 version_id=dv.id,
@@ -391,22 +403,28 @@ def get_dataset_item_lineage(
                 sample_digest=vm.sample_digest,
                 input_artifact_digest=vm.input_artifact_digest,
                 diff_status=status_val,
-                annotation_payload=dict(rev.payload or {}),
+                annotation_payload=ann_payload,
                 created_at=vm.created_at,
             )
         )
 
-    # Cross-dataset usage in this workspace
-    usage_rows = db.execute(
-        select(Dataset.id, Dataset.name, DatasetVersion.version_number)
-        .join(DatasetVersion, DatasetVersion.dataset_id == Dataset.id)
-        .join(VersionMember, VersionMember.version_id == DatasetVersion.id)
-        .where(
-            Dataset.workspace_id == workspace_id,
-            VersionMember.source_item_id == source_item_id,
-        )
-        .order_by(Dataset.name.asc(), DatasetVersion.version_number.asc())
-    ).all()
+    # Cross-dataset usage in this workspace (strictly filtered by caller's accessible folders)
+    accessible_folders = get_accessible_folder_ids(db, workspace_id, user_id)
+    usage_rows = (
+        db.execute(
+            select(Dataset.id, Dataset.name, DatasetVersion.version_number)
+            .join(DatasetVersion, DatasetVersion.dataset_id == Dataset.id)
+            .join(VersionMember, VersionMember.version_id == DatasetVersion.id)
+            .where(
+                Dataset.workspace_id == workspace_id,
+                Dataset.folder_id.in_(accessible_folders),
+                VersionMember.source_item_id == source_item_id,
+            )
+            .order_by(Dataset.name.asc(), DatasetVersion.version_number.asc())
+        ).all()
+        if accessible_folders
+        else []
+    )
     usage_map: dict[UUID, tuple[str, list[str]]] = {}
     for u_ds_id, u_ds_name, u_ver_num in usage_rows:
         if u_ds_id not in usage_map:

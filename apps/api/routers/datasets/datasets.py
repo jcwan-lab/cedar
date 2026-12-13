@@ -18,6 +18,7 @@ from apps.api.schemas.datasets import (
     DatasetVersionListItemResponse,
     DatasetVersionMembersPageResponse,
     DatasetVersionResponse,
+    MoveDatasetRequest,
     PublishDatasetVersionRequest,
     RegressRevisionsRequest,
 )
@@ -31,6 +32,7 @@ from apps.api.services.datasets import (
     list_dataset_version_members_with_diff,
     list_dataset_versions,
     list_datasets,
+    move_dataset,
     publish_dataset_version,
     regress_revisions,
 )
@@ -169,6 +171,24 @@ def get_dataset_detail(
 ) -> DatasetResponse:
     assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
     return get_dataset(db, workspace_id, auth.user.id, dataset_id)
+
+
+@router.post("/{dataset_id}/move", response_model=DatasetResponse)
+def post_move_dataset(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    payload: MoveDatasetRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return move_dataset(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
+        target_folder_id=payload.folder_id,
+    )
 
 
 @router.post("/{dataset_id}/regress", response_model=list[DatasetMemberResponse])

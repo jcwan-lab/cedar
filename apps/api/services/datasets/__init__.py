@@ -27,6 +27,7 @@ from apps.api.services.datasets.regression import (
     get_dataset_version,
     list_dataset_versions,
     list_datasets,
+    move_dataset,
     publish_dataset_version,
     regress_revisions,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "list_dataset_versions",
     "list_datasets",
     "list_export_records",
+    "move_dataset",
     "move_folder",
     "publish_dataset_version",
     "regress_revisions",

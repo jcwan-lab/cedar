@@ -3,6 +3,7 @@ import type {
   DatasetFolder,
   DatasetItemLineage,
   DatasetListResponse,
+  DatasetSummary,
   DatasetVersionLineage,
   DatasetVersionListItem,
   DatasetVersionMembersPage,
@@ -10,6 +11,7 @@ import type {
   ExportRecordSummary,
   MemberDiffStatus,
 } from "../types/datasets";
+import type { ImportedPreannotationItem, ImportPreannotationsPayload } from "../types/workflow";
 import { apiRequest, type ApiResult } from "./client";
 
 export function fetchDatasetFolders(workspaceId: string): Promise<ApiResult<DatasetFolder[]>> {
@@ -34,6 +36,28 @@ export function updateDatasetFolderApi(
   return apiRequest<DatasetFolder>(`/api/workspaces/${workspaceId}/dataset-folders/${folderId}`, {
     method: "PATCH",
     body: payload,
+  });
+}
+
+export function moveDatasetFolderApi(
+  workspaceId: string,
+  folderId: string,
+  newParentId: string | null,
+): Promise<ApiResult<DatasetFolder>> {
+  return apiRequest<DatasetFolder>(`/api/workspaces/${workspaceId}/dataset-folders/${folderId}/move`, {
+    method: "POST",
+    body: { new_parent_id: newParentId },
+  });
+}
+
+export function moveDatasetApi(
+  workspaceId: string,
+  datasetId: string,
+  folderId: string,
+): Promise<ApiResult<DatasetSummary>> {
+  return apiRequest<DatasetSummary>(`/api/workspaces/${workspaceId}/datasets/${datasetId}/move`, {
+    method: "POST",
+    body: { folder_id: folderId },
   });
 }
 
@@ -98,10 +122,25 @@ export function publishDatasetVersionApi(
   workspaceId: string,
   datasetId: string,
   purpose: DatasetPurpose,
+  options?: {
+    splitBatchId?: string | null;
+    parentVersionId?: string | null;
+    splitSeed?: number | null;
+  },
 ): Promise<ApiResult<DatasetVersionSummary>> {
+  const body: Record<string, unknown> = { purpose };
+  if (options?.splitBatchId && options.splitBatchId.trim()) {
+    body.split_batch_id = options.splitBatchId.trim();
+  }
+  if (options?.parentVersionId) {
+    body.parent_version_id = options.parentVersionId;
+  }
+  if (options?.splitSeed !== undefined && options.splitSeed !== null) {
+    body.split_seed = options.splitSeed;
+  }
   return apiRequest<DatasetVersionSummary>(
     `/api/workspaces/${workspaceId}/datasets/${datasetId}/versions`,
-    { method: "POST", body: { purpose } },
+    { method: "POST", body },
   );
 }
 
@@ -173,4 +212,18 @@ export function regressRevisionsToDatasetApi(
       idempotency_key: idempotencyKey,
     },
   });
+}
+
+export function importMappedPreannotationsApi(
+  workspaceId: string,
+  batchId: string,
+  payload: ImportPreannotationsPayload,
+): Promise<ApiResult<ImportedPreannotationItem[]>> {
+  return apiRequest<ImportedPreannotationItem[]>(
+    `/api/workspaces/${workspaceId}/batches/${batchId}/import-preannotations`,
+    {
+      method: "POST",
+      body: payload,
+    },
+  );
 }

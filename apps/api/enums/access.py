@@ -36,12 +36,20 @@ class AccessErrorCode(StrEnum):
 class AuditAction(StrEnum):
     USER_BOOTSTRAP_ADMIN = "user.bootstrap_admin"
     USER_CREATE = "user.create"
+    USER_ACTIVATE = "user.activate"
     USER_DEACTIVATE = "user.deactivate"
+    USER_INVITE = "user.invite"
     USER_RESET_PASSWORD = "user.reset_password"
+    PASSWORD_RESET_TOKEN = "user.password_reset_token"
     WORKSPACE_CREATE = "workspace.create"
     WORKSPACE_MEMBER_UPSERT = "workspace.member_upsert"
     WORKSPACE_MEMBER_REMOVE = "workspace.member_remove"
     WORKSPACE_MODULES_SET = "workspace.modules_set"
+
+
+class OneTimeTokenPurpose(StrEnum):
+    INVITE = "invite"
+    PASSWORD_RESET = "password_reset"
 
 
 class AuditTargetType(StrEnum):

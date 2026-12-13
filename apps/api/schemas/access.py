@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import Field
 
 from apps.api.db.serialization import CedarInputSchema, CedarSchema
-from apps.api.enums.access import ClientType, ModuleKey
+from apps.api.enums.access import ClientType, ModuleKey, OneTimeTokenPurpose
 
 
 class LoginRequest(CedarInputSchema):
@@ -51,6 +51,28 @@ class CreateUserRequest(CedarInputSchema):
 
 class ResetPasswordRequest(CedarInputSchema):
     password: str = Field(min_length=8, max_length=256)
+
+
+class InviteUserRequest(CedarInputSchema):
+    username: str = Field(min_length=2, max_length=128)
+    is_platform_admin: bool = False
+    ttl_minutes: int = Field(default=1440, ge=5, le=10080)
+
+
+class IssueResetTokenRequest(CedarInputSchema):
+    ttl_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+class OneTimeTokenResponse(CedarSchema):
+    user: UserProfile
+    purpose: OneTimeTokenPurpose
+    token: str
+    expires_at: datetime
+
+
+class RedeemTokenRequest(CedarInputSchema):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
 
 
 class CreateWorkspaceRequest(CedarInputSchema):

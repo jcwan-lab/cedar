@@ -1,17 +1,30 @@
 import { useEffect, useState } from "react";
 import { Button, Chip, Input } from "@heroui/react";
-import { ArrowLeft, CheckCircle2, Code2, Eye, FileCheck2, Layers, Plus, Sparkles } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Code2,
+  Eye,
+  FileCheck2,
+  GitBranchPlus,
+  Layers,
+  Pencil,
+  Plus,
+  Sparkles,
+} from "lucide-react";
 import { PaginatedTable, type TableColumnDef } from "../../components/PaginatedTable";
 import {
+  createTemplateVersionApi,
   createWorkspaceTemplate,
   fetchWorkspaceTemplates,
   publishWorkspaceTemplateVersion,
+  updateTemplateVersionApi,
   validateSampleOnServer,
 } from "../../core/api/templates";
 import type { Locale } from "../../core/enums";
 import type { CreateTemplatePayload, TemplateItem, TemplateVersion } from "../../core/types/templates";
 import { validateSampleClientSide } from "../../core/validation/templateValidator";
-import { TemplateDesigner } from "./TemplateDesigner";
+import { TemplateDesigner, type TemplateDesignerInitialDraft } from "./TemplateDesigner";
 
 interface TemplatesViewProps {
   workspaceId: string;
@@ -20,10 +33,34 @@ interface TemplatesViewProps {
 
 type TemplateDetailTab = "versions" | "schema" | "validate";
 
+function parseFieldValueBySchema(raw: string, propSchema?: Record<string, unknown>): unknown {
+  const schemaType = typeof propSchema?.type === "string" ? propSchema.type : "string";
+  const trimmed = raw.trim();
+  if (schemaType === "boolean") {
+    if (trimmed.toLowerCase() === "true") return true;
+    if (trimmed.toLowerCase() === "false") return false;
+    return raw;
+  }
+  if (schemaType === "number" || schemaType === "integer") {
+    const parsed = Number(trimmed);
+    if (!Number.isNaN(parsed) && trimmed !== "") return parsed;
+    return raw;
+  }
+  if (schemaType === "array" || schemaType === "object") {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+}
+
 export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
   const isZh = locale === "zh-CN";
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [designerOpen, setDesignerOpen] = useState(false);
+  const [designerDraft, setDesignerDraft] = useState<TemplateDesignerInitialDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,9 +89,89 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
     void load();
   }, [workspaceId]);
 
+  function openNewTemplateDesigner() {
+    setError(null);
+    setDesignerDraft(null);
+    setDesignerOpen(true);
+  }
+
+  function openEditDraftDesigner(tpl: TemplateItem, ver: TemplateVersion) {
+    setError(null);
+    setDesignerDraft({
+      mode: "edit_draft",
+      templateId: tpl.id,
+      versionId: ver.id,
+      versionNumber: ver.version,
+      name: tpl.name,
+      description: tpl.description,
+      input_schema: ver.input_schema,
+      annotation_schema: ver.annotation_schema,
+      ui_schema: ver.ui_schema,
+    });
+    setDesignerOpen(true);
+  }
+
+  function openNewVersionDesigner(tpl: TemplateItem, baseVer: TemplateVersion) {
+    setError(null);
+    setDesignerDraft({
+      mode: "new_version",
+      templateId: tpl.id,
+      versionNumber: baseVer.version,
+      name: tpl.name,
+      description: tpl.description,
+      input_schema: baseVer.input_schema,
+      annotation_schema: baseVer.annotation_schema,
+      ui_schema: baseVer.ui_schema,
+    });
+    setDesignerOpen(true);
+  }
+
   async function handleSaveFromDesigner(payload: CreateTemplatePayload) {
     setSaving(true);
     setError(null);
+    if (designerDraft?.mode === "edit_draft" && designerDraft.templateId && designerDraft.versionId) {
+      const res = await updateTemplateVersionApi(
+        workspaceId,
+        designerDraft.templateId,
+        designerDraft.versionId,
+        {
+          input_schema: payload.input_schema,
+          annotation_schema: payload.annotation_schema,
+          ui_schema: payload.ui_schema,
+        },
+      );
+      setSaving(false);
+      if (!res.ok) {
+        setError(res.error?.message ?? "Failed to update draft version");
+        return;
+      }
+      setDesignerOpen(false);
+      setDesignerDraft(null);
+      setSelectedTemplateId(designerDraft.templateId);
+      setSelectedVersionId(res.data.id);
+      await load();
+      return;
+    }
+
+    if (designerDraft?.mode === "new_version" && designerDraft.templateId) {
+      const res = await createTemplateVersionApi(workspaceId, designerDraft.templateId, {
+        input_schema: payload.input_schema,
+        annotation_schema: payload.annotation_schema,
+        ui_schema: payload.ui_schema,
+      });
+      setSaving(false);
+      if (!res.ok) {
+        setError(res.error?.message ?? "Failed to create new template version");
+        return;
+      }
+      setDesignerOpen(false);
+      setDesignerDraft(null);
+      setSelectedTemplateId(designerDraft.templateId);
+      setSelectedVersionId(res.data.id);
+      await load();
+      return;
+    }
+
     const res = await createWorkspaceTemplate(workspaceId, payload);
     setSaving(false);
     if (!res.ok) {
@@ -62,6 +179,7 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
       return;
     }
     setDesignerOpen(false);
+    setDesignerDraft(null);
     await load();
   }
 
@@ -86,10 +204,16 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
   }
 
   async function handleRunValidation(template: TemplateItem, version: TemplateVersion) {
+    const inSchemaProps = (version.input_schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
+    const annSchemaProps = (version.annotation_schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
     const inObj: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(valInputs)) if (v !== "") inObj[k] = v;
+    for (const [k, v] of Object.entries(valInputs)) {
+      if (v !== "") inObj[k] = parseFieldValueBySchema(v, inSchemaProps[k]);
+    }
     const annObj: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(valAnnotations)) if (v !== "") annObj[k] = v;
+    for (const [k, v] of Object.entries(valAnnotations)) {
+      if (v !== "") annObj[k] = parseFieldValueBySchema(v, annSchemaProps[k]);
+    }
 
     const localIssues = validateSampleClientSide(
       version.input_schema,
@@ -100,7 +224,7 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
     const apiRes = await validateSampleOnServer(workspaceId, template.id, version.id, inObj, annObj);
     const apiIssues = apiRes.ok ? apiRes.data.issues : [];
     setValResult({
-      valid: localIssues.length === 0 && apiIssues.length === 0,
+      valid: localIssues.length === 0 && apiIssues.length === 0 && apiRes.ok,
       localIssues,
       apiIssues,
     });
@@ -109,12 +233,15 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
   if (designerOpen) {
     return (
       <TemplateDesigner
+        key={designerDraft ? `${designerDraft.mode}-${designerDraft.templateId}-${designerDraft.versionId ?? "new"}` : "create"}
         locale={locale}
         saving={saving}
         error={error}
+        initialDraft={designerDraft}
         onCancel={() => {
           setError(null);
           setDesignerOpen(false);
+          setDesignerDraft(null);
         }}
         onSave={handleSaveFromDesigner}
       />
@@ -161,16 +288,38 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
             </div>
           </div>
 
-          {activeVersion?.status === "draft" && (
-            <Button
-              size="sm"
-              variant="primary"
-              onPress={() => void handlePublish(selectedTemplate.id, activeVersion.id)}
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              {isZh ? `发布 v${activeVersion.version}` : `Publish v${activeVersion.version}`}
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedTemplate.ownership !== "system" && activeVersion?.status === "draft" && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onPress={() => openEditDraftDesigner(selectedTemplate, activeVersion)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {isZh ? `编辑草稿 v${activeVersion.version}` : `Edit Draft v${activeVersion.version}`}
+              </Button>
+            )}
+            {selectedTemplate.ownership !== "system" && activeVersion && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onPress={() => openNewVersionDesigner(selectedTemplate, activeVersion)}
+              >
+                <GitBranchPlus className="h-3.5 w-3.5" />
+                {isZh ? "创建新版本 (v2+)" : "New Version"}
+              </Button>
+            )}
+            {activeVersion?.status === "draft" && (
+              <Button
+                size="sm"
+                variant="primary"
+                onPress={() => void handlePublish(selectedTemplate.id, activeVersion.id)}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {isZh ? `发布 v${activeVersion.version}` : `Publish v${activeVersion.version}`}
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Full-Page Top Tab Switcher */}
@@ -252,7 +401,27 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
                         digest: {v.schema_digest.slice(0, 16)}…
                       </span>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedTemplate.ownership !== "system" && v.status === "draft" && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onPress={() => openEditDraftDesigner(selectedTemplate, v)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          {isZh ? "编辑草稿" : "Edit Draft"}
+                        </Button>
+                      )}
+                      {selectedTemplate.ownership !== "system" && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onPress={() => openNewVersionDesigner(selectedTemplate, v)}
+                        >
+                          <GitBranchPlus className="h-3.5 w-3.5" />
+                          {isZh ? "基于此版本派生" : "Derive New Version"}
+                        </Button>
+                      )}
                       {v.status === "draft" && (
                         <Button size="sm" variant="primary" onPress={() => void handlePublish(selectedTemplate.id, v.id)}>
                           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -351,16 +520,43 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
                 {Object.keys(inputProps).length === 0 ? (
                   <div className="text-xs text-cedar-subtle">{isZh ? "无输入字段" : "No input fields"}</div>
                 ) : (
-                  Object.keys(inputProps).map(k => (
-                    <div key={k} className="space-y-1">
-                      <label className="text-xs font-medium text-cedar-ink">{k}</label>
-                      <Input
-                        value={valInputs[k] ?? ""}
-                        onChange={e => setValInputs(prev => ({ ...prev, [k]: e.target.value }))}
-                        className="w-full"
-                      />
-                    </div>
-                  ))
+                  Object.keys(inputProps).map(k => {
+                    const propType = String(inputProps[k]?.type ?? "string");
+                    return (
+                      <div key={k} className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-medium text-cedar-ink">{k}</label>
+                          <span className="font-mono text-[10px] text-cedar-subtle">{propType}</span>
+                        </div>
+                        {propType === "boolean" ? (
+                          <select
+                            className="cedar-select w-full"
+                            value={valInputs[k] ?? ""}
+                            onChange={e => setValInputs(prev => ({ ...prev, [k]: e.target.value }))}
+                          >
+                            <option value="">{isZh ? "（未填）" : "(empty)"}</option>
+                            <option value="true">true</option>
+                            <option value="false">false</option>
+                          </select>
+                        ) : (
+                          <Input
+                            value={valInputs[k] ?? ""}
+                            placeholder={
+                              propType === "number" || propType === "integer"
+                                ? "e.g. 5"
+                                : propType === "array"
+                                  ? 'e.g. ["a","b"]'
+                                  : propType === "object"
+                                    ? 'e.g. {"k":"v"}'
+                                    : ""
+                            }
+                            onChange={e => setValInputs(prev => ({ ...prev, [k]: e.target.value }))}
+                            className="w-full"
+                          />
+                        )}
+                      </div>
+                    );
+                  })
                 )}
               </div>
 
@@ -371,23 +567,50 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
                 {Object.keys(annProps).length === 0 ? (
                   <div className="text-xs text-cedar-subtle">{isZh ? "无标注字段" : "No annotation fields"}</div>
                 ) : (
-                  Object.keys(annProps).map(k => (
-                    <div key={k} className="space-y-1">
-                      <label className="text-xs font-medium text-cedar-ink">{k}</label>
-                      <Input
-                        value={valAnnotations[k] ?? ""}
-                        onChange={e => setValAnnotations(prev => ({ ...prev, [k]: e.target.value }))}
-                        className="w-full"
-                      />
-                    </div>
-                  ))
+                  Object.keys(annProps).map(k => {
+                    const propType = String(annProps[k]?.type ?? "string");
+                    return (
+                      <div key={k} className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-medium text-cedar-ink">{k}</label>
+                          <span className="font-mono text-[10px] text-cedar-subtle">{propType}</span>
+                        </div>
+                        {propType === "boolean" ? (
+                          <select
+                            className="cedar-select w-full"
+                            value={valAnnotations[k] ?? ""}
+                            onChange={e => setValAnnotations(prev => ({ ...prev, [k]: e.target.value }))}
+                          >
+                            <option value="">{isZh ? "（未填）" : "(empty)"}</option>
+                            <option value="true">true</option>
+                            <option value="false">false</option>
+                          </select>
+                        ) : (
+                          <Input
+                            value={valAnnotations[k] ?? ""}
+                            placeholder={
+                              propType === "number" || propType === "integer"
+                                ? "e.g. 4.5"
+                                : propType === "array"
+                                  ? 'e.g. ["clear"]'
+                                  : propType === "object"
+                                    ? 'e.g. {"note":"ok"}'
+                                    : ""
+                            }
+                            onChange={e => setValAnnotations(prev => ({ ...prev, [k]: e.target.value }))}
+                            className="w-full"
+                          />
+                        )}
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
 
             {valResult && (
               <div
-                className={`rounded-xl border p-4 text-xs ${
+                className={`rounded-xl border p-4 text-xs space-y-3 ${
                   valResult.valid
                     ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                     : "border-red-200 bg-red-50 text-red-700"
@@ -396,13 +619,39 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
                 {valResult.valid ? (
                   <strong>{isZh ? "前后端校验全部通过！" : "Both UI and API validation passed!"}</strong>
                 ) : (
-                  <div className="space-y-1">
-                    <strong>{isZh ? "检出以下字段错误（UI 与 API 路径一致）：" : "Validation errors detected:"}</strong>
-                    {valResult.localIssues.map((iss, idx) => (
-                      <div key={idx}>
-                        <code>{iss.path}</code>: {iss.message}
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="rounded-lg border border-red-200/80 bg-white/80 p-3 space-y-1">
+                      <div className="font-semibold text-red-800">
+                        {isZh
+                          ? `前端本地校验 (localIssues: ${valResult.localIssues.length})`
+                          : `Local UI Validator (localIssues: ${valResult.localIssues.length})`}
                       </div>
-                    ))}
+                      {valResult.localIssues.length === 0 ? (
+                        <div className="text-emerald-700">{isZh ? "无错误" : "No issues"}</div>
+                      ) : (
+                        valResult.localIssues.map((iss, idx) => (
+                          <div key={idx}>
+                            <code className="font-semibold">{iss.path}</code>: {iss.message}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                    <div className="rounded-lg border border-red-200/80 bg-white/80 p-3 space-y-1">
+                      <div className="font-semibold text-red-800">
+                        {isZh
+                          ? `后端 API 校验 (apiIssues: ${valResult.apiIssues.length})`
+                          : `Server API Validator (apiIssues: ${valResult.apiIssues.length})`}
+                      </div>
+                      {valResult.apiIssues.length === 0 ? (
+                        <div className="text-emerald-700">{isZh ? "无错误" : "No issues"}</div>
+                      ) : (
+                        valResult.apiIssues.map((iss, idx) => (
+                          <div key={idx}>
+                            <code className="font-semibold">{iss.path}</code>: {iss.message}
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -482,7 +731,19 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
         const latest = t.versions[t.versions.length - 1];
         if (!latest) return null;
         return (
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {t.ownership !== "system" && latest.status === "draft" && (
+              <Button size="sm" variant="secondary" onPress={() => openEditDraftDesigner(t, latest)}>
+                <Pencil className="h-3.5 w-3.5" />
+                {isZh ? "编辑草稿" : "Edit Draft"}
+              </Button>
+            )}
+            {t.ownership !== "system" && latest.status === "published" && (
+              <Button size="sm" variant="secondary" onPress={() => openNewVersionDesigner(t, latest)}>
+                <GitBranchPlus className="h-3.5 w-3.5" />
+                {isZh ? "新建版本" : "New Version"}
+              </Button>
+            )}
             {latest.status === "draft" && (
               <Button size="sm" variant="primary" onPress={() => void handlePublish(t.id, latest.id)}>
                 <CheckCircle2 className="h-3.5 w-3.5" />
@@ -516,7 +777,7 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
               : "Build low-code annotation templates with drag-and-drop widgets; click any template to open its full-page details."}
           </p>
         </div>
-        <Button variant="primary" size="sm" onPress={() => setDesignerOpen(true)}>
+        <Button variant="primary" size="sm" onPress={openNewTemplateDesigner}>
           <Plus className="h-4 w-4" />
           {isZh ? "拖拽新建模板" : "New Template (Drag & Drop)"}
         </Button>

@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from apps.api.core.errors import AccessError, TemplateError, WorkflowError
-from apps.api.db.models.access import WorkspaceMember, WorkspaceModuleGrant
+from apps.api.db.models.access import User, WorkspaceMember
 from apps.api.db.models.templates import Batch, Project
 from apps.api.db.models.workflow import (
     BatchStep,
@@ -18,7 +18,7 @@ from apps.api.db.models.workflow import (
     WorkspaceGroup,
     WorkspaceGroupMember,
 )
-from apps.api.enums.access import AccessErrorCode, ModuleKey
+from apps.api.enums.access import AccessErrorCode
 from apps.api.enums.templates import TemplateErrorCode
 from apps.api.enums.workflow import ProjectRole, StepAttemptStatus, WorkflowErrorCode
 from apps.api.schemas.workflow import ProjectRolesResponse, WorkspaceGroupResponse
@@ -108,21 +108,18 @@ def get_eligible_user_ids_for_step(db: Session, workspace_id: UUID, project_id: 
     role = step.allowed_role
     assigned_groups = [UUID(gid) for gid in (step.assigned_group_ids or [])]
 
-    # Users must still belong to workspace and have projects module (or be workspace admin)
-    ws_members = db.execute(
-        select(WorkspaceMember.user_id, WorkspaceMember.is_workspace_admin).where(
-            WorkspaceMember.workspace_id == workspace_id
-        )
-    ).all()
-    project_module_users = set(
+    # Users must be active members of the workspace; explicit project roles (direct or group)
+    # grant task participation in My Tasks / claim_next without requiring ModuleKey.PROJECTS admin access.
+    valid_ws_users = set(
         db.scalars(
-            select(WorkspaceModuleGrant.user_id).where(
-                WorkspaceModuleGrant.workspace_id == workspace_id,
-                WorkspaceModuleGrant.module_key == ModuleKey.PROJECTS.value,
+            select(WorkspaceMember.user_id)
+            .join(User, User.id == WorkspaceMember.user_id)
+            .where(
+                WorkspaceMember.workspace_id == workspace_id,
+                User.is_active.is_(True),
             )
         ).all()
     )
-    valid_ws_users = {uid for uid, is_admin in ws_members if is_admin or uid in project_module_users}
 
     if assigned_groups:
         # Only members of selected groups that are bound to the project with this role

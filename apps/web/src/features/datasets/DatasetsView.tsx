@@ -5,6 +5,7 @@ import {
   Database,
   Download,
   Folder,
+  FolderInput,
   FolderPlus,
   GitBranch,
   Globe,
@@ -34,6 +35,8 @@ import {
   fetchDatasetVersions,
   fetchExportRecords,
   grantFolderMemberApi,
+  moveDatasetApi,
+  moveDatasetFolderApi,
   publishDatasetVersionApi,
   revokeFolderMemberApi,
   updateDatasetFolderApi,
@@ -49,23 +52,58 @@ import type {
 } from "../../core/types/datasets";
 import type { TemplateItem } from "../../core/types/templates";
 import { useAsyncJobs } from "../jobs/AsyncJobsContext";
+import {
+  MoveDatasetModal,
+  MoveFolderModal,
+  PublishDatasetVersionModal,
+} from "./DatasetActionModals";
 import { DatasetLineageModal } from "./DatasetLineageModal";
 import { DatasetVersionManagementView } from "./DatasetVersionManagementView";
 
 interface DatasetsViewProps {
   workspaceId: string;
   isAdmin?: boolean;
+  canExport?: boolean;
   locale: Locale;
 }
 
 interface ReverseMappingRow {
   targetCol: string;
   sourcePath: string;
-  op: "direct" | "join" | "scale";
+  op: "direct" | "join" | "scale" | "enum_map";
   param: string;
 }
 
-export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsViewProps) {
+function parseEnumMapParam(raw: string): Record<string, string> {
+  const trimmed = raw.trim();
+  if (!trimmed) return {};
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed)) out[k] = String(v);
+      return out;
+    } catch {
+      return {};
+    }
+  }
+  const out: Record<string, string> = {};
+  for (const part of trimmed.split(",")) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx === -1) continue;
+    const k = part.slice(0, eqIdx).trim();
+    const v = part.slice(eqIdx + 1).trim();
+    if (k) out[k] = v;
+  }
+  return out;
+}
+
+export function DatasetsView({
+  workspaceId,
+  isAdmin = false,
+  canExport = true,
+  locale,
+}: DatasetsViewProps) {
   const isZh = locale === "zh-CN";
   const { jobs, jobsById, openTimeline, refreshJobs, trackJob } = useAsyncJobs();
   const [folders, setFolders] = useState<DatasetFolder[]>([]);
@@ -113,13 +151,19 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
   const [includeAttachments, setIncludeAttachments] = useState(true);
   const [mappingRows, setMappingRows] = useState<ReverseMappingRow[]>([]);
 
+  // Publish version modal (with split_batch_id & parent_version_id) + Move folder / Move dataset modals
+  const [publishDialog, setPublishDialog] = useState<{ dataset: DatasetSummary; purpose: DatasetPurpose } | null>(null);
+  const [movingFolder, setMovingFolder] = useState<DatasetFolder | null>(null);
+  const [movingDataset, setMovingDataset] = useState<DatasetSummary | null>(null);
+  const [modalBusy, setModalBusy] = useState(false);
+
   async function loadAll() {
     setError(null);
     const [fRes, dRes, vRes, eRes, tRes, mRes] = await Promise.all([
       fetchDatasetFolders(workspaceId),
       fetchDatasets(workspaceId, undefined, 200, 0),
       fetchDatasetVersions(workspaceId),
-      fetchExportRecords(workspaceId),
+      canExport ? fetchExportRecords(workspaceId) : Promise.resolve({ ok: true as const, status: 200, data: [] as ExportRecordSummary[] }),
       fetchWorkspaceTemplates(workspaceId),
       isAdmin ? listWorkspaceMembers(workspaceId) : Promise.resolve({ ok: false as const, status: 403, error: null }),
     ]);
@@ -151,13 +195,14 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
 
   const prevDatasetJobsFpRef = useRef(datasetExportJobsFp);
   useEffect(() => {
+    if (!canExport) return;
     if (prevDatasetJobsFpRef.current !== datasetExportJobsFp) {
       prevDatasetJobsFpRef.current = datasetExportJobsFp;
       void fetchExportRecords(workspaceId).then(res => {
         if (res.ok) setExportsList(res.data);
       });
     }
-  }, [datasetExportJobsFp, workspaceId]);
+  }, [datasetExportJobsFp, workspaceId, canExport]);
 
   const templateNameById = useMemo(() => new Map(templates.map(t => [t.id, t.name])), [templates]);
   const folderById = useMemo(() => new Map(folders.map(f => [f.id, f])), [folders]);
@@ -277,19 +322,66 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
     await loadAll();
   }
 
-  async function handlePublish(datasetId: string, purpose: DatasetPurpose) {
+  async function openPublishModalForDataset(datasetId: string, purpose: DatasetPurpose) {
+    const ds = datasets.find(d => d.id === datasetId) ?? managedDataset;
+    if (!ds) return;
     setError(null);
     setNotice(null);
-    const res = await publishDatasetVersionApi(workspaceId, datasetId, purpose);
+    setPublishDialog({ dataset: ds, purpose });
+  }
+
+  async function handleConfirmPublishVersion(payload: {
+    datasetId: string;
+    purpose: DatasetPurpose;
+    splitBatchId: string | null;
+    parentVersionId: string | null;
+  }) {
+    setModalBusy(true);
+    setError(null);
+    setNotice(null);
+    const res = await publishDatasetVersionApi(workspaceId, payload.datasetId, payload.purpose, {
+      splitBatchId: payload.splitBatchId,
+      parentVersionId: payload.parentVersionId,
+    });
+    setModalBusy(false);
     if (!res.ok) {
       setError(res.error?.message ?? "Failed to publish version");
       return;
     }
+    setPublishDialog(null);
     setNotice(
       isZh
-        ? `已发布冻结版本 v${res.data.version_number} (${purpose.toUpperCase()})`
-        : `Published frozen version v${res.data.version_number} (${purpose.toUpperCase()})`,
+        ? `已发布冻结版本 v${res.data.version_number} (${payload.purpose.toUpperCase()})${payload.splitBatchId ? ` · split_batch=${payload.splitBatchId}` : ""}`
+        : `Published frozen version v${res.data.version_number} (${payload.purpose.toUpperCase()})${payload.splitBatchId ? ` · split_batch=${payload.splitBatchId}` : ""}`,
     );
+    await loadAll();
+  }
+
+  async function handleConfirmMoveFolder(folderId: string, newParentId: string | null) {
+    setModalBusy(true);
+    setError(null);
+    const res = await moveDatasetFolderApi(workspaceId, folderId, newParentId);
+    setModalBusy(false);
+    if (!res.ok) {
+      setError(res.error?.message ?? "Failed to move folder");
+      return;
+    }
+    setMovingFolder(null);
+    setNotice(isZh ? `目录「${res.data.name}」已移动。` : `Moved folder "${res.data.name}".`);
+    await loadAll();
+  }
+
+  async function handleConfirmMoveDataset(datasetId: string, targetFolderId: string) {
+    setModalBusy(true);
+    setError(null);
+    const res = await moveDatasetApi(workspaceId, datasetId, targetFolderId);
+    setModalBusy(false);
+    if (!res.ok) {
+      setError(res.error?.message ?? "Failed to move dataset");
+      return;
+    }
+    setMovingDataset(null);
+    setNotice(isZh ? `数据集「${res.data.name}」已移动至目标目录。` : `Moved dataset "${res.data.name}".`);
     await loadAll();
   }
 
@@ -301,12 +393,18 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
       if (!row.targetCol.trim() || !row.sourcePath.trim()) continue;
       if (row.op === "direct") fieldMapping[row.targetCol.trim()] = row.sourcePath.trim();
       else if (row.op === "join")
-        fieldMapping[row.targetCol.trim()] = { source: row.sourcePath.trim(), op: "join", separator: row.param || "|" };
+        fieldMapping[row.targetCol.trim()] = { source: row.sourcePath.trim(), op: "join", delimiter: row.param || "|" };
       else if (row.op === "scale")
         fieldMapping[row.targetCol.trim()] = {
           source: row.sourcePath.trim(),
           op: "scale",
           factor: Number(row.param || 1),
+        };
+      else if (row.op === "enum_map")
+        fieldMapping[row.targetCol.trim()] = {
+          source: row.sourcePath.trim(),
+          op: "enum_map",
+          mapping: parseEnumMapParam(row.param),
         };
     }
     const res = await createExportApi(
@@ -411,18 +509,20 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
             <GitBranch className="h-3.5 w-3.5" />
             {isZh ? "血缘" : "Lineage"}
           </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onPress={() => {
-              setExportVersion(v);
-              setRecipeName(`${v.dataset_name}-${v.version_label}`);
-              setMappingRows([]);
-            }}
-          >
-            <Download className="h-3.5 w-3.5" />
-            {isZh ? "导出数据包" : "Export"}
-          </Button>
+          {canExport && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={() => {
+                setExportVersion(v);
+                setRecipeName(`${v.dataset_name}-${v.version_label}`);
+                setMappingRows([]);
+              }}
+            >
+              <Download className="h-3.5 w-3.5" />
+              {isZh ? "导出数据包" : "Export"}
+            </Button>
+          )}
         </div>
       ),
     },
@@ -439,12 +539,25 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
           versions={versions}
           locale={locale}
           onBack={() => setManagedDataset(null)}
-          onPublishVersion={handlePublish}
+          onPublishVersion={openPublishModalForDataset}
           onExportVersion={v => {
+            if (!canExport) return;
             setExportVersion(v);
             setRecipeName(`${v.dataset_name}-${v.version_label}`);
             setMappingRows([]);
           }}
+        />
+        <PublishDatasetVersionModal
+          open={Boolean(publishDialog)}
+          dataset={publishDialog?.dataset ?? null}
+          initialPurpose={publishDialog?.purpose ?? "train"}
+          existingVersions={versions
+            .filter(v => v.dataset_id === publishDialog?.dataset.id)
+            .sort((a, b) => b.version_number - a.version_number)}
+          locale={locale}
+          busy={modalBusy}
+          onClose={() => setPublishDialog(null)}
+          onConfirm={handleConfirmPublishVersion}
         />
         <ModalDialog
           open={Boolean(exportVersion)}
@@ -586,11 +699,13 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
               {isZh ? "冻结版本" : "Frozen Versions"}
               <Tabs.Indicator />
             </Tabs.Tab>
-            <Tabs.Tab id="exports" className="px-4 py-1.5 text-sm font-medium">
-              <Download className="mr-1.5 inline h-4 w-4" />
-              {isZh ? "导出历史" : "Exports"}
-              <Tabs.Indicator />
-            </Tabs.Tab>
+            {canExport && (
+              <Tabs.Tab id="exports" className="px-4 py-1.5 text-sm font-medium">
+                <Download className="mr-1.5 inline h-4 w-4" />
+                {isZh ? "导出历史" : "Exports"}
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            )}
           </Tabs.List>
         </Tabs.ListContainer>
 
@@ -669,6 +784,10 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
                             <Button size="sm" variant="secondary" onPress={() => openEditFolderModal(folder)}>
                               <Settings2 className="h-3.5 w-3.5" />
                               {isZh ? "目录配置" : "Folder Config"}
+                            </Button>
+                            <Button size="sm" variant="secondary" onPress={() => setMovingFolder(folder)}>
+                              <FolderInput className="h-3.5 w-3.5" />
+                              {isZh ? "移动目录" : "Move Folder"}
                             </Button>
                             <Button
                               size="sm"
@@ -754,15 +873,21 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
                                   {new Date(d.created_at).toLocaleDateString()}
                                 </td>
                                 <td className="px-5 py-3 text-right">
-                                  <div className="flex items-center justify-end gap-1.5">
+                                  <div className="flex flex-wrap items-center justify-end gap-1.5">
                                     <Button size="sm" variant="ghost" onPress={() => setManagedDataset(d)}>
                                       <GitBranch className="h-3.5 w-3.5" />
                                       {isZh ? "版本管理" : "Versions"}
                                     </Button>
-                                    <Button size="sm" variant="secondary" onPress={() => void handlePublish(d.id, "train")}>
+                                    {folders.length > 1 && (
+                                      <Button size="sm" variant="ghost" onPress={() => setMovingDataset(d)}>
+                                        <FolderInput className="h-3.5 w-3.5" />
+                                        {isZh ? "移动" : "Move"}
+                                      </Button>
+                                    )}
+                                    <Button size="sm" variant="secondary" onPress={() => void openPublishModalForDataset(d.id, "train")}>
                                       {isZh ? "发布训练集" : "Publish Train"}
                                     </Button>
-                                    <Button size="sm" variant="primary" onPress={() => void handlePublish(d.id, "test")}>
+                                    <Button size="sm" variant="primary" onPress={() => void openPublishModalForDataset(d.id, "test")}>
                                       {isZh ? "发布测试集" : "Publish Test"}
                                     </Button>
                                   </div>
@@ -1279,11 +1404,20 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
                   { value: "direct", label: isZh ? "直出" : "Direct" },
                   { value: "join", label: isZh ? "拼接" : "Join" },
                   { value: "scale", label: isZh ? "缩放" : "Scale" },
+                  { value: "enum_map", label: isZh ? "枚举映射" : "Enum Map" },
                 ]}
               />
               <Input
                 className="col-span-2"
-                placeholder={row.op === "join" ? "|" : row.op === "scale" ? "1000" : "—"}
+                placeholder={
+                  row.op === "join"
+                    ? "|"
+                    : row.op === "scale"
+                      ? "1000"
+                      : row.op === "enum_map"
+                        ? "1=pass,0=fail"
+                        : "—"
+                }
                 disabled={row.op === "direct"}
                 value={row.param}
                 onChange={e =>
@@ -1303,6 +1437,41 @@ export function DatasetsView({ workspaceId, isAdmin = false, locale }: DatasetsV
           ))}
         </div>
       </ModalDialog>
+
+      <PublishDatasetVersionModal
+        open={Boolean(publishDialog)}
+        dataset={publishDialog?.dataset ?? null}
+        initialPurpose={publishDialog?.purpose ?? "train"}
+        existingVersions={versions
+          .filter(v => v.dataset_id === publishDialog?.dataset.id)
+          .sort((a, b) => b.version_number - a.version_number)}
+        locale={locale}
+        busy={modalBusy}
+        onClose={() => setPublishDialog(null)}
+        onConfirm={handleConfirmPublishVersion}
+      />
+
+      <MoveFolderModal
+        open={Boolean(movingFolder)}
+        folder={movingFolder}
+        folders={folders}
+        getFolderPath={getFolderPath}
+        locale={locale}
+        busy={modalBusy}
+        onClose={() => setMovingFolder(null)}
+        onConfirm={handleConfirmMoveFolder}
+      />
+
+      <MoveDatasetModal
+        open={Boolean(movingDataset)}
+        dataset={movingDataset}
+        folders={folders}
+        getFolderPath={getFolderPath}
+        locale={locale}
+        busy={modalBusy}
+        onClose={() => setMovingDataset(null)}
+        onConfirm={handleConfirmMoveDataset}
+      />
 
       <DatasetLineageModal
         workspaceId={workspaceId}

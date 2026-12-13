@@ -126,6 +126,13 @@ export interface EvaluationReport {
   predictions_download_url: string | null;
 }
 
+export interface EvaluationCompareResult {
+  comparable: boolean;
+  differences: string[];
+  left: EvaluationReport;
+  right: EvaluationReport;
+}
+
 export interface ArgoPipelineNode {
   id: string;
   name: string;

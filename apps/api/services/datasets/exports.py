@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from apps.api.core.errors import DatasetError, TemplateError, WorkflowError
+from apps.api.core.errors import AccessError, DatasetError, TemplateError, WorkflowError
 from apps.api.core.storage import get_object_storage
 from apps.api.db.models.access import User
 from apps.api.db.models.datasets import Dataset, DatasetVersion, ExportRecord, VersionMember
@@ -23,6 +23,7 @@ from apps.api.db.models.workflow import (
     StepAttempt,
     WorkItem,
 )
+from apps.api.enums.access import AccessErrorCode, ModuleKey
 from apps.api.enums.datasets import DatasetErrorCode, ExportFormat, ExportStatus
 from apps.api.enums.jobs import JobEventLevel
 from apps.api.enums.templates import TemplateErrorCode, TemplateRendererKey
@@ -31,6 +32,7 @@ from apps.api.schemas.datasets import (
     ExportRecordResponse,
     ImportedPreannotationItemResponse,
 )
+from apps.api.services.access import assert_workspace_module_access
 from apps.api.services.datasets.archive import (
     annotate_archive_paths,
     build_export_zip,
@@ -217,11 +219,23 @@ def execute_training_export_job(
         db.commit()
         raise DatasetError(404, DatasetErrorCode.VERSION_NOT_FOUND, "Dataset version not found")
 
-    record.status = ExportStatus.RUNNING.value
-    record.error_message = None
-    db.commit()
-
     try:
+        ds = db.get(Dataset, version.dataset_id)
+        if ds is None:
+            raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+
+        # Re-verify requester's active status, module grants, and source folder access BEFORE generating/uploading artifacts
+        requester = db.get(User, record.requested_by) if record.requested_by is not None else None
+        if requester is None or not requester.is_active:
+            raise AccessError(403, AccessErrorCode.SESSION_INVALID, "Export requester is inactive or removed")
+        assert_workspace_module_access(db, requester.id, record.workspace_id, ModuleKey.DATASETS)
+        assert_workspace_module_access(db, requester.id, record.workspace_id, ModuleKey.EXPORTS)
+        assert_folder_access(db, record.workspace_id, requester.id, ds.folder_id)
+
+        record.status = ExportStatus.RUNNING.value
+        record.error_message = None
+        db.commit()
+
         report_job_progress(
             db,
             job_id,

@@ -42,12 +42,12 @@
 | **Dialogue 对话图编辑器** | 多轮分支与工具调用可视化画布，支持无损导出与再导入（`cedar-exchange-v1` 完整包 + 标准 OpenAI JSONL）。 | Web · API · CLI |
 | **数据集、冻结版本与全链路血缘** | 目录树继承授权与兄弟目录隔离；CSV/JSONL 预标注映射导入（支持分隔符拆分多音频并绑定本地 S3）；同模板数据回归、3 层 SHA-256 内容寻址哈希、`train / test` 冻结版本（`v1 → v2` 派生与拆分互斥校验）；**跨模块数据血缘弹窗**；以及支持反映射的 CSV/JSONL 训练集导出与签名下载。 | Web · API · CLI |
 | **Argo Runner、模型库与模型评估** | 全屏可视化 **Argo DAG 编排画布**（支持任意多分支分流 Fan-out 与汇合 Fan-in、自动防成环、`@sha256` 镜像固定与运行时参数表单）；可复现模型版本库；绑定冻结测试集版本（如 `v1`）发起评估、WebSocket 实时查看 Argo DAG、逐条样本 WER/指标下钻及中英文评测报告导出。 | Web · API · CLI |
-| **异步作业与一键演示数据** | PostgreSQL Outbox + Taskiq Worker/Scheduler（Web 端带异步导出任务时间线抽屉），以及内置幂等初始化技能 [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md)。 | API · Worker · Web |
+| **异步作业与统一时间线** | PostgreSQL Outbox + Taskiq Worker/Scheduler、全站实时异步任务 Timeline（`/jobs/ws` 与成功/错误提醒）、项目与数据集异步 ZIP（可选媒体附件）导出，以及一键演示数据技能 [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md)。 | API · Worker · Web · CLI |
 
 ### 🚧 进行中与后续规划
 
-- [ ] **生产级 Argo 集群与外部 S3 部署模板**：补充连接真实 Kubernetes / Argo Workflows 集群（`CEDAR_ARGO_MODE=http`）与外部 S3/MinIO 对象存储的 Helm / 生产部署配置 *（本地开发默认使用本地文件系统类 S3 存储与内置 Argo 确定性模拟器）*。
-- [ ] **账号邀请与企业单点登录**：补充一次性限时邀请/重置凭据及可选的 OIDC / SSO 接入。
+- [ ] **Kubernetes / Helm 生产部署模板**：补充连接真实 Argo Workflows 集群（`CEDAR_ARGO_MODE=http`，HTTP 客户端与 `WorkflowTemplate` 同步已实现）与外部 S3/MinIO 对象存储（`S3ObjectStorage` AWS SigV4 后端已实现）的 Helm Chart。
+- [ ] **企业级 OIDC / SSO 登录**：在现有 Argon2id 账号与一次性限时邀请/密码重置 Token 基础上，支持对接外部统一身份认证。
 - [ ] **大规模性能压测基准**：补齐超大图对话画布平移与大批量导入的自动化浏览器压测报告。
 - [ ] **更多内置评估指标与评分器模板**：在 ASR WER 与对话评测之外扩展更多领域开箱即用的 Runner 模板。
 

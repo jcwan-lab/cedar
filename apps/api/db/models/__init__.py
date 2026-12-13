@@ -1,5 +1,6 @@
 from apps.api.db.models.access import (
     AccessAuditLog,
+    OneTimeAuthToken,
     SessionRecord,
     User,
     Workspace,
@@ -73,6 +74,7 @@ __all__ = [
     "GraphRevision",
     "Model",
     "ModelVersion",
+    "OneTimeAuthToken",
     "OutboxEvent",
     "Project",
     "ProjectExportTask",

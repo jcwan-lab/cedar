@@ -74,6 +74,30 @@ export function DialogueGraphEditor({ graph, onChange, locale, readOnly = false 
 
   const nodeById = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph.nodes]);
 
+  const registeredToolNames = useMemo(() => {
+    const set = new Set<string>();
+    for (const tool of graph.tools ?? []) {
+      const fn = tool.function as { name?: string } | undefined;
+      const name = (fn?.name ?? (typeof tool.name === "string" ? tool.name : "")).trim();
+      if (name) set.add(name);
+    }
+    return set;
+  }, [graph.tools]);
+
+  const unregisteredToolNames = useMemo(() => {
+    const missing = new Set<string>();
+    for (const node of graph.nodes) {
+      for (const tc of node.tool_calls ?? []) {
+        const fn = (tc as { function?: { name?: string }; name?: string }).function;
+        const name = (fn?.name ?? (tc as { name?: string }).name ?? "").trim();
+        if (name && !registeredToolNames.has(name)) {
+          missing.add(name);
+        }
+      }
+    }
+    return Array.from(missing);
+  }, [graph.nodes, registeredToolNames]);
+
   const validationIssues = useMemo<string[]>(() => {
     if (!selectedNode) return [];
     const issues: string[] = [];
@@ -87,8 +111,19 @@ export function DialogueGraphEditor({ graph, onChange, locale, readOnly = false 
     if (selectedNode.role === "tool" && !selectedNode.tool_call_id) {
       issues.push(isZh ? "Tool 节点缺少 tool_call_id" : "Tool node is missing tool_call_id");
     }
+    for (const tc of selectedNode.tool_calls ?? []) {
+      const fn = (tc as { function?: { name?: string }; name?: string }).function;
+      const name = (fn?.name ?? (tc as { name?: string }).name ?? "").trim();
+      if (name && !registeredToolNames.has(name)) {
+        issues.push(
+          isZh
+            ? `调用了未注册的工具「${name}」，请先在 LLM Tool 中注册`
+            : `Calls unregistered tool "${name}" — register it in LLM Tool first`,
+        );
+      }
+    }
     return issues;
-  }, [selectedNode, isZh]);
+  }, [selectedNode, registeredToolNames, isZh]);
 
   function commitGraph(next: DialogueGraph) {
     setHistory(prev => [...prev.slice(-24), graph]);
@@ -181,9 +216,9 @@ export function DialogueGraphEditor({ graph, onChange, locale, readOnly = false 
     setSelectedNodeId(remainingNodes[0]?.id ?? "");
   }
 
-  function handleAddTool() {
-    const trimmed = newToolName.trim();
-    if (!trimmed || readOnly) return;
+  function registerToolName(name: string) {
+    const trimmed = name.trim();
+    if (!trimmed || readOnly || registeredToolNames.has(trimmed)) return;
     const existing = graph.tools ?? [];
     commitGraph({
       ...graph,
@@ -199,6 +234,12 @@ export function DialogueGraphEditor({ graph, onChange, locale, readOnly = false 
         },
       ],
     });
+  }
+
+  function handleAddTool() {
+    const trimmed = newToolName.trim();
+    if (!trimmed || readOnly) return;
+    registerToolName(trimmed);
     setNewToolName("");
   }
 
@@ -268,6 +309,11 @@ export function DialogueGraphEditor({ graph, onChange, locale, readOnly = false 
           >
             <Wrench className="h-3.5 w-3.5" />
             LLM Tool ({toolsList.length})
+            {unregisteredToolNames.length > 0 && (
+              <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                !{unregisteredToolNames.length}
+              </span>
+            )}
           </Button>
           {!readOnly && (
             <>
@@ -522,6 +568,29 @@ export function DialogueGraphEditor({ graph, onChange, locale, readOnly = false 
                         </div>
                       );
                     })}
+                  </div>
+                )}
+                {unregisteredToolNames.length > 0 && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/90 p-2 space-y-1.5">
+                    <div className="text-[10px] font-semibold text-amber-800">
+                      {isZh
+                        ? `检测到 ${unregisteredToolNames.length} 个未注册工具调用`
+                        : `${unregisteredToolNames.length} unregistered tool(s) used`}
+                    </div>
+                    {unregisteredToolNames.map(name => (
+                      <div key={name} className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="truncate font-mono text-amber-900">{name}</span>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => registerToolName(name)}
+                            className="shrink-0 rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-700"
+                          >
+                            {isZh ? "+ 注册" : "+ Register"}
+                          </button>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 )}
                 {!readOnly && (

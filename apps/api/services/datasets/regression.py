@@ -568,6 +568,16 @@ def list_dataset_items(
     for sid, rev_id, vnum in pub_rows:
         pub_label_map.setdefault((sid, rev_id), f"v{vnum}")
 
+    rev_ids = [rev.id for _, _, rev in rows]
+    graph_by_rev: dict[UUID, dict[str, Any]] = (
+        {
+            g.revision_id: {"graph": dict(g.graph_snapshot)}
+            for g in db.scalars(select(GraphRevision).where(GraphRevision.revision_id.in_(rev_ids))).all()
+        }
+        if rev_ids
+        else {}
+    )
+
     items: list[DatasetItemDetailResponse] = []
     for dm, src, rev in rows:
         pub_label = pub_label_map.get((src.id, rev.id))
@@ -581,10 +591,11 @@ def list_dataset_items(
                 baseline_ref=str(rev.id),
             ),
         )
+        base_payload = graph_by_rev.get(rev.id, dict(rev.payload or {}))
         effective_payload = (
             dict(draft_snap.payload)
             if (draft_snap is not None and not is_published)
-            else dict(rev.payload or {})
+            else base_payload
         )
         items.append(
             DatasetItemDetailResponse(

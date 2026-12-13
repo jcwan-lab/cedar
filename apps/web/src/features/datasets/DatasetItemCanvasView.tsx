@@ -281,26 +281,14 @@ export function DatasetItemCanvasView({
         </div>
       )}
 
-      {/* Full-Page Split-Pane Annotation Canvas */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: Input Material Canvas (Audio Players, Images, Prompts, Context) */}
-        <div className="lg:col-span-5 rounded-2xl border border-cedar-border bg-cedar-surface p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-cedar-separator pb-3">
-            <span className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
-              {isZh ? "输入材料 (Input Materials)" : "Input Materials"}
-            </span>
-            <Chip size="sm" variant="soft">{isZh ? "只读输入" : "Read-Only"}</Chip>
-          </div>
-          <StructuredFields data={item.input_payload} />
-        </div>
-
-        {/* Right: Real Template-Driven Annotation Canvas */}
-        <div className="lg:col-span-7 rounded-2xl border border-cedar-border bg-cedar-surface p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-cedar-separator pb-3">
+      {/* Full-Page Annotation Canvas: Full-Width Tree Graph Canvas for dialogue_graph, Split-Pane for form */}
+      {graphValue ? (
+        <div className="rounded-2xl border border-cedar-border bg-cedar-surface p-4 space-y-3 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cedar-separator pb-3">
             <span className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
               {isPublished
-                ? isZh ? "标注画布（已发布只读）" : "Annotation Canvas (Published Read-Only)"
-                : isZh ? "标注画布（草稿可编辑）" : "Annotation Canvas (Editable Draft)"}
+                ? isZh ? "树形对话图画布（已发布只读）" : "Tree-Node Dialogue Graph Canvas (Published Read-Only)"
+                : isZh ? "树形对话图画布（草稿可编辑）" : "Tree-Node Dialogue Graph Canvas (Editable Draft)"}
             </span>
             {activeTemplateVersion && (
               <Chip size="sm" variant="soft" color="accent">
@@ -308,17 +296,43 @@ export function DatasetItemCanvasView({
               </Chip>
             )}
           </div>
+          <DialogueGraphEditor
+            graph={graphValue}
+            onChange={next => {
+              if (!isPublished) setGraphValue(next);
+            }}
+            locale={locale}
+            readOnly={isPublished}
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Left: Input Material Canvas (Audio Players, Images, Prompts, Context) */}
+          <div className="lg:col-span-5 rounded-2xl border border-cedar-border bg-cedar-surface p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-cedar-separator pb-3">
+              <span className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
+                {isZh ? "输入材料 (Input Materials)" : "Input Materials"}
+              </span>
+              <Chip size="sm" variant="soft">{isZh ? "只读输入" : "Read-Only"}</Chip>
+            </div>
+            <StructuredFields data={item.input_payload} />
+          </div>
 
-          {graphValue ? (
-            <DialogueGraphEditor
-              graph={graphValue}
-              onChange={next => {
-                if (!isPublished) setGraphValue(next);
-              }}
-              locale={locale}
-              readOnly={isPublished}
-            />
-          ) : (
+          {/* Right: Real Template-Driven Annotation Canvas */}
+          <div className="lg:col-span-7 rounded-2xl border border-cedar-border bg-cedar-surface p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-cedar-separator pb-3">
+              <span className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
+                {isPublished
+                  ? isZh ? "标注画布（已发布只读）" : "Annotation Canvas (Published Read-Only)"
+                  : isZh ? "标注画布（草稿可编辑）" : "Annotation Canvas (Editable Draft)"}
+              </span>
+              {activeTemplateVersion && (
+                <Chip size="sm" variant="soft" color="accent">
+                  {activeTemplateVersion.renderer_key} · v{activeTemplateVersion.version}
+                </Chip>
+              )}
+            </div>
+
             <AnnotationFormFields
               annotationSchema={annotationSchema}
               uiItems={uiItems}
@@ -345,9 +359,9 @@ export function DatasetItemCanvasView({
                 }
               }}
             />
-          )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

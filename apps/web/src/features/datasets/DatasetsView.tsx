@@ -15,6 +15,7 @@ import {
   FolderPlus,
   GitBranch,
   Globe,
+  Layers,
   Loader2,
   Lock,
   PackagePlus,
@@ -1341,50 +1342,49 @@ export function DatasetsView({
                               <td className="px-5 py-3 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
                                   {/* 1. Edit Basic Info */}
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onPress={() => openEditDatasetModal(d)}
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditDatasetModal(d)}
+                                    title={isZh ? "编辑数据集基本信息" : "Edit Dataset Info"}
+                                    aria-label={isZh ? "编辑数据集基本信息" : "Edit Dataset Info"}
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50/80 text-indigo-600 transition-colors hover:border-indigo-300 hover:bg-indigo-100"
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
-                                    {isZh ? "编辑" : "Edit"}
-                                  </Button>
+                                  </button>
 
                                   {/* 2. Version Lineage (Publish lives inside) */}
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onPress={() => setManagedDataset(d)}
+                                  <button
+                                    type="button"
+                                    onClick={() => setManagedDataset(d)}
+                                    title={isZh ? "版本管理与血缘（发布新版本）" : "Version Lineage & Publish"}
+                                    aria-label={isZh ? "版本管理与血缘" : "Version Lineage"}
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-violet-200 bg-violet-50/80 text-violet-600 transition-colors hover:border-violet-300 hover:bg-violet-100"
                                   >
                                     <GitBranch className="h-3.5 w-3.5" />
-                                    {isZh ? "版本血缘" : "Version Lineage"}
-                                  </Button>
+                                  </button>
 
                                   {/* 3. Version Switcher Dropdown (Draft + Published Versions) */}
                                   <div className="relative" onClick={e => e.stopPropagation()}>
                                     <button
                                       type="button"
                                       onClick={() => setOpenVersionMenuFor(isVersionMenuOpen ? null : d.id)}
-                                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                                      className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
                                         activeVersion
-                                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
-                                          : "border-amber-200 bg-amber-50/80 text-amber-800 hover:border-amber-300"
+                                          ? "border-emerald-200 bg-emerald-50/80 text-emerald-600 hover:border-emerald-300 hover:bg-emerald-100"
+                                          : "border-amber-200 bg-amber-50/80 text-amber-600 hover:border-amber-300 hover:bg-amber-100"
                                       }`}
-                                      title={isZh ? "切换草稿或已发布版本" : "Switch between Draft and Published versions"}
-                                    >
-                                      {activeVersion ? (
-                                        <Lock className="h-3 w-3 shrink-0" />
-                                      ) : (
-                                        <GitBranch className="h-3 w-3 shrink-0" />
-                                      )}
-                                      <span>
-                                        {activeVersion
-                                          ? `${activeVersion.version_label} · ${activeVersion.purpose.toUpperCase()}`
+                                      title={
+                                        activeVersion
+                                          ? isZh
+                                            ? `当前版本：${activeVersion.version_label} (${activeVersion.purpose.toUpperCase()}) · 点击切换版本`
+                                            : `Current: ${activeVersion.version_label} (${activeVersion.purpose.toUpperCase()}) · Switch Version`
                                           : isZh
-                                            ? "草稿 (Draft)"
-                                            : "Draft"}
-                                      </span>
-                                      <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                                            ? "当前版本：工作区草稿 (Draft) · 点击切换版本"
+                                            : "Current: Working Draft · Switch Version"
+                                      }
+                                      aria-label={isZh ? "切换版本" : "Switch Version"}
+                                    >
+                                      <Layers className="h-3.5 w-3.5" />
                                     </button>
                                     {isVersionMenuOpen && (
                                       <div className="absolute right-0 top-full z-30 mt-1.5 w-64 rounded-xl border border-cedar-border bg-white p-1.5 text-left shadow-lg">

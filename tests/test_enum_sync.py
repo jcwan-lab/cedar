@@ -7,7 +7,13 @@ import pytest
 
 from apps.api.core.settings import clear_settings_cache, get_settings
 from apps.api.enums.access import AccessErrorCode, ClientType, ModuleKey
-from apps.api.enums.datasets import DatasetErrorCode, DatasetPurpose, ExportFormat, ExportStatus
+from apps.api.enums.datasets import (
+    DatasetErrorCode,
+    DatasetPurpose,
+    ExportFormat,
+    ExportStatus,
+    ProjectExportMode,
+)
 from apps.api.enums.evaluation import (
     EvaluationErrorCode,
     EvaluationRunStatus,
@@ -15,7 +21,7 @@ from apps.api.enums.evaluation import (
     ModelSourceType,
     RunnerVersionStatus,
 )
-from apps.api.enums.jobs import BackgroundJobStatus, JobErrorCode, OutboxStatus
+from apps.api.enums.jobs import BackgroundJobStatus, JobErrorCode, JobEventLevel, OutboxStatus
 from apps.api.enums.templates import (
     TemplateErrorCode,
     TemplateOwnership,
@@ -77,6 +83,7 @@ def test_job_enums_stay_in_sync_between_api_and_web() -> None:
 
     assert _extract_ts_object_values(ts_source, "BACKGROUND_JOB_STATUSES") == {v.value for v in BackgroundJobStatus}
     assert _extract_ts_object_values(ts_source, "OUTBOX_STATUSES") == {v.value for v in OutboxStatus}
+    assert _extract_ts_object_values(ts_source, "JOB_EVENT_LEVELS") == {v.value for v in JobEventLevel}
     assert _extract_ts_object_values(ts_source, "JOB_ERROR_CODES") == {v.value for v in JobErrorCode}
 
 
@@ -99,6 +106,7 @@ def test_dataset_enums_stay_in_sync_between_api_and_web() -> None:
     assert _extract_ts_object_values(ts_source, "DATASET_PURPOSES") == {v.value for v in DatasetPurpose}
     assert _extract_ts_object_values(ts_source, "EXPORT_FORMATS") == {v.value for v in ExportFormat}
     assert _extract_ts_object_values(ts_source, "EXPORT_STATUSES") == {v.value for v in ExportStatus}
+    assert _extract_ts_object_values(ts_source, "PROJECT_EXPORT_MODES") == {v.value for v in ProjectExportMode}
     assert _extract_ts_object_values(ts_source, "DATASET_ERROR_CODES") == {v.value for v in DatasetErrorCode}
 
 

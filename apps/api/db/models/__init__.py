@@ -1,5 +1,6 @@
 from apps.api.db.models.access import (
     AccessAuditLog,
+    OneTimeAuthToken,
     SessionRecord,
     User,
     Workspace,
@@ -14,6 +15,7 @@ from apps.api.db.models.datasets import (
     DatasetMember,
     DatasetVersion,
     ExportRecord,
+    ProjectExportTask,
     VersionMember,
 )
 from apps.api.db.models.dialogue import GraphRevision
@@ -27,7 +29,7 @@ from apps.api.db.models.evaluation import (
     Runner,
     RunnerVersion,
 )
-from apps.api.db.models.jobs import BackgroundJob, OutboxEvent
+from apps.api.db.models.jobs import BackgroundJob, BackgroundJobEvent, OutboxEvent
 from apps.api.db.models.templates import Batch, Project, Template, TemplateVersion
 from apps.api.db.models.workflow import (
     AcceptedItem,
@@ -54,6 +56,7 @@ __all__ = [
     "ActiveTimeInterval",
     "AnnotationRevision",
     "BackgroundJob",
+    "BackgroundJobEvent",
     "Batch",
     "BatchStep",
     "Dataset",
@@ -71,8 +74,10 @@ __all__ = [
     "GraphRevision",
     "Model",
     "ModelVersion",
+    "OneTimeAuthToken",
     "OutboxEvent",
     "Project",
+    "ProjectExportTask",
     "ProjectGroupRole",
     "ProjectMemberRole",
     "Runner",

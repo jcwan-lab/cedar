@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
@@ -45,9 +46,14 @@ def get_signed_object(
     object_key: str,
     exp: Annotated[int, Query()],
     sig: Annotated[str, Query()],
+    download: bool = Query(default=False),
 ) -> Response:
     storage = get_object_storage()
     if bucket != storage.bucket or not storage.verify_presigned(bucket, object_key, exp, sig):
         raise CedarError(403, "storage.signature_invalid", "Signed URL is invalid or expired")
     data, meta = storage.get_object(object_key, bucket=bucket)
-    return Response(content=data, media_type=meta.content_type)
+    headers: dict[str, str] = {}
+    if download:
+        safe_name = Path(object_key).name.replace('"', "") or "download"
+        headers["Content-Disposition"] = f'attachment; filename="{safe_name}"'
+    return Response(content=data, media_type=meta.content_type, headers=headers)

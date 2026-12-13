@@ -15,11 +15,20 @@ export type ExportFormat = (typeof EXPORT_FORMATS)[keyof typeof EXPORT_FORMATS];
 
 export const EXPORT_STATUSES = {
   PENDING: "pending",
+  RUNNING: "running",
   READY: "ready",
   FAILED: "failed",
 } as const;
 
 export type ExportStatus = (typeof EXPORT_STATUSES)[keyof typeof EXPORT_STATUSES];
+
+export const PROJECT_EXPORT_MODES = {
+  DOWNLOAD: "download",
+  MIGRATE: "migrate",
+} as const;
+
+export type ProjectExportMode =
+  (typeof PROJECT_EXPORT_MODES)[keyof typeof PROJECT_EXPORT_MODES];
 
 export const DATASET_ERROR_CODES = {
   FOLDER_NOT_FOUND: "datasets.folder_not_found",

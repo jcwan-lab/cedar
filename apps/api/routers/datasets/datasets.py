@@ -7,26 +7,41 @@ from sqlalchemy.orm import Session
 from apps.api.core.deps import get_current_auth
 from apps.api.db.session import get_db
 from apps.api.enums.access import ModuleKey
-from apps.api.enums.datasets import DatasetPurpose
+from apps.api.enums.datasets import DatasetPurpose, MemberDiffStatus
 from apps.api.schemas.datasets import (
     CreateDatasetRequest,
+    DatasetItemDetailResponse,
+    DatasetItemLineageResponse,
     DatasetListResponse,
     DatasetMemberResponse,
     DatasetResponse,
+    DatasetVersionLineageResponse,
     DatasetVersionListItemResponse,
+    DatasetVersionMembersPageResponse,
     DatasetVersionResponse,
+    MoveDatasetRequest,
     PublishDatasetVersionRequest,
     RegressRevisionsRequest,
+    SaveDatasetItemDraftRequest,
+    UpdateDatasetRequest,
 )
+from apps.api.schemas.workflow import DraftSnapshotResponse
 from apps.api.services.access import AuthenticatedContext, assert_workspace_module_access
 from apps.api.services.datasets import (
     create_dataset,
     get_dataset,
+    get_dataset_item_lineage,
     get_dataset_version,
+    get_dataset_version_lineage,
+    list_dataset_items,
+    list_dataset_version_members_with_diff,
     list_dataset_versions,
     list_datasets,
+    move_dataset,
     publish_dataset_version,
     regress_revisions,
+    save_dataset_item_draft,
+    update_dataset,
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/datasets", tags=["datasets"])
@@ -68,6 +83,7 @@ def post_create_dataset(
         template_id=payload.template_id,
         name=payload.name,
         description=payload.description,
+        language=payload.language,
     )
 
 
@@ -100,6 +116,99 @@ def get_version_detail(
     return get_dataset_version(db, workspace_id, auth.user.id, version_id)
 
 
+@router.get("/versions/{version_id}/lineage", response_model=DatasetVersionLineageResponse)
+def get_version_lineage(
+    workspace_id: UUID,
+    version_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetVersionLineageResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return get_dataset_version_lineage(db, workspace_id=workspace_id, user_id=auth.user.id, version_id=version_id)
+
+
+@router.get("/versions/{version_id}/members", response_model=DatasetVersionMembersPageResponse)
+def get_version_members_diff(
+    workspace_id: UUID,
+    version_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+    search: str | None = None,
+    diff_status: MemberDiffStatus | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DatasetVersionMembersPageResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return list_dataset_version_members_with_diff(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        version_id=version_id,
+        search=search,
+        diff_status=diff_status,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/{dataset_id}/items", response_model=list[DatasetItemDetailResponse])
+def get_dataset_items(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+    version_id: UUID | None = None,
+) -> list[DatasetItemDetailResponse]:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return list_dataset_items(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
+        version_id=version_id,
+    )
+
+
+@router.put("/{dataset_id}/items/{source_item_id}/draft", response_model=DraftSnapshotResponse)
+def put_dataset_item_draft(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    source_item_id: UUID,
+    payload: SaveDatasetItemDraftRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DraftSnapshotResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return save_dataset_item_draft(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
+        source_item_id=source_item_id,
+        payload=payload.payload,
+        expected_version=payload.expected_version,
+        request_id=payload.request_id,
+    )
+
+
+@router.get("/{dataset_id}/items/{source_item_id}/lineage", response_model=DatasetItemLineageResponse)
+def get_item_lineage(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    source_item_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetItemLineageResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return get_dataset_item_lineage(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
+        source_item_id=source_item_id,
+    )
+
+
 @router.get("/{dataset_id}", response_model=DatasetResponse)
 def get_dataset_detail(
     workspace_id: UUID,
@@ -109,6 +218,45 @@ def get_dataset_detail(
 ) -> DatasetResponse:
     assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
     return get_dataset(db, workspace_id, auth.user.id, dataset_id)
+
+
+@router.patch("/{dataset_id}", response_model=DatasetResponse)
+def patch_dataset(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    payload: UpdateDatasetRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return update_dataset(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
+        name=payload.name,
+        description=payload.description,
+        language=payload.language,
+        folder_id=payload.folder_id,
+    )
+
+
+@router.post("/{dataset_id}/move", response_model=DatasetResponse)
+def post_move_dataset(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    payload: MoveDatasetRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return move_dataset(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
+        target_folder_id=payload.folder_id,
+    )
 
 
 @router.post("/{dataset_id}/regress", response_model=list[DatasetMemberResponse])

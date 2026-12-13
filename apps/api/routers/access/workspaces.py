@@ -17,12 +17,24 @@ from apps.api.services.access import (
     AuthenticatedContext,
     assert_workspace_admin,
     assert_workspace_module_access,
+    list_workspace_members,
     remove_workspace_member,
     set_workspace_member_modules,
     upsert_workspace_member,
 )
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
+
+
+@router.get("/{workspace_id}/members", response_model=list[WorkspaceMemberResponse])
+def get_workspace_members(
+    workspace_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[WorkspaceMemberResponse]:
+    if not auth.user.is_platform_admin:
+        assert_workspace_admin(db, auth.user.id, workspace_id)
+    return list_workspace_members(db, workspace_id)
 
 
 @router.put("/{workspace_id}/members", response_model=WorkspaceMemberResponse)

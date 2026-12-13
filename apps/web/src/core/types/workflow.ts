@@ -91,3 +91,69 @@ export interface SubmissionResult {
   next_attempt_id: string | null;
   accepted_item_id: string | null;
 }
+
+export interface SourceItemInput {
+  stable_sample_key: string;
+  input_payload: Record<string, unknown>;
+  priority?: number;
+}
+
+export interface WorkItemSummary {
+  work_item_id: string;
+  source_item_id: string;
+  stable_sample_key: string;
+  lifecycle: WorkItemLifecycle;
+  current_attempt_id: string | null;
+  current_step_id: string | null;
+  current_status: StepAttemptStatus | null;
+  current_round: number | null;
+}
+
+export interface UploadedStorageObject {
+  bucket: string;
+  storage_key: string;
+  sha256: string;
+  size: number;
+  content_type: string;
+  download_url: string;
+  expires_at: string;
+}
+
+export interface ImportPreannotationsPayload {
+  file_format: "jsonl" | "csv";
+  content: string;
+  sample_key_field: string;
+  input_mapping: Record<string, unknown>;
+  annotation_mapping: Record<string, unknown>;
+  media_assets?: Record<string, Record<string, unknown>>;
+  preview_only?: boolean;
+}
+
+export interface ImportedPreannotationItem {
+  stable_sample_key: string;
+  input_payload: Record<string, unknown>;
+  annotation_payload: Record<string, unknown> | null;
+  work_item_id: string | null;
+  baseline_revision_id: string | null;
+}
+
+export interface ImportDialoguePackagePayload {
+  mode: "full_package" | "openai_jsonl";
+  content: string;
+}
+
+export interface ImportedDialogueItem {
+  sample_key: string;
+  work_item_id: string;
+  source_item_id: string;
+  baseline_revision_id: string;
+  canonical_digest: string;
+}
+
+export interface ReportActivityResponse {
+  recorded: boolean;
+  counted_seconds: number;
+  lease_renewed: boolean;
+  lease_expires_at: string | null;
+  needs_reading_confirm: boolean;
+}

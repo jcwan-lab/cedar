@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 from typing import Any
 from unittest.mock import patch
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -747,17 +748,30 @@ def test_d4_d5_csv_split_multiaudio_import_reverse_export_local_s3_and_cli(
             headers=alice_h,
         )
         assert exp.status_code == 201, exp.text
-        exp_body = exp.json()
+        queued_exp = exp.json()
+        assert queued_exp["status"] == "pending"
+        assert queued_exp["job_id"] is not None
+        assert queued_exp["requested_by_username"] == "alice"
+
+        exp_detail = client.get(f"/api/workspaces/{ws_id}/exports/{queued_exp['id']}", headers=alice_h)
+        assert exp_detail.status_code == 200, exp_detail.text
+        exp_body = exp_detail.json()
         assert exp_body["status"] == "ready"
+        assert exp_body["progress_percent"] == 100
         assert exp_body["manifest_digest"] == ver["manifest_digest"]
         assert exp_body["download_url"]
 
-        # Download CSV via local S3 presigned URL and verify SHA-256 + reverse-mapped columns
+        # Download ZIP via local S3 presigned URL and verify SHA-256 + reverse-mapped CSV inside ZIP
         dl = client.get(exp_body["download_url"])
         assert dl.status_code == 200
+        assert dl.headers["content-type"] == "application/zip"
         assert hashlib.sha256(dl.content).hexdigest() == exp_body["artifact_digest"]
 
-        rows = list(csv.DictReader(io.StringIO(dl.text)))
+        with zipfile.ZipFile(io.BytesIO(dl.content)) as zf:
+            csv_names = [n for n in zf.namelist() if n.endswith(".csv")]
+            assert len(csv_names) == 1
+            csv_text = zf.read(csv_names[0]).decode("utf-8")
+        rows = list(csv.DictReader(io.StringIO(csv_text)))
         assert len(rows) == 1
         assert rows[0]["sample_id"] == "call-001"
         assert rows[0]["audios"] == "a.wav|b.wav"
@@ -830,6 +844,10 @@ def test_d4_d5_csv_split_multiaudio_import_reverse_export_local_s3_and_cli(
             assert exp_cli["status"] == "ready"
             dl_cli = client.get(exp_cli["download_url"])
             assert dl_cli.status_code == 200
-            exported_json = json.loads(dl_cli.text.strip())
+            with zipfile.ZipFile(io.BytesIO(dl_cli.content)) as zf:
+                jsonl_names = [n for n in zf.namelist() if n.endswith(".jsonl")]
+                assert len(jsonl_names) == 1
+                jsonl_text = zf.read(jsonl_names[0]).decode("utf-8")
+            exported_json = json.loads(jsonl_text.strip())
             assert exported_json["audios"] == "a.wav|b.wav"
             assert exported_json["start_ms"] == 1250.0

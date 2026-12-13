@@ -1,64 +1,121 @@
-import { useEffect, useState } from "react";
-import {
-  fetchAuthSession,
-  fetchHealth,
-  logoutSession,
-  switchWorkspace,
-} from "../core/api/access";
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@heroui/react";
+import { ArrowLeft } from "lucide-react";
+import { fetchAuthSession, fetchHealth, loginWithPassword, logoutSession, switchWorkspace } from "../core/api/access";
+import { onUnauthorized } from "../core/api/client";
+import { ACCESS_ERROR_CODES, CONNECTION_STATES, LOCALES, type ConnectionState, type Locale } from "../core/enums";
 import { messages } from "../core/i18n/messages";
 import type { AuthSessionResponse } from "../core/types/access";
-import {
-  CONNECTION_STATES,
-  LOCALES,
-  type ConnectionState,
-  type Locale,
-} from "../core/enums";
-import { LoginView } from "../features/auth/LoginView";
+import { LoginPage } from "../features/auth/LoginPage";
 import { WorkspaceShell } from "../features/auth/WorkspaceShell";
 import { CliPage } from "../features/cli/CliPage";
 
+const LOCALE_STORAGE_KEY = "cedar.locale";
+
+function readInitialLocale(): Locale {
+  try {
+    const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    return saved === LOCALES.ZH_CN ? LOCALES.ZH_CN : LOCALES.EN;
+  } catch {
+    return LOCALES.EN;
+  }
+}
+
+function normalizePath(path: string): string {
+  const clean = path.split("?")[0].replace(/\/+$/, "");
+  return clean || "/";
+}
+
 export function App() {
-  const [locale, setLocale] = useState<Locale>(() =>
-    localStorage.getItem("cedar.locale") === LOCALES.ZH_CN ? LOCALES.ZH_CN : LOCALES.EN,
-  );
-  const [connection, setConnection] = useState<ConnectionState>(CONNECTION_STATES.CHECKING);
+  const [locale, setLocale] = useState<Locale>(readInitialLocale);
+  const [pathname, setPathname] = useState<string>(() => normalizePath(window.location.pathname));
+  const [apiStatus, setApiStatus] = useState<ConnectionState>(CONNECTION_STATES.CHECKING);
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
-  const [sessionLoaded, setSessionLoaded] = useState(false);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const text = messages[locale];
-  const isCliPage = ["/cli", "/cli/"].includes(window.location.pathname);
+  const isZh = locale === "zh-CN";
+
+  const navigate = useCallback((nextPath: string, replace = false) => {
+    const [rawPath, rawSearch] = nextPath.split("?");
+    const normalized = normalizePath(rawPath);
+    const fullTarget = rawSearch ? `${normalized}?${rawSearch}` : normalized;
+    const currentFull = `${normalizePath(window.location.pathname)}${window.location.search}`;
+    if (currentFull !== fullTarget) {
+      if (replace) {
+        window.history.replaceState({}, "", fullTarget);
+      } else {
+        window.history.pushState({}, "", fullTarget);
+      }
+    }
+    setPathname(normalized);
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setPathname(normalizePath(window.location.pathname));
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  useEffect(() => {
+    return onUnauthorized(() => {
+      setSession(prev => {
+        if (!prev) return null;
+        setLoginError(messages[locale].sessionExpired);
+        return null;
+      });
+    });
+  }, [locale]);
+
+  function handleLocaleChange(next: Locale) {
+    setLocale(next);
+    try {
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  async function refreshSession() {
+    const res = await fetchAuthSession();
+    setSession(res.ok ? res.data : null);
+    setSessionLoading(false);
+  }
 
   useEffect(() => {
     document.documentElement.lang = locale;
-    localStorage.setItem("cedar.locale", locale);
   }, [locale]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    async function bootstrap() {
-      try {
-        const health = await fetchHealth(controller.signal);
-        setConnection(
-          health.ok && health.data.status === "ok"
-            ? CONNECTION_STATES.ONLINE
-            : CONNECTION_STATES.OFFLINE,
-        );
-      } catch {
-        if (!controller.signal.aborted) setConnection(CONNECTION_STATES.OFFLINE);
-      }
-
-      try {
-        const authRes = await fetchAuthSession(controller.signal);
-        setSession(authRes.ok ? authRes.data : null);
-      } catch {
-        if (!controller.signal.aborted) setSession(null);
-      } finally {
-        if (!controller.signal.aborted) setSessionLoaded(true);
-      }
-    }
-    void bootstrap();
-    return () => controller.abort();
+    let active = true;
+    fetchHealth().then(res => {
+      if (active) setApiStatus(res.ok ? CONNECTION_STATES.ONLINE : CONNECTION_STATES.OFFLINE);
+    });
+    fetchAuthSession().then(res => {
+      if (!active) return;
+      setSession(res.ok ? res.data : null);
+      setSessionLoading(false);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  async function handleLogin(username: string, password: string) {
+    setSubmitting(true);
+    setLoginError(null);
+    const res = await loginWithPassword(username, password);
+    setSubmitting(false);
+    if (!res.ok) {
+      setLoginError(res.error?.code === ACCESS_ERROR_CODES.RATE_LIMITED ? text.rateLimited : text.loginFailed);
+      return;
+    }
+    setSession(res.data);
+  }
 
   async function handleSwitchWorkspace(workspaceId: string) {
     const res = await switchWorkspace(workspaceId);
@@ -68,52 +125,95 @@ export function App() {
   async function handleLogout() {
     await logoutSession();
     setSession(null);
+    setLoginError(null);
+    navigate("/", true);
+  }
+
+  const isPublicCliRoute = pathname === "/cli";
+
+  // Allow unauthenticated visitors on /cli to view docs & download cedar-cli.pyz immediately
+  if (!session && isPublicCliRoute) {
+    return (
+      <div className="min-h-screen bg-cedar-bg">
+        <header className="sticky top-0 z-20 border-b border-cedar-border bg-white/95 backdrop-blur-xs">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-3.5">
+            <div className="flex items-center gap-3">
+              <img src="/favicon.svg" alt="CEDAR" className="h-7 w-7" />
+              <span className="text-base font-bold tracking-[0.14em] text-cedar-ink">CEDAR</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center rounded-xl border border-cedar-border bg-white p-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleLocaleChange("en")}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                    locale === "en" ? "bg-cedar-primary-soft text-cedar-primary-hover" : "text-cedar-muted"
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleLocaleChange("zh-CN")}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                    locale === "zh-CN" ? "bg-cedar-primary-soft text-cedar-primary-hover" : "text-cedar-muted"
+                  }`}
+                >
+                  中文
+                </button>
+              </div>
+              <Button size="sm" variant="secondary" onPress={() => navigate("/")}>
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {isZh ? "返回登录" : "Back to Sign In"}
+              </Button>
+            </div>
+          </div>
+        </header>
+        <main className="mx-auto max-w-5xl px-6 py-8">
+          <CliPage locale={locale} />
+        </main>
+      </div>
+    );
+  }
+
+  if (sessionLoading) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-cedar-bg">
+        <div className="flex items-center gap-3 text-sm font-medium text-cedar-muted">
+          <img src="/favicon.svg" alt="CEDAR" className="h-7 w-7 animate-pulse" />
+          <span>{text.checking}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <LoginPage
+        text={text}
+        locale={locale}
+        apiStatus={apiStatus}
+        error={loginError}
+        submitting={submitting}
+        onLocaleChange={handleLocaleChange}
+        onSubmit={handleLogin}
+        onOpenCli={() => navigate("/cli")}
+      />
+    );
   }
 
   return (
-    <main>
-      <header>
-        <nav>
-          <a href="/" className="brand">
-            <img src="/favicon.svg" alt="" width="24" height="24" />
-            <span>CEDAR</span>
-          </a>
-          <a href="/cli" aria-current={isCliPage ? "page" : undefined}>CLI</a>
-        </nav>
-        <div className="header-actions">
-          <span role="status" className={connection}>{text[connection]}</span>
-          {session && (
-            <button type="button" className="ghost-btn" onClick={() => void handleLogout()}>
-              {text.signOut}
-            </button>
-          )}
-          <label>
-            {text.language}
-            <select
-              value={locale}
-              onChange={event =>
-                setLocale(event.target.value === LOCALES.ZH_CN ? LOCALES.ZH_CN : LOCALES.EN)
-              }
-            >
-              <option value={LOCALES.EN}>English</option>
-              <option value={LOCALES.ZH_CN}>简体中文</option>
-            </select>
-          </label>
-        </div>
-      </header>
-
-      {isCliPage ? (
-        <CliPage locale={locale} />
-      ) : !sessionLoaded ? null : session ? (
-        <WorkspaceShell
-          session={session}
-          locale={locale}
-          text={text}
-          onSwitchWorkspace={id => void handleSwitchWorkspace(id)}
-        />
-      ) : (
-        <LoginView text={text} onAuthenticated={setSession} />
-      )}
-    </main>
+    <WorkspaceShell
+      session={session}
+      locale={locale}
+      apiStatus={apiStatus}
+      text={text}
+      pathname={pathname}
+      onNavigate={navigate}
+      onLocaleChange={handleLocaleChange}
+      onSwitchWorkspace={handleSwitchWorkspace}
+      onLogout={handleLogout}
+      onRefreshSession={() => void refreshSession()}
+    />
   );
 }

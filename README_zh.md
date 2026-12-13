@@ -24,17 +24,58 @@
 | **A** | **Annotation · 标注** | 用低代码模板定义标什么、怎样呈现，再按项目分派标注和审核 |
 | **R** | **Revisions · 修订** | 保留每次提交及其来源，让一条评估结果能追到当时采用的标注 |
 
-> **当前进度**：API 健康检查、支持中英文切换的 Web 入口和 CLI 已可在本地运行。Compose 同时提供 Taskiq Worker 和 Scheduler。详见[本地源码开发](dev/README.md)与[版本计划](harness/plan/release_1.0.0/README.md)。
+> **当前阶段**：**Release 1.0.0-alpha（本地全链路可运行且已通过端到端验证）** — 详见下方[开发进度与当前能力](#-开发进度与当前能力)、[本地源码开发](dev/README.md)与[版本计划](harness/plan/release_1.0.0/README.md)。
+
+---
+
+## 📊 开发进度与当前能力
+
+> 本章节用于向社区同步 CEDAR **当前已经能做什么** 以及 **正在推进 / 规划中的能力**，并随每次版本迭代实时更新。*（最近更新：2026-12-14 · Release 1.0.0 核心闭环已完成）*
+
+### ✅ 当前已可用能力（已完成端到端验证）
+
+| 模块 | 现在可以直接做什么 | 支持端 |
+| --- | --- | --- |
+| **账号权限与多工作区** | 初始化平台管理员、创建/切换工作区、管理工作区成员与模块级权限开关；Web Cookie+CSRF 与 CLI Bearer 双认证，停用/改密即时撤销全量会话。 | Web · API · CLI |
+| **低代码拖拽模板设计器** | 拖拽式模板画布（单/多音频、文本、单选/多选、数值、布尔、图片及内置 **Dialogue 对话图**），支持同路径样本校验预览与不可变版本发布（`v1`、`v2`…）。 | Web · API · CLI |
+| **三阶段标注协作（My Tasks & Projects）** | 按项目聚合展开的 **My Tasks** 队列与每步骤实时进度条，完整支持 **标注 → 审核 → 验收** 三阶段流转；并发领取锁（`SKIP LOCKED`）、打回返工修订链、服务端版本化草稿自动续接、工作台内联音频播放、活跃工时统计与批次验收结果直接导出。 | Web · API · CLI |
+| **Dialogue 对话图编辑器** | 多轮分支与工具调用可视化画布，支持无损导出与再导入（`cedar-exchange-v1` 完整包 + 标准 OpenAI JSONL）。 | Web · API · CLI |
+| **数据集、冻结版本与全链路血缘** | 目录树继承授权与兄弟目录隔离；CSV/JSONL 预标注映射导入（支持分隔符拆分多音频并绑定本地 S3）；同模板数据回归、3 层 SHA-256 内容寻址哈希、`train / test` 冻结版本（`v1 → v2` 派生与拆分互斥校验）；**跨模块数据血缘弹窗**；以及支持反映射的 CSV/JSONL 训练集导出与签名下载。 | Web · API · CLI |
+| **Argo Runner、模型库与模型评估** | 全屏可视化 **Argo DAG 编排画布**（支持任意多分支分流 Fan-out 与汇合 Fan-in、自动防成环、`@sha256` 镜像固定与运行时参数表单）；可复现模型版本库；绑定冻结测试集版本（如 `v1`）发起评估、WebSocket 实时查看 Argo DAG、逐条样本 WER/指标下钻及中英文评测报告导出。 | Web · API · CLI |
+| **异步作业与统一时间线** | PostgreSQL Outbox + Taskiq Worker/Scheduler、全站实时异步任务 Timeline（`/jobs/ws` 与成功/错误提醒）、项目与数据集异步 ZIP（可选媒体附件）导出，以及一键演示数据技能 [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md)。 | API · Worker · Web · CLI |
+
+### 🚧 进行中与后续规划
+
+- [ ] **Kubernetes / Helm 生产部署模板**：补充连接真实 Argo Workflows 集群（`CEDAR_ARGO_MODE=http`，HTTP 客户端与 `WorkflowTemplate` 同步已实现）与外部 S3/MinIO 对象存储（`S3ObjectStorage` AWS SigV4 后端已实现）的 Helm Chart。
+- [ ] **企业级 OIDC / SSO 登录**：在现有 Argon2id 账号与一次性限时邀请/密码重置 Token 基础上，支持对接外部统一身份认证。
+- [ ] **大规模性能压测基准**：补齐超大图对话画布平移与大批量导入的自动化浏览器压测报告。
+- [ ] **更多内置评估指标与评分器模板**：在 ASR WER 与对话评测之外扩展更多领域开箱即用的 Runner 模板。
 
 ---
 
 ## ✨ 核心特性
 
-### 1. 用低代码模板适配通用标注场景
-CEDAR 用一套工作台覆盖不同团队的标注需求。模板作者配置样本的输入字段、标注控件、选项、校验和布局，并用一条真实形态的样本预览效果：
-- **意图分类**：组合一段文本和一个选项框即可快速上线。
-- **语音转写（ASR）**：组合音频播放器、时间区间和转写框。
-- **带工具调用的多轮对话**：使用内置 **Dialogue** 模板，在图上编辑消息、分支和工具结果；对话完整标注包还保留左右端口、横向连线和分支顺序，方便导出后在新项目中还原。
+### 1. 丰富的标注方式与低代码模板构建
+CEDAR 用一套可扩展的工作台覆盖多种 AI 数据标注形态，业务团队无需为每个新任务定制开发前端页面。通过 **低代码可视化模板设计器**，模板作者可以拖拽组合输入组件（单/多音频、文本、图片、结构化 JSON）与标注控件（文本框、单选/多选、数值评分、布尔开关、时间区间等），配置校验规则与画布布局，在发布前使用真实样例进行实时 UI 组件预览，并支持不可变版本发布（`v1`、`v2`…）与 Schema 破坏性变更检测：
+
+- **语音转写与音频质检（ASR）**：内置内联音频播放器（支持单轨与多音频拆分）、转写输入框、说话人/质检标签、活跃工时统计、自动续期领取租约与服务端草稿自动恢复。
+- **多轮分支与工具调用对话树（LLM / Agent）**：内置 **基于树节点的 Dialogue 对话图画布**，支持可视化编排多轮对话、并行多分支回复、System Prompt、LLM 工具调用（`tool_calls`）、节点级 Loss 开关与分支排序，并支持无损导出与再导入（`cedar-exchange-v1` 完整包与标准 OpenAI JSONL）。
+- **文本分类、指令微调（SFT）与偏好打分**：自由组合上下文、提示词、单/多选分类标签、质量分与安全合规标记，快速搭建 LLM SFT / RLHF 与通用 NLP 标注任务。
+- **多模态扩展与全链路契约对齐**：所有低代码模板版本天然与数据集目录（Folder）、冻结版本及评估 Runner 绑定，确保标注产出与模型评测输入零摩擦衔接。
+
+#### Dialogue 多轮分支对话树标注画布
+*可视化编排多轮分支、工具调用（Tool Calls）与节点属性面板，内置缩略图导航与分支排序，草稿保存受行锁与乐观锁（CAS）并发保护。*
+
+<p align="center">
+  <img src="assets/screenshot-dialogue-canvas.png" width="100%" alt="CEDAR Dialogue 多轮分支对话树标注画布" />
+</p>
+
+#### ASR 语音转写标注工作台
+*支持内联音频试听、自动续期租约、活跃工时计时、草稿暂存与一键提交下一条。*
+
+<p align="center">
+  <img src="assets/screenshot-asr-annotation.png" width="100%" alt="CEDAR ASR 语音转写标注工作台" />
+</p>
 
 👉 详见[模板与数据契约](harness/plan/release_1.0.0/data.md) · [标注交换与预标注回显](harness/plan/release_1.0.0/annotation-exchange.md)。
 
@@ -71,6 +112,13 @@ CEDAR 使用 **Runner** 封装一份可复用、有版本的评估方案。维�
 ./dev/start.sh --with-jobs
 ```
 完整环境准备与联调说明见[首次安装与本地联调](dev/README.md)。
+
+### 一键初始化全模块演示数据（项目内置 Skill）
+本地服务启动后，可直接运行内置技能 [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md)（或让你的本地 Agent 执行该 Skill），为所有模块初始化可立即浏览与交互的示例数据（含 2 个标注项目：1 个已完结用于数据集版本与血缘溯源、1 个进行中沙盒用于直接试听标注/审核/验收，以及模板、数据集 `v1 → v2`、分流 Argo DAG Runner、模型和已完成的评估报告）：
+```bash
+.venv/bin/python .agents/skills/seed-demo-data/scripts/seed_demo.py
+```
+*（脚本完全幂等，重复执行不会产生脏数据。默认管理员账号 `admin` / `AdminPass123!`，访问 `http://127.0.0.1:5173/`。）*
 
 ### 正式环境部署（Docker Compose）
 正式环境的启动入口是 **Docker Compose**，包含 **API**、**Web**、**Worker** 和 **Scheduler**（Scheduler 按计划向 RabbitMQ 投递，Worker 消费任务）：

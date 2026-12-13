@@ -1,8 +1,8 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -17,15 +17,26 @@ from apps.api.core.security import (
 )
 from apps.api.db.models.access import (
     AccessAuditLog,
+    OneTimeAuthToken,
     SessionRecord,
     User,
     Workspace,
     WorkspaceMember,
     WorkspaceModuleGrant,
 )
+from apps.api.db.models.datasets import DatasetFolderMember
+from apps.api.db.models.templates import Project
+from apps.api.db.models.workflow import (
+    ProjectMemberRole,
+    StepAttempt,
+    StepReservation,
+    WorkspaceGroup,
+    WorkspaceGroupMember,
+)
 from apps.api.db.serialization import to_schema
 from apps.api.schemas.access import (
     AuthSessionResponse,
+    OneTimeTokenResponse,
     UserProfile,
     WorkspaceMemberResponse,
     WorkspaceResponse,
@@ -37,8 +48,10 @@ from apps.api.enums.access import (
     AuditTargetType,
     ClientType,
     ModuleKey,
+    OneTimeTokenPurpose,
     ORDERED_MODULE_KEYS,
 )
+from apps.api.enums.workflow import StepAttemptStatus
 
 @dataclass(frozen=True)
 class AuthenticatedContext:
@@ -434,12 +447,73 @@ def remove_workspace_member(db: Session, actor_user_id: UUID, workspace_id: UUID
     if member is None:
         raise AccessError(404, AccessErrorCode.MEMBER_NOT_FOUND, "Workspace member not found")
 
+    now = _utcnow()
+
+    # 1. Clean up module grants, dataset folder memberships, workspace groups, and project roles atomically
     db.execute(
         delete(WorkspaceModuleGrant).where(
             WorkspaceModuleGrant.workspace_id == workspace_id,
             WorkspaceModuleGrant.user_id == target_user_id,
         )
     )
+    db.execute(
+        delete(DatasetFolderMember).where(
+            DatasetFolderMember.workspace_id == workspace_id,
+            DatasetFolderMember.user_id == target_user_id,
+        )
+    )
+    ws_group_ids = select(WorkspaceGroup.id).where(WorkspaceGroup.workspace_id == workspace_id)
+    db.execute(
+        delete(WorkspaceGroupMember).where(
+            WorkspaceGroupMember.user_id == target_user_id,
+            WorkspaceGroupMember.group_id.in_(ws_group_ids),
+        )
+    )
+    ws_project_ids = select(Project.id).where(Project.workspace_id == workspace_id)
+    db.execute(
+        delete(ProjectMemberRole).where(
+            ProjectMemberRole.user_id == target_user_id,
+            ProjectMemberRole.project_id.in_(ws_project_ids),
+        )
+    )
+
+    # 2. Release in-flight step attempt leases & personal designations (preserving drafts) and reservations
+    held_attempts = list(
+        db.scalars(
+            select(StepAttempt)
+            .where(
+                StepAttempt.workspace_id == workspace_id,
+                StepAttempt.status.in_((StepAttemptStatus.READY.value, StepAttemptStatus.IN_PROGRESS.value)),
+                or_(
+                    StepAttempt.lease_holder_id == target_user_id,
+                    StepAttempt.designated_user_id == target_user_id,
+                ),
+            )
+            .with_for_update()
+        ).all()
+    )
+    for attempt in held_attempts:
+        if attempt.status == StepAttemptStatus.IN_PROGRESS.value and attempt.lease_holder_id == target_user_id:
+            attempt.status = StepAttemptStatus.READY.value
+            attempt.lease_holder_id = None
+            attempt.lease_expires_at = None
+            attempt.lease_generation += 1
+            attempt.updated_at = now
+        if attempt.designated_user_id == target_user_id:
+            attempt.designated_user_id = None
+            attempt.updated_at = now
+
+    ws_attempt_ids = select(StepAttempt.id).where(StepAttempt.workspace_id == workspace_id)
+    db.execute(
+        update(StepReservation)
+        .where(
+            StepReservation.user_id == target_user_id,
+            StepReservation.released_at.is_(None),
+            StepReservation.attempt_id.in_(ws_attempt_ids),
+        )
+        .values(released_at=now)
+    )
+
     db.delete(member)
     db.execute(
         update(SessionRecord)
@@ -504,6 +578,184 @@ def set_workspace_member_modules(
     return _get_workspace_member_response(db, workspace_id, target_user_id)
 
 
+def list_users(db: Session) -> list[UserProfile]:
+    rows = list(db.scalars(select(User).order_by(User.username.asc())).all())
+    return [to_schema(u, UserProfile) for u in rows]
+
+
+def activate_user(db: Session, *, actor_user_id: UUID, target_user_id: UUID) -> UserProfile:
+    user = db.get(User, target_user_id)
+    if user is None:
+        raise AccessError(404, AccessErrorCode.USER_NOT_FOUND, "User not found")
+    user.is_active = True
+    _audit(db, actor_user_id, AuditAction.USER_ACTIVATE, AuditTargetType.USER, user.id, scope="reactivated")
+    db.commit()
+    return to_schema(user, UserProfile)
+
+
+def invite_user(
+    db: Session,
+    *,
+    actor_user_id: UUID,
+    username: str,
+    is_platform_admin: bool = False,
+    ttl_minutes: int = 1440,
+) -> OneTimeTokenResponse:
+    """Create a pending (inactive) user and issue a one-time time-limited invite token."""
+    user = User(
+        username=username.strip(),
+        password_hash=hash_password(generate_token()),
+        is_active=False,
+        is_platform_admin=is_platform_admin,
+    )
+    db.add(user)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise AccessError(409, AccessErrorCode.USERNAME_TAKEN, "Username is already in use") from exc
+
+    now = _utcnow()
+    raw_token = generate_token()
+    expires_at = now + timedelta(minutes=ttl_minutes)
+    db.add(
+        OneTimeAuthToken(
+            user_id=user.id,
+            token_hash=hash_token(raw_token),
+            purpose=OneTimeTokenPurpose.INVITE.value,
+            expires_at=expires_at,
+            created_by=actor_user_id,
+        )
+    )
+    _audit(db, actor_user_id, AuditAction.USER_INVITE, AuditTargetType.USER, user.id, scope=user.username)
+    db.commit()
+    return OneTimeTokenResponse(
+        user=to_schema(user, UserProfile),
+        purpose=OneTimeTokenPurpose.INVITE,
+        token=raw_token,
+        expires_at=expires_at,
+    )
+
+
+def issue_password_reset_token(
+    db: Session,
+    *,
+    actor_user_id: UUID,
+    target_user_id: UUID,
+    ttl_minutes: int = 60,
+) -> OneTimeTokenResponse:
+    """Issue a one-time time-limited password reset token (supersedes any unused reset tokens)."""
+    user = db.get(User, target_user_id)
+    if user is None:
+        raise AccessError(404, AccessErrorCode.USER_NOT_FOUND, "User not found")
+
+    now = _utcnow()
+    db.execute(
+        update(OneTimeAuthToken)
+        .where(
+            OneTimeAuthToken.user_id == user.id,
+            OneTimeAuthToken.purpose == OneTimeTokenPurpose.PASSWORD_RESET.value,
+            OneTimeAuthToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    raw_token = generate_token()
+    expires_at = now + timedelta(minutes=ttl_minutes)
+    db.add(
+        OneTimeAuthToken(
+            user_id=user.id,
+            token_hash=hash_token(raw_token),
+            purpose=OneTimeTokenPurpose.PASSWORD_RESET.value,
+            expires_at=expires_at,
+            created_by=actor_user_id,
+        )
+    )
+    _audit(db, actor_user_id, AuditAction.PASSWORD_RESET_TOKEN, AuditTargetType.USER, user.id)
+    db.commit()
+    return OneTimeTokenResponse(
+        user=to_schema(user, UserProfile),
+        purpose=OneTimeTokenPurpose.PASSWORD_RESET,
+        token=raw_token,
+        expires_at=expires_at,
+    )
+
+
+def redeem_one_time_token(db: Session, *, raw_token: str, new_password: str) -> UserProfile:
+    """Redeem an invite or password_reset token once, set password, and revoke existing sessions."""
+    now = _utcnow()
+    digest = hash_token(raw_token.strip())
+    token_row = db.scalar(
+        select(OneTimeAuthToken)
+        .where(OneTimeAuthToken.token_hash == digest)
+        .with_for_update()
+    )
+    if token_row is None or token_row.used_at is not None or token_row.expires_at <= now:
+        raise AccessError(400, AccessErrorCode.INVALID_CREDENTIALS, "Token is invalid, expired, or already used")
+
+    user = db.get(User, token_row.user_id)
+    if user is None:
+        raise AccessError(404, AccessErrorCode.USER_NOT_FOUND, "User not found")
+
+    if token_row.purpose == OneTimeTokenPurpose.INVITE.value:
+        user.is_active = True
+        audit_action = AuditAction.USER_ACTIVATE
+        audit_scope = "invite_redeemed"
+    else:
+        if not user.is_active:
+            raise AccessError(403, AccessErrorCode.INVALID_CREDENTIALS, "User account is inactive")
+        audit_action = AuditAction.USER_RESET_PASSWORD
+        audit_scope = "reset_token_redeemed"
+
+    user.password_hash = hash_password(new_password)
+    token_row.used_at = now
+    revoke_all_user_sessions(db, user.id)
+    _audit(db, user.id, audit_action, AuditTargetType.USER, user.id, scope=audit_scope)
+    db.commit()
+    return to_schema(user, UserProfile)
+
+
+def list_workspaces(db: Session) -> list[WorkspaceResponse]:
+    rows = list(db.scalars(select(Workspace).order_by(Workspace.name.asc())).all())
+    return [to_schema(w, WorkspaceResponse) for w in rows]
+
+
+def list_workspace_members(db: Session, workspace_id: UUID) -> list[WorkspaceMemberResponse]:
+    ws = db.get(Workspace, workspace_id)
+    if ws is None:
+        raise AccessError(404, AccessErrorCode.WORKSPACE_NOT_FOUND, "Workspace not found")
+    rows = db.execute(
+        select(WorkspaceMember, User)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(WorkspaceMember.workspace_id == workspace_id)
+        .order_by(User.username.asc())
+    ).all()
+    grants = db.execute(
+        select(WorkspaceModuleGrant.user_id, WorkspaceModuleGrant.module_key).where(
+            WorkspaceModuleGrant.workspace_id == workspace_id
+        )
+    ).all()
+    grant_map: dict[UUID, set[str]] = {}
+    for uid, mkey in grants:
+        grant_map.setdefault(uid, set()).add(mkey)
+    out: list[WorkspaceMemberResponse] = []
+    for member, user in rows:
+        mods = (
+            list(ORDERED_MODULE_KEYS)
+            if member.is_workspace_admin
+            else [k for k in ORDERED_MODULE_KEYS if k.value in grant_map.get(user.id, set())]
+        )
+        out.append(
+            WorkspaceMemberResponse(
+                workspace_id=workspace_id,
+                user_id=user.id,
+                username=user.username,
+                is_workspace_admin=member.is_workspace_admin,
+                modules=mods,
+            )
+        )
+    return out
+
+
 def assert_workspace_member(db: Session, user_id: UUID, workspace_id: UUID) -> None:
     member = db.scalar(
         select(WorkspaceMember.id).where(
@@ -552,4 +804,38 @@ def assert_workspace_module_access(db: Session, user_id: UUID, workspace_id: UUI
             403,
             AccessErrorCode.MODULE_FORBIDDEN,
             f"Module '{module_key.value}' is not enabled for this member",
+        )
+
+
+def assert_workspace_any_module_access(
+    db: Session,
+    user_id: UUID,
+    workspace_id: UUID,
+    module_keys: tuple[ModuleKey, ...],
+) -> None:
+    member = db.scalar(
+        select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == user_id,
+        )
+    )
+    if member is None:
+        raise AccessError(404, AccessErrorCode.WORKSPACE_NOT_FOUND, "Workspace not found")
+    if member.is_workspace_admin:
+        return
+
+    allowed_values = [m.value for m in module_keys]
+    grant = db.scalar(
+        select(WorkspaceModuleGrant.id).where(
+            WorkspaceModuleGrant.workspace_id == workspace_id,
+            WorkspaceModuleGrant.user_id == user_id,
+            WorkspaceModuleGrant.module_key.in_(allowed_values),
+        ).limit(1)
+    )
+    if grant is None:
+        names = ", ".join(allowed_values)
+        raise AccessError(
+            403,
+            AccessErrorCode.MODULE_FORBIDDEN,
+            f"Requires one of modules ({names}) to access this resource",
         )

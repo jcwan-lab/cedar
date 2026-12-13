@@ -10,6 +10,7 @@ class ProjectRole(StrEnum):
 class StepKind(StrEnum):
     ANNOTATE = "annotate"
     REVIEW = "review"
+    ACCEPTANCE = "acceptance"
 
 
 class ClaimMode(StrEnum):

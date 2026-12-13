@@ -3,6 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -18,7 +19,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from apps.api.db.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyMixin
-from apps.api.enums.datasets import DatasetPurpose, ExportFormat, ExportStatus
+from apps.api.enums.datasets import DatasetPurpose, ExportFormat, ExportStatus, ProjectExportMode
 
 JSON_COLUMN = JSON().with_variant(JSONB, "postgresql")
 
@@ -37,6 +38,10 @@ class DatasetFolder(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Uuid, ForeignKey("dataset_folders.id", ondelete="CASCADE"), nullable=True, index=True
     )
     name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    template_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("templates.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
 
 class DatasetFolderMember(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
@@ -71,6 +76,7 @@ class Dataset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    language: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     created_by: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
@@ -175,7 +181,49 @@ class ExportRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     artifact_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     artifact_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     manifest_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    include_attachments: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    attachment_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     job_id: Mapped[UUID | None] = mapped_column(
         Uuid, ForeignKey("background_jobs.id", ondelete="SET NULL"), nullable=True
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ProjectExportTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "project_export_tasks"
+    __table_args__ = (
+        CheckConstraint(f"mode IN ({_sql_in(ProjectExportMode)})", name="ck_project_export_tasks_mode"),
+        CheckConstraint(f"status IN ({_sql_in(ExportStatus)})", name="ck_project_export_tasks_status"),
+        Index("ix_project_export_tasks_ws_proj_created", "workspace_id", "project_id", "created_at"),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    project_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_by: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default=ProjectExportMode.DOWNLOAD.value)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=ExportStatus.PENDING.value)
+
+    batch_id: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("batches.id", ondelete="SET NULL"), nullable=True)
+    status_filter: Mapped[str] = mapped_column(String(32), nullable=False, default="all")
+    search_query: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    export_format: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    target_dataset_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("datasets.id", ondelete="SET NULL"), nullable=True
+    )
+
+    filename: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    include_attachments: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    attachment_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    artifact_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    artifact_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    job_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("background_jobs.id", ondelete="SET NULL"), nullable=True, index=True
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

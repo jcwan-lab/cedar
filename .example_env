@@ -1,16 +1,37 @@
-# Web 入口（留空使用 Compose 默认监听配置）
+# Web 入口与 HTTP 服务配置（留空使用 Compose 默认监听配置）
 CEDAR_BIND_ADDRESS=
 CEDAR_HTTP_PORT=
+CEDAR_LOG_LEVEL=INFO
+# 允许跨域来源（逗号分隔，生产部署按需填写，例如 https://cedar.example.com）
+CEDAR_CORS_ORIGINS=
+
+# 认证与会话安全配置
+# 生产 HTTPS 环境请设为 true；纯 HTTP 内网测试可设为 false（留空则按请求协议自动判定）
+CEDAR_COOKIE_SECURE=
+CEDAR_WEB_SESSION_TTL_HOURS=12
+CEDAR_CLI_SESSION_TTL_DAYS=7
+CEDAR_LOGIN_RATE_LIMIT_ATTEMPTS=5
+CEDAR_LOGIN_RATE_LIMIT_WINDOW_SECONDS=300
 
 # PostgreSQL 连接 URL
 CEDAR_DATABASE_URL=
 
-# S3 兼容对象存储
+# S3 / MinIO 兼容对象存储（以下四项均配置时自动启用 S3ObjectStorage，否则回退本地文件存储）
 CEDAR_S3_ENDPOINT_URL=
-CEDAR_S3_REGION=
+CEDAR_S3_REGION=us-east-1
 CEDAR_S3_BUCKET=
 CEDAR_S3_ACCESS_KEY_ID=
 CEDAR_S3_SECRET_ACCESS_KEY=
+CEDAR_S3_PRESIGN_TTL_SECONDS=900
+# 本地文件存储根目录及本地预签名 URL HMAC 密钥（生产环境若使用本地模式请替换为随机高熵密钥）
+CEDAR_LOCAL_STORAGE_ROOT=.cedar_storage
+CEDAR_STORAGE_SIGNING_SECRET=
+
+# Argo Workflows 评估执行引擎（local_sim 为本地模拟器；http 为真实 Argo Server）
+CEDAR_ARGO_MODE=local_sim
+CEDAR_ARGO_SERVER_URL=
+CEDAR_ARGO_NAMESPACE=evaluation
+CEDAR_ARGO_TOKEN=
 
 # 使用本机 RabbitMQ 组合时填写随机十六进制密码
 CEDAR_RABBITMQ_PASSWORD=
@@ -21,4 +42,4 @@ CEDAR_BROKER_URL=
 # 启用每分钟投递链路探针时填 1
 CEDAR_SCHEDULER_PROBE=
 
-# 使用.env去构建以上真实的环境变量
+# 使用 .env 去构建以上真实的环境变量

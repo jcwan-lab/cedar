@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from apps.api.core.errors import DatasetError, TemplateError
 from apps.api.db.models.datasets import (
     Dataset,
+    DatasetFolder,
     DatasetMember,
     DatasetVersion,
     VersionMember,
@@ -18,7 +19,9 @@ from apps.api.db.models.templates import Template, TemplateVersion
 from apps.api.db.models.workflow import AcceptedItem, AnnotationRevision, SourceItem
 from apps.api.enums.datasets import DatasetErrorCode, DatasetPurpose
 from apps.api.enums.templates import TemplateErrorCode, TemplateOwnership, TemplateRendererKey
+from apps.api.enums.workflow import DraftModule
 from apps.api.schemas.datasets import (
+    DatasetItemDetailResponse,
     DatasetListResponse,
     DatasetMemberResponse,
     DatasetResponse,
@@ -26,7 +29,9 @@ from apps.api.schemas.datasets import (
     DatasetVersionResponse,
     VersionMemberResponse,
 )
+from apps.api.schemas.workflow import DraftSnapshotResponse
 from apps.api.services.datasets.folders import assert_folder_access, get_accessible_folder_ids
+from apps.api.services.drafts import DraftKey, close_draft, load_draft, save_draft
 from packages.contracts.datasets import (
     MANIFEST_HASH_RULE,
     compute_manifest_digest,
@@ -43,6 +48,7 @@ def _to_dataset_response(db: Session, ds: Dataset) -> DatasetResponse:
         template_id=ds.template_id,
         name=ds.name,
         description=ds.description,
+        language=ds.language,
         member_count=count,
         created_at=ds.created_at,
     )
@@ -54,14 +60,19 @@ def create_dataset(
     workspace_id: UUID,
     user_id: UUID,
     folder_id: UUID,
-    template_id: UUID,
+    template_id: UUID | None,
     name: str,
     description: str = "",
+    language: str = "",
 ) -> DatasetResponse:
     assert_folder_access(db, workspace_id, user_id, folder_id)
+    folder = db.get(DatasetFolder, folder_id)
+    effective_template_id = template_id or (folder.template_id if folder is not None else None)
+    if effective_template_id is None:
+        raise TemplateError(400, TemplateErrorCode.TEMPLATE_NOT_FOUND, "Template is required")
     tpl = db.scalar(
         select(Template).where(
-            Template.id == template_id,
+            Template.id == effective_template_id,
             or_(Template.workspace_id == workspace_id, Template.ownership == TemplateOwnership.SYSTEM.value),
         )
     )
@@ -74,6 +85,7 @@ def create_dataset(
         template_id=tpl.id,
         name=name.strip(),
         description=description,
+        language=language.strip(),
         created_by=user_id,
     )
     db.add(ds)
@@ -111,6 +123,78 @@ def get_dataset(db: Session, workspace_id: UUID, user_id: UUID, dataset_id: UUID
     if ds is None:
         raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
     assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+    return _to_dataset_response(db, ds)
+
+
+def move_dataset(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+    target_folder_id: UUID,
+) -> DatasetResponse:
+    """Move a dataset to another folder after verifying A2 access on both source and destination folders."""
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    target_folder = db.scalar(
+        select(DatasetFolder).where(
+            DatasetFolder.id == target_folder_id,
+            DatasetFolder.workspace_id == workspace_id,
+        )
+    )
+    if target_folder is None:
+        raise DatasetError(404, DatasetErrorCode.FOLDER_NOT_FOUND, "Target dataset folder not found")
+    assert_folder_access(db, workspace_id, user_id, target_folder.id)
+
+    if ds.folder_id != target_folder.id:
+        ds.folder_id = target_folder.id
+        db.commit()
+    return _to_dataset_response(db, ds)
+
+
+def update_dataset(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+    name: str | None = None,
+    description: str | None = None,
+    language: str | None = None,
+    folder_id: UUID | None = None,
+) -> DatasetResponse:
+    """Update dataset basic metadata (and optionally move folder after verifying A2 access)."""
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    if name is not None:
+        cleaned = name.strip()
+        if not cleaned:
+            raise DatasetError(422, DatasetErrorCode.INVALID_STATE, "Dataset name cannot be empty")
+        ds.name = cleaned
+    if description is not None:
+        ds.description = description
+    if language is not None:
+        ds.language = language.strip()
+    if folder_id is not None and folder_id != ds.folder_id:
+        target_folder = db.scalar(
+            select(DatasetFolder).where(
+                DatasetFolder.id == folder_id,
+                DatasetFolder.workspace_id == workspace_id,
+            )
+        )
+        if target_folder is None:
+            raise DatasetError(404, DatasetErrorCode.FOLDER_NOT_FOUND, "Target dataset folder not found")
+        assert_folder_access(db, workspace_id, user_id, target_folder.id)
+        ds.folder_id = target_folder.id
+
+    db.commit()
     return _to_dataset_response(db, ds)
 
 
@@ -350,6 +434,18 @@ def publish_dataset_version(
             sample_digest=sample_digest,
         )
         db.add(vm)
+        # Close any open dataset item draft upon freezing into a published version
+        close_draft(
+            db,
+            key=DraftKey(
+                workspace_id=workspace_id,
+                module=DraftModule.DATASET,
+                entity_id=f"{ds.id}:{src.id}",
+                baseline_ref=str(rev.id),
+            ),
+            expected_version=None,
+            actor_user_id=user_id,
+        )
         member_dtos.append(
             VersionMemberResponse(
                 source_item_id=src.id,
@@ -480,3 +576,155 @@ def get_dataset_version(
         members=members,
         created_at=version.created_at,
     )
+
+
+def list_dataset_items(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+    version_id: UUID | None = None,
+) -> list[DatasetItemDetailResponse]:
+    """List items for either the mutable Working Draft (version_id=None) or a frozen Published Version (version_id set)."""
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    # Mode A: Frozen Published Version (whole version is strictly read-only)
+    if version_id is not None:
+        ver = db.scalar(
+            select(DatasetVersion).where(
+                DatasetVersion.id == version_id,
+                DatasetVersion.dataset_id == ds.id,
+                DatasetVersion.workspace_id == workspace_id,
+            )
+        )
+        if ver is None:
+            raise DatasetError(404, DatasetErrorCode.VERSION_NOT_FOUND, "Dataset version not found")
+        v_rows = db.execute(
+            select(VersionMember, SourceItem, AnnotationRevision)
+            .join(SourceItem, SourceItem.id == VersionMember.source_item_id)
+            .join(AnnotationRevision, AnnotationRevision.id == VersionMember.accepted_revision_id)
+            .where(VersionMember.version_id == ver.id)
+            .order_by(VersionMember.stable_sample_key.asc())
+        ).all()
+        v_rev_ids = [rev.id for _, _, rev in v_rows]
+        v_graph_by_rev: dict[UUID, dict[str, Any]] = (
+            {
+                g.revision_id: {"graph": dict(g.graph_snapshot)}
+                for g in db.scalars(select(GraphRevision).where(GraphRevision.revision_id.in_(v_rev_ids))).all()
+            }
+            if v_rev_ids
+            else {}
+        )
+        v_label = f"v{ver.version_number}"
+        return [
+            DatasetItemDetailResponse(
+                source_item_id=src.id,
+                stable_sample_key=src.stable_sample_key,
+                accepted_revision_id=rev.id,
+                status="published",
+                published_version_label=v_label,
+                input_payload=dict(src.input_payload or {}),
+                annotation_payload=v_graph_by_rev.get(rev.id, dict(rev.payload or {})),
+                draft_version=0,
+                draft_updated_at=None,
+            )
+            for _vm, src, rev in v_rows
+        ]
+
+    # Mode B: Working Draft (whole dataset working copy is editable to prepare the next version)
+    rows = db.execute(
+        select(DatasetMember, SourceItem, AnnotationRevision)
+        .join(SourceItem, SourceItem.id == DatasetMember.source_item_id)
+        .join(AnnotationRevision, AnnotationRevision.id == DatasetMember.accepted_revision_id)
+        .where(DatasetMember.dataset_id == ds.id)
+        .order_by(SourceItem.stable_sample_key.asc())
+    ).all()
+
+    rev_ids = [rev.id for _, _, rev in rows]
+    graph_by_rev: dict[UUID, dict[str, Any]] = (
+        {
+            g.revision_id: {"graph": dict(g.graph_snapshot)}
+            for g in db.scalars(select(GraphRevision).where(GraphRevision.revision_id.in_(rev_ids))).all()
+        }
+        if rev_ids
+        else {}
+    )
+
+    items: list[DatasetItemDetailResponse] = []
+    for _dm, src, rev in rows:
+        draft_snap = load_draft(
+            db,
+            DraftKey(
+                workspace_id=workspace_id,
+                module=DraftModule.DATASET,
+                entity_id=f"{ds.id}:{src.id}",
+                baseline_ref=str(rev.id),
+            ),
+        )
+        base_payload = graph_by_rev.get(rev.id, dict(rev.payload or {}))
+        effective_payload = (
+            dict(draft_snap.payload)
+            if (draft_snap is not None and not draft_snap.is_closed)
+            else base_payload
+        )
+        items.append(
+            DatasetItemDetailResponse(
+                source_item_id=src.id,
+                stable_sample_key=src.stable_sample_key,
+                accepted_revision_id=rev.id,
+                status="draft",
+                published_version_label=None,
+                input_payload=dict(src.input_payload or {}),
+                annotation_payload=effective_payload,
+                draft_version=draft_snap.version if (draft_snap is not None and not draft_snap.is_closed) else 0,
+                draft_updated_at=draft_snap.updated_at if (draft_snap is not None and not draft_snap.is_closed) else None,
+            )
+        )
+    return items
+
+
+def save_dataset_item_draft(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+    source_item_id: UUID,
+    payload: dict[str, Any],
+    expected_version: int,
+    request_id: str,
+) -> DraftSnapshotResponse:
+    """Save an optimistic-locked draft edit in the dataset's Working Draft (FOR UPDATE + expected_version CAS)."""
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    dm = db.scalar(
+        select(DatasetMember).where(
+            DatasetMember.dataset_id == ds.id,
+            DatasetMember.source_item_id == source_item_id,
+        )
+    )
+    if dm is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset item not found")
+
+    snap = save_draft(
+        db,
+        key=DraftKey(
+            workspace_id=workspace_id,
+            module=DraftModule.DATASET,
+            entity_id=f"{ds.id}:{dm.source_item_id}",
+            baseline_ref=str(dm.accepted_revision_id),
+        ),
+        payload=payload,
+        expected_version=expected_version,
+        actor_user_id=user_id,
+        request_id=request_id,
+    )
+    db.commit()
+    return snap

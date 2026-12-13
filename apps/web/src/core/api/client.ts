@@ -2,6 +2,26 @@ import type { ErrorResponse } from "../types/access";
 
 const CSRF_COOKIE_NAME = "cedar_csrf";
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const AUTH_PATHS_SKIP_UNAUTHORIZED_EVENT = new Set(["/api/auth/login", "/api/auth/session", "/api/auth/logout"]);
+
+type UnauthorizedListener = () => void;
+const unauthorizedListeners = new Set<UnauthorizedListener>();
+
+export function onUnauthorized(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+function maybeNotifyUnauthorized(path: string, status: number): void {
+  if (status !== 401) return;
+  const basePath = path.split("?")[0];
+  if (AUTH_PATHS_SKIP_UNAUTHORIZED_EVENT.has(basePath)) return;
+  for (const listener of unauthorizedListeners) {
+    listener();
+  }
+}
 
 export type ApiResult<T> =
   | { ok: true; status: number; data: T }
@@ -64,6 +84,58 @@ export async function apiRequest<T>(
   if (response.ok) {
     return { ok: true, status: response.status, data: parsed as T };
   }
+
+  maybeNotifyUnauthorized(path, response.status);
+
+  return {
+    ok: false,
+    status: response.status,
+    error: (parsed as ErrorResponse | null) ?? null,
+  };
+}
+
+export async function apiUploadBinary<T>(
+  path: string,
+  file: File | Blob,
+  options: {
+    method?: "PUT" | "POST";
+    contentType?: string;
+    signal?: AbortSignal;
+  } = {},
+): Promise<ApiResult<T>> {
+  const method = options.method ?? "PUT";
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Content-Type": options.contentType || file.type || "application/octet-stream",
+  };
+
+  if (UNSAFE_METHODS.has(method)) {
+    const csrf = readCookie(CSRF_COOKIE_NAME);
+    if (csrf) {
+      headers["X-CSRF-Token"] = csrf;
+    }
+  }
+
+  const response = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers,
+    body: file,
+    signal: options.signal,
+  });
+
+  let parsed: unknown = null;
+  try {
+    parsed = await response.json();
+  } catch {
+    parsed = null;
+  }
+
+  if (response.ok) {
+    return { ok: true, status: response.status, data: parsed as T };
+  }
+
+  maybeNotifyUnauthorized(path, response.status);
 
   return {
     ok: false,

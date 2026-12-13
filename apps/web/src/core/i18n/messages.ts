@@ -20,6 +20,7 @@ export interface AppMessages {
   noModules: string;
   loginFailed: string;
   rateLimited: string;
+  sessionExpired: string;
   moduleLabels: Record<ModuleKey, string>;
 }
 
@@ -44,6 +45,7 @@ export const messages: Record<Locale, AppMessages> = {
     noModules: "No modules enabled yet. Contact your workspace admin.",
     loginFailed: "Sign-in failed. Check your username and password.",
     rateLimited: "Too many failed attempts. Please try again later.",
+    sessionExpired: "Your session has expired. Please sign in again.",
     moduleLabels: {
       projects: "Projects",
       templates: "Templates",
@@ -73,6 +75,7 @@ export const messages: Record<Locale, AppMessages> = {
     noModules: "暂未开启任何业务模块，请联系工作区管理员授权。",
     loginFailed: "登录失败，请检查用户名和密码。",
     rateLimited: "登录失败次数过多，请稍后再试。",
+    sessionExpired: "会话已失效，请重新登录。",
     moduleLabels: {
       projects: "项目标注",
       templates: "标注模板",

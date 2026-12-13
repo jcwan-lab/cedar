@@ -9,6 +9,7 @@ export type ProjectRole = (typeof PROJECT_ROLES)[keyof typeof PROJECT_ROLES];
 export const STEP_KINDS = {
   ANNOTATE: "annotate",
   REVIEW: "review",
+  ACCEPTANCE: "acceptance",
 } as const;
 
 export type StepKind = (typeof STEP_KINDS)[keyof typeof STEP_KINDS];

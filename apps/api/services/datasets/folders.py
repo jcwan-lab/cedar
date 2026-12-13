@@ -2,14 +2,16 @@
 
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
-from apps.api.core.errors import AccessError, DatasetError
+from apps.api.core.errors import AccessError, DatasetError, TemplateError
 from apps.api.db.models.access import WorkspaceMember
 from apps.api.db.models.datasets import DatasetFolder, DatasetFolderMember
+from apps.api.db.models.templates import Template
 from apps.api.enums.access import AccessErrorCode
 from apps.api.enums.datasets import DatasetErrorCode
+from apps.api.enums.templates import TemplateErrorCode, TemplateOwnership
 from apps.api.schemas.datasets import DatasetFolderResponse
 
 
@@ -72,9 +74,25 @@ def _to_folder_response(
         workspace_id=folder.workspace_id,
         parent_id=folder.parent_id,
         name=folder.name,
+        description=folder.description,
+        template_id=folder.template_id,
         member_user_ids=members,
         auto_granted_ancestor_ids=auto_granted or [],
     )
+
+
+def _validate_folder_template(db: Session, workspace_id: UUID, template_id: UUID | None) -> UUID | None:
+    if template_id is None:
+        return None
+    tpl = db.scalar(
+        select(Template).where(
+            Template.id == template_id,
+            or_(Template.workspace_id == workspace_id, Template.ownership == TemplateOwnership.SYSTEM.value),
+        )
+    )
+    if tpl is None:
+        raise TemplateError(404, TemplateErrorCode.TEMPLATE_NOT_FOUND, "Template not found")
+    return tpl.id
 
 
 def create_folder(
@@ -82,7 +100,10 @@ def create_folder(
     workspace_id: UUID,
     name: str,
     parent_id: UUID | None = None,
+    description: str = "",
+    template_id: UUID | None = None,
 ) -> DatasetFolderResponse:
+    parent: DatasetFolder | None = None
     if parent_id is not None:
         parent = db.scalar(
             select(DatasetFolder).where(
@@ -93,9 +114,61 @@ def create_folder(
         if parent is None:
             raise DatasetError(404, DatasetErrorCode.FOLDER_NOT_FOUND, "Parent folder not found")
 
+    effective_template_id = template_id
+    if effective_template_id is None and parent is not None and parent.template_id is not None:
+        effective_template_id = parent.template_id
+    if effective_template_id is None:
+        fallback_tpl = db.scalar(
+            select(Template.id)
+            .where((Template.workspace_id == workspace_id) | (Template.workspace_id.is_(None)))
+            .order_by(Template.workspace_id.is_(None).asc(), Template.created_at.asc())
+            .limit(1)
+        )
+        effective_template_id = fallback_tpl
+
+    validated_tpl = _validate_folder_template(db, workspace_id, effective_template_id)
+
     # New child folder starts with empty explicit members (access.md)
-    folder = DatasetFolder(workspace_id=workspace_id, parent_id=parent_id, name=name.strip())
+    folder = DatasetFolder(
+        workspace_id=workspace_id,
+        parent_id=parent_id,
+        name=name.strip(),
+        description=description.strip(),
+        template_id=validated_tpl,
+    )
     db.add(folder)
+    db.commit()
+    return _to_folder_response(db, folder)
+
+
+def update_folder(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    folder_id: UUID,
+    name: str | None = None,
+    description: str | None = None,
+    template_id: UUID | None = None,
+    clear_template: bool = False,
+) -> DatasetFolderResponse:
+    folder = db.scalar(
+        select(DatasetFolder).where(
+            DatasetFolder.id == folder_id,
+            DatasetFolder.workspace_id == workspace_id,
+        )
+    )
+    if folder is None:
+        raise DatasetError(404, DatasetErrorCode.FOLDER_NOT_FOUND, "Dataset folder not found")
+
+    if name is not None:
+        folder.name = name.strip()
+    if description is not None:
+        folder.description = description.strip()
+    if clear_template:
+        folder.template_id = None
+    elif template_id is not None:
+        folder.template_id = _validate_folder_template(db, workspace_id, template_id)
+
     db.commit()
     return _to_folder_response(db, folder)
 

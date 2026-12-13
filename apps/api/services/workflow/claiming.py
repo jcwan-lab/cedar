@@ -99,8 +99,12 @@ def _is_attempt_blocked_for_user(
     if attempt.designated_user_id is not None and attempt.designated_user_id != user_id:
         return True
 
-    # Self-review guard
-    if step.kind == StepKind.REVIEW.value and not step.allow_self_review and attempt.input_revision_id:
+    # Self-review / self-acceptance guard
+    if (
+        step.kind in (StepKind.REVIEW.value, StepKind.ACCEPTANCE.value)
+        and not step.allow_self_review
+        and attempt.input_revision_id
+    ):
         rev = db.get(AnnotationRevision, attempt.input_revision_id)
         if rev is not None and rev.author_id == user_id:
             return True
@@ -346,6 +350,16 @@ def open_reserved_attempt(
     eligible = get_eligible_user_ids_for_step(db, workspace_id, batch.project_id, step)
     if user_id not in eligible:
         raise WorkflowError(403, WorkflowErrorCode.NOT_ELIGIBLE, "User is no longer eligible for this step")
+
+    # If the user already holds an active edit lease on this attempt, resume it directly
+    if (
+        attempt.status == StepAttemptStatus.IN_PROGRESS.value
+        and attempt.lease_holder_id == user_id
+        and attempt.lease_expires_at is not None
+        and attempt.lease_expires_at > current
+    ):
+        db.commit()
+        return build_attempt_response(db, attempt)
 
     reservation = db.scalar(
         select(StepReservation)

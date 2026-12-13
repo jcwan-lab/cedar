@@ -1,16 +1,82 @@
-:root {
+/* Single source of truth for CEDAR + HeroUI v3 semantic design tokens */
+:root,
+.light,
+.default {
+  /* CEDAR surface & text hierarchy */
   --cedar-bg: #faf9fc;
   --cedar-surface: #ffffff;
-  --cedar-surface-muted: #f3f1f8;
+  --cedar-surface-subtle: #fcfbfe;
+  --cedar-surface-muted: #f6f4fb;
   --cedar-border: #e7e5f0;
+  --cedar-separator: #eceaf4;
+  --cedar-field-border: #dcd8ea;
+  --cedar-field-border-hover: #b7b1d4;
   --cedar-text: #1e1b2e;
   --cedar-text-muted: #64607a;
+  --cedar-text-subtle: #8e8aa6;
+
+  /* Brand & semantic accents */
   --cedar-primary: #6366f1;
   --cedar-primary-hover: #4f46e5;
   --cedar-primary-soft: #eef2ff;
   --cedar-accent: #ff6b6b;
+  --cedar-accent-strong: #e14d4d;
   --cedar-success: #10b981;
   --cedar-warning: #f59e0b;
   --cedar-danger: #ef4444;
   --cedar-info: #0ea5e9;
+
+  /* Scrollbar */
+  --cedar-scrollbar: #d8d4e8;
+  --cedar-scrollbar-hover: #b9b3d4;
+
+  /* HeroUI v3 semantic variable bindings */
+  --background: var(--cedar-bg);
+  --foreground: var(--cedar-text);
+  --surface: var(--cedar-surface);
+  --surface-foreground: var(--cedar-text);
+  --surface-secondary: #f5f3fa;
+  --surface-tertiary: #ede9f7;
+  --overlay: var(--cedar-surface);
+  --overlay-foreground: var(--cedar-text);
+  --muted: var(--cedar-text-muted);
+  --default: var(--cedar-surface-muted);
+  --default-foreground: var(--cedar-text);
+  --border: var(--cedar-border);
+  --separator: var(--cedar-separator);
+  --accent: var(--cedar-primary);
+  --accent-foreground: #ffffff;
+  --focus: var(--cedar-primary);
+  --field-background: var(--cedar-surface);
+  --field-foreground: var(--cedar-text);
+  --field-placeholder: var(--cedar-text-subtle);
+  --field-border: var(--cedar-field-border);
+  --field-border-width: 1px;
+  --radius: 0.625rem;
+}
+
+/* Dark theme token readiness (zero scattered dark: classes needed) */
+.dark {
+  --cedar-bg: #13111c;
+  --cedar-surface: #1b1828;
+  --cedar-surface-subtle: #201c2f;
+  --cedar-surface-muted: #262238;
+  --cedar-border: #322d47;
+  --cedar-separator: #2c2740;
+  --cedar-field-border: #3c3656;
+  --cedar-field-border-hover: #524a73;
+  --cedar-text: #f1effa;
+  --cedar-text-muted: #a6a1bf;
+  --cedar-text-subtle: #7c7796;
+  --cedar-primary: #818cf8;
+  --cedar-primary-hover: #a5b4fc;
+  --cedar-primary-soft: rgba(129, 140, 248, 0.16);
+  --cedar-accent: #fb7185;
+  --cedar-accent-strong: #fda4af;
+  --cedar-scrollbar: #3c3656;
+  --cedar-scrollbar-hover: #524a73;
+
+  --surface-secondary: #221e33;
+  --surface-tertiary: #2c2740;
+  --accent-foreground: #13111c;
 }

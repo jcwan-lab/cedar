@@ -12,9 +12,21 @@ from apps.api.core.errors import CedarError
 from apps.api.db.session import get_db, get_session_factory
 from apps.api.enums.access import ModuleKey
 from apps.api.enums.evaluation import EvaluationRunStatus
-from apps.api.schemas.evaluation import ArgoPipelineSnapshotResponse, EvaluationRunResponse
+from apps.api.schemas.evaluation import (
+    ArgoNodeLogsResponse,
+    ArgoPipelineSnapshotResponse,
+    ArgoWorkflowYamlResponse,
+    EvaluationRunResponse,
+    RetryArgoNodeRequest,
+)
 from apps.api.services.access import AuthenticatedContext, assert_workspace_module_access
-from apps.api.services.evaluation.pipeline import build_pipeline_snapshot, trigger_evaluation_run
+from apps.api.services.evaluation.pipeline import (
+    build_pipeline_snapshot,
+    get_node_logs,
+    get_workflow_yaml,
+    retry_evaluation_node,
+    trigger_evaluation_run,
+)
 from apps.api.services.evaluation.reconcile import reconcile_evaluation_attempt, submit_evaluation_attempt
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/evaluations", tags=["evaluations"])
@@ -46,6 +58,66 @@ def get_pipeline_snapshot(
         user_id=auth.user.id,
         run_id=run_id,
         attempt_id=attempt_id,
+    )
+
+
+@router.get("/{run_id}/yaml", response_model=ArgoWorkflowYamlResponse)
+def get_pipeline_yaml(
+    workspace_id: UUID,
+    run_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+    attempt_id: UUID | None = None,
+) -> ArgoWorkflowYamlResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    return get_workflow_yaml(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        run_id=run_id,
+        attempt_id=attempt_id,
+    )
+
+
+@router.get("/{run_id}/nodes/{node_name}/logs", response_model=ArgoNodeLogsResponse)
+def get_pipeline_node_logs(
+    workspace_id: UUID,
+    run_id: UUID,
+    node_name: str,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+    attempt_id: UUID | None = None,
+) -> ArgoNodeLogsResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    return get_node_logs(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        run_id=run_id,
+        node_name=node_name,
+        attempt_id=attempt_id,
+    )
+
+
+@router.post("/{run_id}/nodes/{node_name}/retry", response_model=ArgoPipelineSnapshotResponse)
+def post_retry_pipeline_node(
+    workspace_id: UUID,
+    run_id: UUID,
+    node_name: str,
+    payload: RetryArgoNodeRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> ArgoPipelineSnapshotResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    return retry_evaluation_node(
+        db,
+        workspace_id=workspace_id,
+        actor_user_id=auth.user.id,
+        run_id=run_id,
+        node_name=node_name,
+        restart_successful=payload.restart_successful,
+        node_field_selector=payload.node_field_selector,
+        parameters=payload.parameters,
     )
 
 

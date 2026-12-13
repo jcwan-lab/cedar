@@ -7,7 +7,9 @@ from uuid import UUID
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from apps.api.core.argo import get_argo_client
 from apps.api.core.errors import EvaluationError, TemplateError
+from apps.api.core.settings import get_settings
 from apps.api.db.models.evaluation import Model, ModelVersion, Runner, RunnerVersion
 from apps.api.db.models.templates import Template
 from apps.api.enums.evaluation import (
@@ -32,6 +34,16 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _extract_bound_model_id(resource_preset: dict[str, Any] | None) -> UUID | None:
+    raw = (resource_preset or {}).get("bound_model_id")
+    if not raw:
+        return None
+    try:
+        return UUID(str(raw))
+    except ValueError:
+        return None
+
+
 def _to_runner_version(rv: RunnerVersion) -> RunnerVersionResponse:
     return RunnerVersionResponse(
         id=rv.id,
@@ -40,9 +52,11 @@ def _to_runner_version(rv: RunnerVersion) -> RunnerVersionResponse:
         version=rv.version,
         status=RunnerVersionStatus(rv.status),
         template_id=rv.template_id,
+        bound_model_id=_extract_bound_model_id(rv.resource_preset),
         compatible_template_versions=list(rv.compatible_template_versions),
         namespace=rv.namespace,
         workflow_template_name=rv.workflow_template_name,
+        workflow_template_spec=dict(rv.workflow_template_spec or {}),
         spec_digest=rv.spec_digest,
         dependency_digests=dict(rv.dependency_digests),
         image_digests=list(rv.image_digests),
@@ -91,6 +105,23 @@ def create_runner(
     return _to_runner(db, runner)
 
 
+def update_runner(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    runner_id: UUID,
+    name: str,
+    description: str = "",
+) -> RunnerResponse:
+    runner = db.scalar(select(Runner).where(Runner.id == runner_id, Runner.workspace_id == workspace_id))
+    if runner is None:
+        raise EvaluationError(404, EvaluationErrorCode.RUNNER_NOT_FOUND, "Runner not found")
+    runner.name = name.strip()
+    runner.description = description
+    db.commit()
+    return _to_runner(db, runner)
+
+
 def list_runners(db: Session, workspace_id: UUID) -> list[RunnerResponse]:
     rows = list(
         db.scalars(
@@ -106,6 +137,7 @@ def create_runner_version(
     workspace_id: UUID,
     runner_id: UUID,
     template_id: UUID,
+    bound_model_id: UUID | None = None,
     compatible_template_versions: list[int],
     namespace: str,
     workflow_template_name: str,
@@ -137,6 +169,15 @@ def create_runner_version(
             details=[{"message": e} for e in lint_errors],
         )
 
+    merged_preset = dict(resource_preset)
+    if bound_model_id is not None:
+        bound_model = db.scalar(select(Model).where(Model.id == bound_model_id, Model.workspace_id == workspace_id))
+        if bound_model is None:
+            raise EvaluationError(404, EvaluationErrorCode.MODEL_NOT_FOUND, "Bound model not found")
+        merged_preset["bound_model_id"] = str(bound_model.id)
+    else:
+        merged_preset.pop("bound_model_id", None)
+
     max_ver = db.scalar(select(func.max(RunnerVersion.version)).where(RunnerVersion.runner_id == runner.id)) or 0
     rv = RunnerVersion(
         workspace_id=workspace_id,
@@ -151,11 +192,86 @@ def create_runner_version(
         spec_digest=spec_digest,
         dependency_digests=dict(dependency_digests),
         image_digests=image_digests,
-        resource_preset=dict(resource_preset),
+        resource_preset=merged_preset,
         input_schema=dict(input_schema),
         output_schema=dict(output_schema),
     )
     db.add(rv)
+    db.commit()
+    return _to_runner_version(rv)
+
+
+def update_runner_version(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    runner_id: UUID,
+    version_id: UUID,
+    template_id: UUID,
+    bound_model_id: UUID | None = None,
+    compatible_template_versions: list[int],
+    namespace: str,
+    workflow_template_name: str,
+    workflow_template_spec: dict[str, Any],
+    dependency_digests: dict[str, str],
+    resource_preset: dict[str, Any],
+    input_schema: dict[str, Any],
+    output_schema: dict[str, Any],
+) -> RunnerVersionResponse:
+    rv = db.scalar(
+        select(RunnerVersion).where(
+            RunnerVersion.id == version_id,
+            RunnerVersion.runner_id == runner_id,
+            RunnerVersion.workspace_id == workspace_id,
+        )
+    )
+    if rv is None:
+        raise EvaluationError(404, EvaluationErrorCode.RUNNER_VERSION_NOT_FOUND, "Runner version not found")
+    if rv.status != RunnerVersionStatus.DRAFT.value:
+        raise EvaluationError(
+            409,
+            EvaluationErrorCode.RUNNER_LINT_FAILED,
+            "Published runner versions are immutable; create a new draft version instead",
+        )
+
+    tpl = db.scalar(
+        select(Template).where(
+            Template.id == template_id,
+            or_(Template.workspace_id == workspace_id, Template.ownership == TemplateOwnership.SYSTEM.value),
+        )
+    )
+    if tpl is None:
+        raise TemplateError(404, TemplateErrorCode.TEMPLATE_NOT_FOUND, "Template not found")
+
+    lint_errors, image_digests, spec_digest = lint_runner_workflow_template(workflow_template_spec)
+    if lint_errors:
+        raise EvaluationError(
+            422,
+            EvaluationErrorCode.RUNNER_LINT_FAILED,
+            "Runner WorkflowTemplate failed lint validation",
+            details=[{"message": e} for e in lint_errors],
+        )
+
+    merged_preset = dict(resource_preset)
+    if bound_model_id is not None:
+        bound_model = db.scalar(select(Model).where(Model.id == bound_model_id, Model.workspace_id == workspace_id))
+        if bound_model is None:
+            raise EvaluationError(404, EvaluationErrorCode.MODEL_NOT_FOUND, "Bound model not found")
+        merged_preset["bound_model_id"] = str(bound_model.id)
+    else:
+        merged_preset.pop("bound_model_id", None)
+
+    rv.template_id = tpl.id
+    rv.compatible_template_versions = sorted(set(compatible_template_versions))
+    rv.namespace = namespace.strip()
+    rv.workflow_template_name = workflow_template_name.strip()
+    rv.workflow_template_spec = workflow_template_spec
+    rv.spec_digest = spec_digest
+    rv.dependency_digests = dict(dependency_digests)
+    rv.image_digests = image_digests
+    rv.resource_preset = merged_preset
+    rv.input_schema = dict(input_schema)
+    rv.output_schema = dict(output_schema)
     db.commit()
     return _to_runner_version(rv)
 
@@ -186,6 +302,14 @@ def publish_runner_version(
             "Runner WorkflowTemplate failed pre-publish lint validation",
             details=[{"message": e} for e in lint_errors],
         )
+
+    if get_settings().argo.mode == "http":
+        template_doc = dict(rv.workflow_template_spec or {})
+        meta = dict(template_doc.get("metadata") or {})
+        meta["name"] = rv.workflow_template_name
+        meta["namespace"] = rv.namespace
+        template_doc["metadata"] = meta
+        get_argo_client().upsert_workflow_template(rv.namespace, template_doc)
 
     rv.image_digests = image_digests
     rv.spec_digest = spec_digest

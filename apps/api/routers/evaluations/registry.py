@@ -19,7 +19,7 @@ from apps.api.schemas.evaluation import (
 )
 from apps.api.services.access import (
     AuthenticatedContext,
-    assert_workspace_admin,
+    assert_workspace_any_module_access,
     assert_workspace_module_access,
 )
 from apps.api.services.evaluation import (
@@ -30,6 +30,8 @@ from apps.api.services.evaluation import (
     list_models,
     list_runners,
     publish_runner_version,
+    update_runner,
+    update_runner_version,
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["evaluations"])
@@ -41,7 +43,7 @@ def get_runners(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[RunnerResponse]:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    assert_workspace_any_module_access(db, auth.user.id, workspace_id, (ModuleKey.RUNNERS, ModuleKey.EVALUATIONS))
     return list_runners(db, workspace_id)
 
 
@@ -52,11 +54,29 @@ def post_create_runner(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunnerResponse:
-    assert_workspace_admin(db, auth.user.id, workspace_id)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return create_runner(
         db,
         workspace_id=workspace_id,
         actor_user_id=auth.user.id,
+        name=payload.name,
+        description=payload.description,
+    )
+
+
+@router.put("/runners/{runner_id}", response_model=RunnerResponse)
+def put_update_runner(
+    workspace_id: UUID,
+    runner_id: UUID,
+    payload: CreateRunnerRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> RunnerResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
+    return update_runner(
+        db,
+        workspace_id=workspace_id,
+        runner_id=runner_id,
         name=payload.name,
         description=payload.description,
     )
@@ -74,12 +94,44 @@ def post_create_runner_version(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunnerVersionResponse:
-    assert_workspace_admin(db, auth.user.id, workspace_id)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return create_runner_version(
         db,
         workspace_id=workspace_id,
         runner_id=runner_id,
         template_id=payload.template_id,
+        bound_model_id=payload.bound_model_id,
+        compatible_template_versions=payload.compatible_template_versions,
+        namespace=payload.namespace,
+        workflow_template_name=payload.workflow_template_name,
+        workflow_template_spec=payload.workflow_template_spec,
+        dependency_digests=payload.dependency_digests,
+        resource_preset=payload.resource_preset,
+        input_schema=payload.input_schema,
+        output_schema=payload.output_schema,
+    )
+
+
+@router.put(
+    "/runners/{runner_id}/versions/{version_id}",
+    response_model=RunnerVersionResponse,
+)
+def put_update_runner_version(
+    workspace_id: UUID,
+    runner_id: UUID,
+    version_id: UUID,
+    payload: CreateRunnerVersionRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> RunnerVersionResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
+    return update_runner_version(
+        db,
+        workspace_id=workspace_id,
+        runner_id=runner_id,
+        version_id=version_id,
+        template_id=payload.template_id,
+        bound_model_id=payload.bound_model_id,
         compatible_template_versions=payload.compatible_template_versions,
         namespace=payload.namespace,
         workflow_template_name=payload.workflow_template_name,
@@ -102,7 +154,7 @@ def post_publish_runner_version(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunnerVersionResponse:
-    assert_workspace_admin(db, auth.user.id, workspace_id)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return publish_runner_version(
         db,
         workspace_id=workspace_id,
@@ -118,7 +170,7 @@ def get_models(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[ModelResponse]:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    assert_workspace_any_module_access(db, auth.user.id, workspace_id, (ModuleKey.RUNNERS, ModuleKey.EVALUATIONS))
     return list_models(db, workspace_id)
 
 
@@ -129,7 +181,7 @@ def post_create_model(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ModelResponse:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return create_model(
         db,
         workspace_id=workspace_id,
@@ -151,7 +203,7 @@ def post_create_model_version(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> ModelVersionResponse:
-    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.RUNNERS)
     return create_model_version(
         db,
         workspace_id=workspace_id,

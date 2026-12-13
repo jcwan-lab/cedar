@@ -436,7 +436,7 @@ def submit_review_decision(
     step = db.get(BatchStep, attempt.step_id)
     if work_item is None or batch is None or step is None:
         raise WorkflowError(404, WorkflowErrorCode.STEP_NOT_FOUND, "Workflow context not found")
-    if step.kind != StepKind.REVIEW.value:
+    if step.kind not in (StepKind.REVIEW.value, StepKind.ACCEPTANCE.value):
         raise WorkflowError(409, WorkflowErrorCode.INVALID_STEP_CONFIG, "Use submit endpoint for annotate steps")
     if work_item.lifecycle != WorkItemLifecycle.ACTIVE.value:
         raise WorkflowError(409, WorkflowErrorCode.ATTEMPT_TERMINATED, "Work item is no longer active")

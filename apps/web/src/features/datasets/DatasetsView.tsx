@@ -720,14 +720,52 @@ export function DatasetsView({
     return map;
   }, [folders, datasets, versions, exportsList]);
 
-  const rootLevelFolders = useMemo(() => {
+  const expandedFolderTreeRows = useMemo(() => {
+    const matchedIds = new Set(folderGroups.map(g => g.folder.id));
+    const visibleIds = new Set<string>(matchedIds);
+    // Include ancestors of any matched folder so tree structure remains intact during search
     if (folderSearch.trim()) {
-      return folderGroups.map(g => g.folder);
+      for (const id of matchedIds) {
+        let cur = folderById.get(id);
+        const seen = new Set<string>();
+        while (cur?.parent_id && !seen.has(cur.parent_id)) {
+          seen.add(cur.parent_id);
+          if (folderById.has(cur.parent_id)) {
+            visibleIds.add(cur.parent_id);
+            cur = folderById.get(cur.parent_id);
+          } else {
+            break;
+          }
+        }
+      }
     }
-    return folderGroups
-      .map(g => g.folder)
-      .filter(f => !f.parent_id || !folderById.has(f.parent_id));
-  }, [folderGroups, folderSearch, folderById]);
+
+    const childrenMap = new Map<string | null, DatasetFolder[]>();
+    for (const f of folders) {
+      if (!visibleIds.has(f.id)) continue;
+      const key = f.parent_id && visibleIds.has(f.parent_id) ? f.parent_id : null;
+      const list = childrenMap.get(key) ?? [];
+      list.push(f);
+      childrenMap.set(key, list);
+    }
+    for (const list of childrenMap.values()) {
+      list.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    const out: Array<{ folder: DatasetFolder; depth: number }> = [];
+    const visited = new Set<string>();
+    function walk(parentId: string | null, depth: number) {
+      const children = childrenMap.get(parentId) ?? [];
+      for (const f of children) {
+        if (visited.has(f.id)) continue;
+        visited.add(f.id);
+        out.push({ folder: f, depth });
+        walk(f.id, depth + 1);
+      }
+    }
+    walk(null, 0);
+    return out;
+  }, [folders, folderGroups, folderSearch, folderById]);
 
   const selectedFolderAncestors = useMemo(() => {
     if (!selectedFolder) return [];
@@ -803,13 +841,13 @@ export function DatasetsView({
             </div>
           </div>
 
-          {rootLevelFolders.length === 0 ? (
+          {expandedFolderTreeRows.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-cedar-border bg-cedar-surface py-12 text-center text-sm text-cedar-muted">
               {isZh ? "暂无匹配的目录，点击右上角「新建目录」开始创建。" : "No matching folders found."}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {rootLevelFolders.map(folder => {
+            <div className="overflow-hidden rounded-2xl border border-cedar-border bg-cedar-surface shadow-xs divide-y divide-cedar-separator">
+              {expandedFolderTreeRows.map(({ folder, depth }) => {
                 const boundTplName = folder.template_id ? templateNameById.get(folder.template_id) : null;
                 const stats = folderStatsById.get(folder.id) ?? {
                   subfolderCount: 0,
@@ -817,82 +855,90 @@ export function DatasetsView({
                   versionCount: 0,
                   exportCount: 0,
                 };
-                const displayName = folderSearch.trim() ? getFolderPath(folder.id) : folder.name;
                 return (
                   <div
                     key={folder.id}
-                    className="group flex flex-col justify-between rounded-2xl border border-cedar-border bg-cedar-surface p-5 shadow-xs transition-all hover:border-cedar-primary/60 hover:shadow-sm"
+                    className={`group flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-cedar-surface-subtle ${
+                      depth === 0 ? "bg-white" : "bg-cedar-bg/40"
+                    }`}
                   >
                     <button
                       type="button"
                       onClick={() => setSelectedFolderId(folder.id)}
-                      className="w-full text-left space-y-3 focus-visible:outline-none"
+                      style={{ paddingLeft: `${depth * 28}px` }}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cedar-primary-soft text-cedar-primary">
-                            <Folder className="h-4.5 w-4.5" />
-                          </div>
-                          <div className="min-w-0">
-                            <h2 className="truncate text-sm font-bold text-cedar-ink group-hover:text-cedar-primary transition-colors">
-                              {displayName}
-                            </h2>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                              {boundTplName ? (
-                                <Chip size="sm" variant="soft" color="accent">
-                                  {boundTplName}
-                                </Chip>
-                              ) : (
-                                <Chip size="sm" variant="soft">
-                                  {isZh ? "未绑定默认模板" : "No default template"}
-                                </Chip>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-cedar-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-cedar-primary" />
+                      {depth > 0 && (
+                        <span className="inline-block h-5 w-3 shrink-0 border-b-2 border-l-2 border-cedar-border rounded-bl-md -mt-2" />
+                      )}
+                      <div
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                          depth === 0
+                            ? "bg-cedar-primary-soft text-cedar-primary"
+                            : "bg-cedar-surface-muted text-cedar-muted group-hover:bg-cedar-primary-soft group-hover:text-cedar-primary"
+                        }`}
+                      >
+                        <Folder className="h-4 w-4" />
                       </div>
-
-                      <p className="line-clamp-2 text-xs text-cedar-muted">
-                        {folder.description ||
-                          (isZh
-                            ? "目录成员可读写此目录下的全部数据集、冻结版本与导出任务。"
-                            : "Folder members have read/write access to all datasets, versions, and exports inside this folder.")}
-                      </p>
-
-                      <div className="grid grid-cols-4 gap-2 rounded-xl border border-cedar-separator bg-cedar-bg px-2.5 py-2 text-center">
-                        <div>
-                          <div className="text-[10px] text-cedar-subtle">{isZh ? "子目录" : "Subfolders"}</div>
-                          <div className="text-sm font-bold text-cedar-primary tabular-nums">{stats.subfolderCount}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-bold text-cedar-ink group-hover:text-cedar-primary transition-colors">
+                            {folder.name}
+                          </span>
+                          <span className="rounded bg-cedar-surface-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cedar-subtle">
+                            L{depth + 1}
+                          </span>
+                          {boundTplName ? (
+                            <Chip size="sm" variant="soft" color="accent">
+                              {boundTplName}
+                            </Chip>
+                          ) : (
+                            <Chip size="sm" variant="soft">
+                              {isZh ? "未绑定模板" : "No template"}
+                            </Chip>
+                          )}
                         </div>
-                        <div>
-                          <div className="text-[10px] text-cedar-subtle">{isZh ? "数据集" : "Datasets"}</div>
-                          <div className="text-sm font-bold text-cedar-ink tabular-nums">{stats.datasetCount}</div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-cedar-subtle">{isZh ? "版本" : "Versions"}</div>
-                          <div className="text-sm font-bold text-cedar-ink tabular-nums">{stats.versionCount}</div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] text-cedar-subtle">{isZh ? "成员" : "Members"}</div>
-                          <div className="text-sm font-bold text-emerald-600 tabular-nums">
-                            {folder.member_user_ids.length}
-                          </div>
-                        </div>
+                        {folder.description && (
+                          <p className="mt-0.5 truncate text-xs text-cedar-muted">{folder.description}</p>
+                        )}
                       </div>
                     </button>
 
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-cedar-separator pt-3">
-                      <div className="flex flex-wrap items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-3 shrink-0">
+                      <div className="flex items-center gap-3 text-xs text-cedar-muted tabular-nums">
+                        <span>
+                          <strong className="text-cedar-ink">{stats.datasetCount}</strong>{" "}
+                          {isZh ? "数据集" : "datasets"}
+                        </span>
+                        <span>
+                          <strong className="text-cedar-ink">{stats.versionCount}</strong>{" "}
+                          {isZh ? "版本" : "versions"}
+                        </span>
+                        <span>
+                          <strong className="text-emerald-600">{folder.member_user_ids.length}</strong>{" "}
+                          {isZh ? "成员" : "members"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1">
                         {isAdmin && (
                           <>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onPress={() => {
+                                setNewFolderParent(folder.id);
+                                setNewFolderTemplate(folder.template_id ?? "");
+                                setFolderModal(true);
+                              }}
+                            >
+                              <FolderPlus className="h-3.5 w-3.5" />
+                            </Button>
                             <Button size="sm" variant="ghost" onPress={() => openEditFolderModal(folder)}>
                               <Settings2 className="h-3.5 w-3.5" />
-                              {isZh ? "配置" : "Config"}
                             </Button>
                             <Button size="sm" variant="ghost" onPress={() => setMovingFolder(folder)}>
                               <FolderInput className="h-3.5 w-3.5" />
-                              {isZh ? "移动" : "Move"}
                             </Button>
                             <Button
                               size="sm"
@@ -903,14 +949,14 @@ export function DatasetsView({
                               }}
                             >
                               <Users className="h-3.5 w-3.5" />
-                              {isZh ? "成员" : "Members"}
                             </Button>
                           </>
                         )}
+                        <Button size="sm" variant="secondary" onPress={() => setSelectedFolderId(folder.id)}>
+                          {isZh ? "进入" : "Open"}
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </Button>
                       </div>
-                      <Button size="sm" variant="primary" onPress={() => setSelectedFolderId(folder.id)}>
-                        {isZh ? "进入目录" : "Open Folder"}
-                      </Button>
                     </div>
                   </div>
                 );

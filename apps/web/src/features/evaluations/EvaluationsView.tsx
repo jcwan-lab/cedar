@@ -149,6 +149,27 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
     [runners, runnerVersionId],
   );
 
+  const boundModelForRunner = useMemo(
+    () => (selectedRunnerVer?.bound_model_id ? models.find(m => m.id === selectedRunnerVer.bound_model_id) ?? null : null),
+    [selectedRunnerVer, models],
+  );
+
+  const eligibleModelsForRunner = useMemo(
+    () => (boundModelForRunner ? [boundModelForRunner] : models),
+    [boundModelForRunner, models],
+  );
+
+  useEffect(() => {
+    const validIds = new Set(eligibleModelsForRunner.flatMap(m => m.versions.map(v => v.id)));
+    if (modelVersionId && !validIds.has(modelVersionId)) {
+      const first = eligibleModelsForRunner.flatMap(m => m.versions)[0];
+      setModelVersionId(first?.id ?? "");
+    } else if (!modelVersionId && eligibleModelsForRunner.length > 0) {
+      const first = eligibleModelsForRunner.flatMap(m => m.versions)[0];
+      if (first) setModelVersionId(first.id);
+    }
+  }, [eligibleModelsForRunner, modelVersionId]);
+
   const declaredSchemaProps = useMemo(() => {
     const props = (selectedRunnerVer?.input_schema?.properties ?? {}) as Record<
       string,
@@ -879,22 +900,36 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
               options={runners.flatMap(r =>
                 r.versions
                   .filter(v => v.status === "published")
-                  .map(v => ({
-                    value: v.id,
-                    label: `${r.name} v${v.version} (${v.workflow_template_name})`,
-                  })),
+                  .map(v => {
+                    const bm = v.bound_model_id ? models.find(m => m.id === v.bound_model_id) : null;
+                    return {
+                      value: v.id,
+                      label: `${r.name} v${v.version}${bm ? ` · [${bm.name}]` : ""} (${v.workflow_template_name})`,
+                    };
+                  }),
               )}
             />
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "待评估模型版本" : "Model Version"}</label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-cedar-muted">
+                {isZh ? "待评估模型版本" : "Model Version"}
+              </label>
+              {boundModelForRunner && (
+                <Chip size="sm" variant="soft" color="accent">
+                  {isZh
+                    ? `Runner 已绑定模型：${boundModelForRunner.name}`
+                    : `Bound to model: ${boundModelForRunner.name}`}
+                </Chip>
+              )}
+            </div>
             <CedarSelect
               className="w-full"
               value={modelVersionId}
               onChange={setModelVersionId}
               placeholder={isZh ? "选择模型版本..." : "Select model version..."}
-              options={models.flatMap(m =>
+              options={eligibleModelsForRunner.flatMap(m =>
                 m.versions.map(v => ({
                   value: v.id,
                   label: `${m.name} · ${v.version_label}`,

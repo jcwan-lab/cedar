@@ -21,7 +21,7 @@ import {
   updateRunnerVersionApi,
 } from "../../core/api/evaluation";
 import type { Locale } from "../../core/enums";
-import type { RunnerSummary, RunnerVersionSummary } from "../../core/types/evaluation";
+import type { ModelSummary, RunnerSummary, RunnerVersionSummary } from "../../core/types/evaluation";
 import type { TemplateItem } from "../../core/types/templates";
 
 export interface DagNodeDef {
@@ -44,6 +44,7 @@ export interface RunnerDagDesignerProps {
   runner: RunnerSummary;
   sourceVersion: RunnerVersionSummary | null;
   mode: "create" | "edit_draft" | "view_published";
+  models?: ModelSummary[];
   templates: TemplateItem[];
   onBack: () => void;
   onSaved: () => Promise<void>;
@@ -204,6 +205,7 @@ export function RunnerDagDesigner({
   runner,
   sourceVersion,
   mode,
+  models = [],
   templates,
   onBack,
   onSaved,
@@ -216,6 +218,7 @@ export function RunnerDagDesigner({
   const [selectedId, setSelectedId] = useState<string>(() => parseSpecToNodes(sourceVersion?.workflow_template_spec)[0]?.id ?? "");
 
   const [templateId, setTemplateId] = useState<string>(() => sourceVersion?.template_id ?? templates[0]?.id ?? "");
+  const [boundModelId, setBoundModelId] = useState<string>(() => sourceVersion?.bound_model_id ?? "");
   const [compatibleVersions, setCompatibleVersions] = useState<number[]>(() =>
     sourceVersion?.compatible_template_versions ? [...sourceVersion.compatible_template_versions] : [],
   );
@@ -378,6 +381,7 @@ export function RunnerDagDesigner({
 
     const payload = {
       template_id: templateId,
+      bound_model_id: boundModelId || null,
       compatible_template_versions: compatibleVersions,
       namespace: namespace.trim() || "cedar-eval",
       workflow_template_name: wftName.trim(),
@@ -566,7 +570,21 @@ export function RunnerDagDesigner({
               );
             })()}
           </div>
-          <div className="md:col-span-2 space-y-1">
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-[#64607a]">
+              {isZh ? "绑定被测模型" : "Bound Model"}
+            </label>
+            <CedarSelect
+              value={boundModelId}
+              onChange={val => !readOnly && setBoundModelId(val)}
+              placeholder={isZh ? "不限定（通用）" : "Any Model"}
+              options={models.map(m => ({
+                value: m.id,
+                label: `${m.name} (${m.versions.length}v)`,
+              }))}
+            />
+          </div>
+          <div className="space-y-1">
             <label className="text-[11px] font-semibold text-[#64607a]">WorkflowTemplate 名称</label>
             <Input
               disabled={readOnly}

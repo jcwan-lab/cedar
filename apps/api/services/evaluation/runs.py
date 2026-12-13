@@ -245,6 +245,17 @@ def create_evaluation_run(
         raise EvaluationError(404, EvaluationErrorCode.MODEL_NOT_FOUND, "Model version not found")
     model_ver, model = mv_row
 
+    # E2: Runner bound_model_id compatibility check
+    bound_model_raw = (runner_ver.resource_preset or {}).get("bound_model_id")
+    if bound_model_raw and str(model.id) != str(bound_model_raw):
+        bound_model = db.get(Model, UUID(str(bound_model_raw)))
+        bound_label = bound_model.name if bound_model is not None else str(bound_model_raw)
+        raise EvaluationError(
+            422,
+            EvaluationErrorCode.MODEL_VERSION_INVALID,
+            f"Runner is bound to model '{bound_label}' and cannot evaluate model '{model.name}'",
+        )
+
     # Validate user inputs strictly against declared RunnerVersion.input_schema
     if runner_ver.input_schema:
         issues = validate_sample_payload(

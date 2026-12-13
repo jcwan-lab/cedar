@@ -34,6 +34,16 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _extract_bound_model_id(resource_preset: dict[str, Any] | None) -> UUID | None:
+    raw = (resource_preset or {}).get("bound_model_id")
+    if not raw:
+        return None
+    try:
+        return UUID(str(raw))
+    except ValueError:
+        return None
+
+
 def _to_runner_version(rv: RunnerVersion) -> RunnerVersionResponse:
     return RunnerVersionResponse(
         id=rv.id,
@@ -42,6 +52,7 @@ def _to_runner_version(rv: RunnerVersion) -> RunnerVersionResponse:
         version=rv.version,
         status=RunnerVersionStatus(rv.status),
         template_id=rv.template_id,
+        bound_model_id=_extract_bound_model_id(rv.resource_preset),
         compatible_template_versions=list(rv.compatible_template_versions),
         namespace=rv.namespace,
         workflow_template_name=rv.workflow_template_name,
@@ -126,6 +137,7 @@ def create_runner_version(
     workspace_id: UUID,
     runner_id: UUID,
     template_id: UUID,
+    bound_model_id: UUID | None = None,
     compatible_template_versions: list[int],
     namespace: str,
     workflow_template_name: str,
@@ -157,6 +169,15 @@ def create_runner_version(
             details=[{"message": e} for e in lint_errors],
         )
 
+    merged_preset = dict(resource_preset)
+    if bound_model_id is not None:
+        bound_model = db.scalar(select(Model).where(Model.id == bound_model_id, Model.workspace_id == workspace_id))
+        if bound_model is None:
+            raise EvaluationError(404, EvaluationErrorCode.MODEL_NOT_FOUND, "Bound model not found")
+        merged_preset["bound_model_id"] = str(bound_model.id)
+    else:
+        merged_preset.pop("bound_model_id", None)
+
     max_ver = db.scalar(select(func.max(RunnerVersion.version)).where(RunnerVersion.runner_id == runner.id)) or 0
     rv = RunnerVersion(
         workspace_id=workspace_id,
@@ -171,7 +192,7 @@ def create_runner_version(
         spec_digest=spec_digest,
         dependency_digests=dict(dependency_digests),
         image_digests=image_digests,
-        resource_preset=dict(resource_preset),
+        resource_preset=merged_preset,
         input_schema=dict(input_schema),
         output_schema=dict(output_schema),
     )
@@ -187,6 +208,7 @@ def update_runner_version(
     runner_id: UUID,
     version_id: UUID,
     template_id: UUID,
+    bound_model_id: UUID | None = None,
     compatible_template_versions: list[int],
     namespace: str,
     workflow_template_name: str,
@@ -230,6 +252,15 @@ def update_runner_version(
             details=[{"message": e} for e in lint_errors],
         )
 
+    merged_preset = dict(resource_preset)
+    if bound_model_id is not None:
+        bound_model = db.scalar(select(Model).where(Model.id == bound_model_id, Model.workspace_id == workspace_id))
+        if bound_model is None:
+            raise EvaluationError(404, EvaluationErrorCode.MODEL_NOT_FOUND, "Bound model not found")
+        merged_preset["bound_model_id"] = str(bound_model.id)
+    else:
+        merged_preset.pop("bound_model_id", None)
+
     rv.template_id = tpl.id
     rv.compatible_template_versions = sorted(set(compatible_template_versions))
     rv.namespace = namespace.strip()
@@ -238,7 +269,7 @@ def update_runner_version(
     rv.spec_digest = spec_digest
     rv.dependency_digests = dict(dependency_digests)
     rv.image_digests = image_digests
-    rv.resource_preset = dict(resource_preset)
+    rv.resource_preset = merged_preset
     rv.input_schema = dict(input_schema)
     rv.output_schema = dict(output_schema)
     db.commit()

@@ -76,6 +76,7 @@ export function RunnersView({ workspaceId, locale }: RunnersViewProps) {
             workspaceId={workspaceId}
             locale={locale}
             runners={runners}
+            models={models}
             templates={templates}
             onChanged={refresh}
           />

@@ -9,7 +9,7 @@ import {
   updateRunnerApi,
 } from "../../core/api/evaluation";
 import type { Locale } from "../../core/enums";
-import type { RunnerSummary, RunnerVersionSummary } from "../../core/types/evaluation";
+import type { ModelSummary, RunnerSummary, RunnerVersionSummary } from "../../core/types/evaluation";
 import type { TemplateItem } from "../../core/types/templates";
 import { RunnerDagDesigner } from "./RunnerDagDesigner";
 
@@ -17,6 +17,7 @@ interface RunnersRegistryTabProps {
   workspaceId: string;
   locale: Locale;
   runners: RunnerSummary[];
+  models?: ModelSummary[];
   templates: TemplateItem[];
   onChanged: () => Promise<void>;
 }
@@ -31,6 +32,7 @@ export function RunnersRegistryTab({
   workspaceId,
   locale,
   runners,
+  models = [],
   templates,
   onChanged,
 }: RunnersRegistryTabProps) {
@@ -93,6 +95,7 @@ export function RunnersRegistryTab({
         runner={freshRunner}
         sourceVersion={dagSession.sourceVersion}
         mode={dagSession.mode}
+        models={models}
         templates={templates}
         onBack={() => setDagSession(null)}
         onSaved={onChanged}

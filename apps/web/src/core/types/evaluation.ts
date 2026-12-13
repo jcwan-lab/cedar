@@ -12,6 +12,7 @@ export interface RunnerVersionSummary {
   version: number;
   status: RunnerVersionStatus;
   template_id: string;
+  bound_model_id?: string | null;
   compatible_template_versions: number[];
   namespace: string;
   workflow_template_name: string;

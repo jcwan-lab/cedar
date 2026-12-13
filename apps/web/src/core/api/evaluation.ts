@@ -40,6 +40,7 @@ export function createRunnerVersionApi(
   runnerId: string,
   payload: {
     template_id: string;
+    bound_model_id?: string | null;
     compatible_template_versions?: number[];
     namespace?: string;
     workflow_template_name: string;
@@ -62,6 +63,7 @@ export function updateRunnerVersionApi(
   versionId: string,
   payload: {
     template_id: string;
+    bound_model_id?: string | null;
     compatible_template_versions?: number[];
     namespace?: string;
     workflow_template_name: string;

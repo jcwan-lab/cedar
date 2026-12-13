@@ -20,6 +20,7 @@ class CreateRunnerRequest(CedarInputSchema):
 
 class CreateRunnerVersionRequest(CedarInputSchema):
     template_id: UUID
+    bound_model_id: UUID | None = None
     compatible_template_versions: list[int] = Field(default_factory=list)
     namespace: str = Field(default="evaluation", min_length=1, max_length=128)
     workflow_template_name: str = Field(min_length=1, max_length=128)
@@ -37,6 +38,7 @@ class RunnerVersionResponse(CedarSchema):
     version: int
     status: RunnerVersionStatus
     template_id: UUID
+    bound_model_id: UUID | None = None
     compatible_template_versions: list[int]
     namespace: str
     workflow_template_name: str

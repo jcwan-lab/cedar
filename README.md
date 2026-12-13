@@ -30,7 +30,7 @@
 
 ## 📊 Development Progress & Current Capabilities
 
-> This section tracks what CEDAR can **actually do today** vs. what is still **in progress / planned**, and is updated continuously alongside each milestone. *(Last updated: 2026-12-13 · Release 1.0.0 Core Complete)*
+> This section tracks what CEDAR can **actually do today** vs. what is still **in progress / planned**, and is updated continuously alongside each milestone. *(Last updated: 2026-12-14 · Release 1.0.0 Core Complete)*
 
 ### ✅ Ready to Use Today (Verified End-to-End)
 
@@ -55,11 +55,27 @@
 
 ## ✨ Key Features
 
-### 1. Low-Code Templates for General Annotation
-CEDAR unifies diverse annotation workflows in a single workbench. Template authors configure input fields, annotation controls, options, validation rules, and layouts, and preview them with real sample data.
-- **Text & Intent Classification**: Combine text blocks with single/multi-select controls.
-- **Speech Transcription (ASR)**: Combine audio players, time intervals, and transcription boxes.
-- **Multi-Turn Tool-Use Dialogue**: Use the built-in **Dialogue** template to edit messages, branches, and tool results on a graph. Full dialogue packages preserve left/right ports, horizontal edges, and branch ordering for lossless export and re-import.
+### 1. Rich Annotation Modalities & Low-Code Template Builder
+CEDAR unifies diverse AI data annotation workflows in a single extensible workbench—without writing frontend code for each new task. Through the **Low-Code Visual Template Designer**, template authors drag-and-drop input components (`audio`, `multi-audio`, `text`, `image`, `JSON`) and annotation controls (`textarea`, `single/multi-choice`, `number`, `boolean`, `interval`), configure validation rules and layouts, preview live UI rendering against real sample payloads, and publish immutable template versions (`v1`, `v2`, …) with breaking-change detection:
+
+- **Speech Transcription & Audio QA (ASR)**: Inline HTML5 audio playback (single or multi-channel), transcription boxes, speaker/noise tags, active time tracking, auto-renewing claim leases, and server-side draft recovery.
+- **Multi-Turn Branching & Tool-Use Dialogue (LLM / Agent)**: Built-in **Tree-Node Dialogue Graph Canvas** for authoring multi-turn conversations, parallel response branches, system prompts, LLM tool calls (`tool_calls`), per-node training loss masks, and branch ordering—with lossless round-trip export/re-import (`cedar-exchange-v1` & OpenAI JSONL).
+- **Text, Classification, SFT & Preference Labeling**: Combine structured context/prompt blocks with single/multi-select labels, numeric rubrics, safety flags, and free-form assistant responses for LLM SFT, RLHF, or general NLP tasks.
+- **Multimodal & Custom Extensibility**: Compose image, multi-audio, and structured metadata cards freely; every template version binds cleanly to Folders, Datasets, and compatible Evaluation Runners.
+
+#### Dialogue Tree Graph Annotation Canvas
+*Visual multi-turn branching & tool-use dialogue authoring with minimap, branch ordering, tool-call badges, and per-node Edit Panel (supports concurrent row-lock & optimistic CAS draft saving).*
+
+<p align="center">
+  <img src="assets/screenshot-dialogue-canvas.png" width="100%" alt="CEDAR Dialogue Tree Graph Annotation Canvas" />
+</p>
+
+#### ASR Speech Transcription Workbench
+*Inline audio playback, auto-renewing task lease, active time tracking, and structured transcription editing.*
+
+<p align="center">
+  <img src="assets/screenshot-asr-annotation.png" width="100%" alt="CEDAR ASR Speech Transcription Workbench" />
+</p>
 
 👉 See [Template & Data Contract](harness/plan/release_1.0.0/data.md) and [Annotation Exchange & Pre-annotation](harness/plan/release_1.0.0/annotation-exchange.md).
 

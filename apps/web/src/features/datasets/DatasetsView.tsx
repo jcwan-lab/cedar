@@ -609,127 +609,6 @@ export function DatasetsView({
     },
   ];
 
-  // Full-Page Dataset Item Annotation Canvas (opened in a new tab via ?datasetId=...&itemId=...)
-  if (activeCanvasItem) {
-    const tpl = templates.find(t => t.id === activeCanvasItem.dataset.template_id) ?? null;
-    return (
-      <DatasetItemCanvasView
-        workspaceId={workspaceId}
-        dataset={activeCanvasItem.dataset}
-        item={activeCanvasItem.item}
-        template={tpl}
-        locale={locale}
-        onBack={() => setActiveCanvasItem(null)}
-        onItemUpdated={updated => {
-          setActiveCanvasItem(prev => (prev ? { ...prev, item: updated } : null));
-          setItemsByDataset(prev => ({
-            ...prev,
-            [activeCanvasItem.dataset.id]: (prev[activeCanvasItem.dataset.id] ?? []).map(i =>
-              i.source_item_id === updated.source_item_id ? updated : i,
-            ),
-          }));
-        }}
-      />
-    );
-  }
-
-  // Full-page Dataset Version Management
-  if (managedDataset) {
-    const latestDs = datasets.find(d => d.id === managedDataset.id) ?? managedDataset;
-    return (
-      <div className="space-y-4">
-        <DatasetVersionManagementView
-          workspaceId={workspaceId}
-          dataset={latestDs}
-          versions={versions}
-          initialVersionId={deepLinkVersionId}
-          locale={locale}
-          onBack={() => {
-            setManagedDataset(null);
-            setDeepLinkVersionId(null);
-          }}
-          onPublishVersion={openPublishModalForDataset}
-          onExportVersion={v => {
-            if (!canExport) return;
-            setExportVersion(v);
-            setRecipeName(`${v.dataset_name}-${v.version_label}`);
-            setMappingRows([]);
-          }}
-        />
-        <PublishDatasetVersionModal
-          open={Boolean(publishDialog)}
-          dataset={publishDialog?.dataset ?? null}
-          initialPurpose={publishDialog?.purpose ?? "train"}
-          existingVersions={versions
-            .filter(v => v.dataset_id === publishDialog?.dataset.id)
-            .sort((a, b) => b.version_number - a.version_number)}
-          locale={locale}
-          busy={modalBusy}
-          onClose={() => setPublishDialog(null)}
-          onConfirm={handleConfirmPublishVersion}
-        />
-        <ModalDialog
-          open={Boolean(exportVersion)}
-          title={
-            isZh
-              ? `导出冻结版本 · ${exportVersion?.dataset_name ?? ""} ${exportVersion?.version_label ?? ""}`
-              : `Export Frozen Version · ${exportVersion?.dataset_name ?? ""} ${exportVersion?.version_label ?? ""}`
-          }
-          onClose={() => setExportVersion(null)}
-          footer={
-            <>
-              <Button variant="ghost" size="sm" onPress={() => setExportVersion(null)}>
-                {isZh ? "取消" : "Cancel"}
-              </Button>
-              <Button variant="primary" size="sm" onPress={() => void handleRunExport()}>
-                <Download className="h-4 w-4" />
-                {isZh ? "生成导出文件" : "Generate Export"}
-              </Button>
-            </>
-          }
-        >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-cedar-muted">{isZh ? "训练方案名称" : "Recipe Name"}</label>
-              <Input value={recipeName} onChange={e => setRecipeName(e.target.value)} className="w-full" />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-cedar-muted">{isZh ? "导出格式" : "Format"}</label>
-              <CedarSelect
-                className="w-full"
-                value={exportFmt}
-                onChange={val => setExportFmt(val as ExportFormat)}
-                options={[
-                  { value: "jsonl", label: "JSONL (ZIP)" },
-                  { value: "csv", label: "CSV (ZIP)" },
-                  { value: "cedar_exchange_v1", label: "CEDAR Exchange v1 (ZIP)" },
-                ]}
-              />
-            </div>
-          </div>
-          <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-cedar-separator bg-cedar-bg px-3.5 py-2.5">
-            <div className="space-y-0.5">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-cedar-ink">
-                <Paperclip className="h-3.5 w-3.5 text-cedar-primary" />
-                {isZh ? "包含附件（音频等媒体文件）" : "Include attachments (audio/media)"}
-              </div>
-              <div className="text-[11px] text-cedar-muted">
-                {isZh
-                  ? "默认输出 .zip 压缩包；开启后将把样本关联的音频等媒体文件一并打包至 attachments/ 目录。"
-                  : "Downloads as a .zip archive; when enabled, referenced audio/media files are packed under attachments/."}
-              </div>
-            </div>
-            <Switch
-              isSelected={includeAttachments}
-              onChange={setIncludeAttachments}
-              aria-label={isZh ? "包含附件" : "Include attachments"}
-            />
-          </label>
-        </ModalDialog>
-      </div>
-    );
-  }
-
   const selectedFolder = useMemo(
     () => (selectedFolderId ? (folders.find(f => f.id === selectedFolderId) ?? null) : null),
     [folders, selectedFolderId],
@@ -856,6 +735,127 @@ export function DatasetsView({
     () => (selectedFolder ? folders.filter(f => f.parent_id === selectedFolder.id) : []),
     [folders, selectedFolder],
   );
+
+  // Full-Page Dataset Item Annotation Canvas (opened in a new tab via ?datasetId=...&itemId=...)
+  if (activeCanvasItem) {
+    const tpl = templates.find(t => t.id === activeCanvasItem.dataset.template_id) ?? null;
+    return (
+      <DatasetItemCanvasView
+        workspaceId={workspaceId}
+        dataset={activeCanvasItem.dataset}
+        item={activeCanvasItem.item}
+        template={tpl}
+        locale={locale}
+        onBack={() => setActiveCanvasItem(null)}
+        onItemUpdated={updated => {
+          setActiveCanvasItem(prev => (prev ? { ...prev, item: updated } : null));
+          setItemsByDataset(prev => ({
+            ...prev,
+            [activeCanvasItem.dataset.id]: (prev[activeCanvasItem.dataset.id] ?? []).map(i =>
+              i.source_item_id === updated.source_item_id ? updated : i,
+            ),
+          }));
+        }}
+      />
+    );
+  }
+
+  // Full-page Dataset Version Management
+  if (managedDataset) {
+    const latestDs = datasets.find(d => d.id === managedDataset.id) ?? managedDataset;
+    return (
+      <div className="space-y-4">
+        <DatasetVersionManagementView
+          workspaceId={workspaceId}
+          dataset={latestDs}
+          versions={versions}
+          initialVersionId={deepLinkVersionId}
+          locale={locale}
+          onBack={() => {
+            setManagedDataset(null);
+            setDeepLinkVersionId(null);
+          }}
+          onPublishVersion={openPublishModalForDataset}
+          onExportVersion={v => {
+            if (!canExport) return;
+            setExportVersion(v);
+            setRecipeName(`${v.dataset_name}-${v.version_label}`);
+            setMappingRows([]);
+          }}
+        />
+        <PublishDatasetVersionModal
+          open={Boolean(publishDialog)}
+          dataset={publishDialog?.dataset ?? null}
+          initialPurpose={publishDialog?.purpose ?? "train"}
+          existingVersions={versions
+            .filter(v => v.dataset_id === publishDialog?.dataset.id)
+            .sort((a, b) => b.version_number - a.version_number)}
+          locale={locale}
+          busy={modalBusy}
+          onClose={() => setPublishDialog(null)}
+          onConfirm={handleConfirmPublishVersion}
+        />
+        <ModalDialog
+          open={Boolean(exportVersion)}
+          title={
+            isZh
+              ? `导出冻结版本 · ${exportVersion?.dataset_name ?? ""} ${exportVersion?.version_label ?? ""}`
+              : `Export Frozen Version · ${exportVersion?.dataset_name ?? ""} ${exportVersion?.version_label ?? ""}`
+          }
+          onClose={() => setExportVersion(null)}
+          footer={
+            <>
+              <Button variant="ghost" size="sm" onPress={() => setExportVersion(null)}>
+                {isZh ? "取消" : "Cancel"}
+              </Button>
+              <Button variant="primary" size="sm" onPress={() => void handleRunExport()}>
+                <Download className="h-4 w-4" />
+                {isZh ? "生成导出文件" : "Generate Export"}
+              </Button>
+            </>
+          }
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-cedar-muted">{isZh ? "训练方案名称" : "Recipe Name"}</label>
+              <Input value={recipeName} onChange={e => setRecipeName(e.target.value)} className="w-full" />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-cedar-muted">{isZh ? "导出格式" : "Format"}</label>
+              <CedarSelect
+                className="w-full"
+                value={exportFmt}
+                onChange={val => setExportFmt(val as ExportFormat)}
+                options={[
+                  { value: "jsonl", label: "JSONL (ZIP)" },
+                  { value: "csv", label: "CSV (ZIP)" },
+                  { value: "cedar_exchange_v1", label: "CEDAR Exchange v1 (ZIP)" },
+                ]}
+              />
+            </div>
+          </div>
+          <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-cedar-separator bg-cedar-bg px-3.5 py-2.5">
+            <div className="space-y-0.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-cedar-ink">
+                <Paperclip className="h-3.5 w-3.5 text-cedar-primary" />
+                {isZh ? "包含附件（音频等媒体文件）" : "Include attachments (audio/media)"}
+              </div>
+              <div className="text-[11px] text-cedar-muted">
+                {isZh
+                  ? "默认输出 .zip 压缩包；开启后将把样本关联的音频等媒体文件一并打包至 attachments/ 目录。"
+                  : "Downloads as a .zip archive; when enabled, referenced audio/media files are packed under attachments/."}
+              </div>
+            </div>
+            <Switch
+              isSelected={includeAttachments}
+              onChange={setIncludeAttachments}
+              aria-label={isZh ? "包含附件" : "Include attachments"}
+            />
+          </label>
+        </ModalDialog>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -1358,14 +1358,6 @@ export function DatasetsView({
                               </td>
                               <td className="px-5 py-3 text-right">
                                 <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                  <Button size="sm" variant="ghost" onPress={() => void toggleExpandDatasetItems(d)}>
-                                    {isExpanded ? (
-                                      <ChevronDown className="h-3.5 w-3.5" />
-                                    ) : (
-                                      <ChevronRight className="h-3.5 w-3.5" />
-                                    )}
-                                    {isZh ? "样本明细" : "Items"}
-                                  </Button>
                                   <Button size="sm" variant="ghost" onPress={() => setManagedDataset(d)}>
                                     <GitBranch className="h-3.5 w-3.5" />
                                     {isZh ? "版本管理" : "Versions"}

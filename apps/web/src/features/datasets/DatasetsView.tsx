@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Input, Switch, Tabs } from "@heroui/react";
 import {
+  ArrowLeft,
+  ChevronRight,
   Clock,
   Database,
   Download,
@@ -146,6 +148,9 @@ export function DatasetsView({
   const [exportVersion, setExportVersion] = useState<DatasetVersionListItem | null>(null);
   const [lineageVersion, setLineageVersion] = useState<DatasetVersionListItem | null>(null);
   const [managedDataset, setManagedDataset] = useState<DatasetSummary | null>(null);
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("folderId"),
+  );
   const [deepLinkVersionId, setDeepLinkVersionId] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get("versionId"),
   );
@@ -183,13 +188,19 @@ export function DatasetsView({
         const urlVerId = params.get("versionId");
         if (urlDsId) {
           const match = dRes.data.items.find(d => d.id === urlDsId);
-          if (match) setManagedDataset(match);
+          if (match) {
+            setSelectedFolderId(match.folder_id);
+            setManagedDataset(match);
+          }
           setDeepLinkHandled(true);
         } else if (urlVerId && vRes.ok) {
           const ver = vRes.data.find(v => v.id === urlVerId);
           if (ver) {
             const match = dRes.data.items.find(d => d.id === ver.dataset_id);
-            if (match) setManagedDataset(match);
+            if (match) {
+              setSelectedFolderId(match.folder_id);
+              setManagedDataset(match);
+            }
           }
           setDeepLinkHandled(true);
         }
@@ -647,96 +658,130 @@ export function DatasetsView({
     );
   }
 
+  const selectedFolder = useMemo(
+    () => (selectedFolderId ? (folders.find(f => f.id === selectedFolderId) ?? null) : null),
+    [folders, selectedFolderId],
+  );
+
+  const folderDatasets = useMemo(
+    () => (selectedFolder ? datasets.filter(d => d.folder_id === selectedFolder.id) : []),
+    [datasets, selectedFolder],
+  );
+
+  const folderVersions = useMemo(() => {
+    if (!selectedFolder) return [];
+    const dsIds = new Set(folderDatasets.map(d => d.id));
+    return versions.filter(v => dsIds.has(v.dataset_id));
+  }, [versions, folderDatasets, selectedFolder]);
+
+  const folderExports = useMemo(() => {
+    if (!selectedFolder) return [];
+    const verIds = new Set(folderVersions.map(v => v.id));
+    return exportsList.filter(e => verIds.has(e.dataset_version_id));
+  }, [exportsList, folderVersions, selectedFolder]);
+
+  const folderStatsById = useMemo(() => {
+    const map = new Map<string, { subfolderCount: number; datasetCount: number; versionCount: number; exportCount: number }>();
+    const dsByFolder = new Map<string, Set<string>>();
+    for (const f of folders) {
+      map.set(f.id, { subfolderCount: 0, datasetCount: 0, versionCount: 0, exportCount: 0 });
+      dsByFolder.set(f.id, new Set());
+    }
+    for (const f of folders) {
+      if (f.parent_id && map.has(f.parent_id)) {
+        map.get(f.parent_id)!.subfolderCount += 1;
+      }
+    }
+    for (const d of datasets) {
+      const entry = map.get(d.folder_id);
+      if (entry) {
+        entry.datasetCount += 1;
+        dsByFolder.get(d.folder_id)?.add(d.id);
+      }
+    }
+    const verToFolder = new Map<string, string>();
+    for (const v of versions) {
+      for (const [fid, dsSet] of dsByFolder.entries()) {
+        if (dsSet.has(v.dataset_id)) {
+          const entry = map.get(fid);
+          if (entry) entry.versionCount += 1;
+          verToFolder.set(v.id, fid);
+          break;
+        }
+      }
+    }
+    for (const exp of exportsList) {
+      const fid = verToFolder.get(exp.dataset_version_id);
+      if (fid) {
+        const entry = map.get(fid);
+        if (entry) entry.exportCount += 1;
+      }
+    }
+    return map;
+  }, [folders, datasets, versions, exportsList]);
+
+  const rootLevelFolders = useMemo(() => {
+    if (folderSearch.trim()) {
+      return folderGroups.map(g => g.folder);
+    }
+    return folderGroups
+      .map(g => g.folder)
+      .filter(f => !f.parent_id || !folderById.has(f.parent_id));
+  }, [folderGroups, folderSearch, folderById]);
+
+  const selectedFolderAncestors = useMemo(() => {
+    if (!selectedFolder) return [];
+    const chain: DatasetFolder[] = [];
+    const seen = new Set<string>();
+    let cur: DatasetFolder | undefined = selectedFolder;
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      chain.unshift(cur);
+      cur = cur.parent_id ? folderById.get(cur.parent_id) : undefined;
+    }
+    return chain;
+  }, [selectedFolder, folderById]);
+
+  const childFolders = useMemo(
+    () => (selectedFolder ? folders.filter(f => f.parent_id === selectedFolder.id) : []),
+    [folders, selectedFolder],
+  );
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-cedar-ink">
-            {isZh ? "数据集与目录管理 (Datasets)" : "Datasets & Folder Governance"}
-          </h1>
-          <p className="mt-1 text-sm text-cedar-muted">
-            {isZh
-              ? "按目录（Folder）聚合管理数据集；目录级配置绑定模板与读写成员权限，数据集标注明确语言描述并发布不可变冻结版本。"
-              : "Organized by Folder: manage folder templates, descriptions, and folder-level read/write members; datasets track language and immutable versions."}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {isAdmin && (
-            <Button variant="secondary" size="sm" onPress={() => setFolderModal(true)}>
-              <FolderPlus className="h-4 w-4" />
-              {isZh ? "新建目录" : "New Folder"}
-            </Button>
-          )}
-          <Button variant="primary" size="sm" onPress={() => openCreateDatasetForFolder(null)}>
-            <PackagePlus className="h-4 w-4" />
-            {isZh ? "新建数据集" : "New Dataset"}
-          </Button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
-      )}
-      {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          {notice}
-        </div>
-      )}
-      {latestExport && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-cedar-primary-soft px-4 py-3 text-sm text-indigo-900">
-          <span>
-            {latestExport.status === "ready"
-              ? isZh
-                ? `导出文件已就绪：${latestExport.recipe_name}`
-                : `Export ready: ${latestExport.recipe_name}`
-              : isZh
-                ? `导出任务已提交（异步执行中）：${latestExport.recipe_name}`
-                : `Export task queued (running asynchronously): ${latestExport.recipe_name}`}
-          </span>
-          <div className="flex items-center gap-2">
-            {latestExport.job_id && (
-              <Button size="sm" variant="secondary" onPress={() => openTimeline(latestExport.job_id)}>
-                <Clock className="h-3.5 w-3.5" />
-                {isZh ? "查看时间线" : "View Timeline"}
-              </Button>
-            )}
-            {latestExport.download_url && (
-              <a href={withAttachmentDownload(latestExport.download_url)} download>
-                <Button size="sm" variant="primary">
-                  <Download className="h-3.5 w-3.5" />
-                  {isZh ? "下载对象存储文件" : "Download Artifact"}
+      {!selectedFolder ? (
+        <>
+          {/* LEVEL 1: FOLDER DIRECTORY LANDING PAGE */}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-cedar-ink">
+                {isZh ? "数据集与目录管理 (Datasets)" : "Datasets & Folder Governance"}
+              </h1>
+              <p className="mt-1 text-sm text-cedar-muted">
+                {isZh
+                  ? "每个目录（Folder）独立管理模板绑定、成员权限、数据集、冻结版本与导出历史；点击目录进入管理。"
+                  : "Each folder independently manages its bound template, member ACL, datasets, frozen versions, and exports. Select a folder to enter."}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {isAdmin && (
+                <Button variant="primary" size="sm" onPress={() => setFolderModal(true)}>
+                  <FolderPlus className="h-4 w-4" />
+                  {isZh ? "新建目录" : "New Folder"}
                 </Button>
-              </a>
-            )}
+              )}
+            </div>
           </div>
-        </div>
-      )}
 
-      <Tabs defaultSelectedKey="datasets">
-        <Tabs.ListContainer>
-          <Tabs.List aria-label="Datasets Sections" className="bg-cedar-surface-muted p-1 rounded-xl">
-            <Tabs.Tab id="datasets" className="px-4 py-1.5 text-sm font-medium">
-              <Database className="mr-1.5 inline h-4 w-4" />
-              {isZh ? `按目录聚合 (${folders.length})` : `Folders & Datasets (${folders.length})`}
-              <Tabs.Indicator />
-            </Tabs.Tab>
-            <Tabs.Tab id="versions" className="px-4 py-1.5 text-sm font-medium">
-              <Layers className="mr-1.5 inline h-4 w-4" />
-              {isZh ? "冻结版本" : "Frozen Versions"}
-              <Tabs.Indicator />
-            </Tabs.Tab>
-            {canExport && (
-              <Tabs.Tab id="exports" className="px-4 py-1.5 text-sm font-medium">
-                <Download className="mr-1.5 inline h-4 w-4" />
-                {isZh ? "导出历史" : "Exports"}
-                <Tabs.Indicator />
-              </Tabs.Tab>
-            )}
-          </Tabs.List>
-        </Tabs.ListContainer>
+          {error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+          )}
+          {notice && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+              {notice}
+            </div>
+          )}
 
-        {/* TAB 1: FOLDER-AGGREGATED DATASETS */}
-        <Tabs.Panel id="datasets" className="pt-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative w-full sm:w-96">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cedar-subtle" />
@@ -745,8 +790,8 @@ export function DatasetsView({
                 onChange={e => setFolderSearch(e.target.value)}
                 placeholder={
                   isZh
-                    ? "按目录名、模板、数据集名称或语言搜索..."
-                    : "Search folders, templates, datasets, or languages..."
+                    ? "按目录名、绑定模板、数据集名称或语言搜索..."
+                    : "Search folders, bound templates, datasets, or languages..."
                 }
                 className="w-full pl-8"
               />
@@ -758,197 +803,473 @@ export function DatasetsView({
             </div>
           </div>
 
-          {folderGroups.length === 0 ? (
+          {rootLevelFolders.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-cedar-border bg-cedar-surface py-12 text-center text-sm text-cedar-muted">
-              {isZh ? "暂无匹配的目录或数据集" : "No matching folders or datasets found"}
+              {isZh ? "暂无匹配的目录，点击右上角「新建目录」开始创建。" : "No matching folders found."}
             </div>
           ) : (
-            <div className="space-y-5">
-              {folderGroups.map(({ folder, items }) => {
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {rootLevelFolders.map(folder => {
                 const boundTplName = folder.template_id ? templateNameById.get(folder.template_id) : null;
+                const stats = folderStatsById.get(folder.id) ?? {
+                  subfolderCount: 0,
+                  datasetCount: 0,
+                  versionCount: 0,
+                  exportCount: 0,
+                };
+                const displayName = folderSearch.trim() ? getFolderPath(folder.id) : folder.name;
                 return (
-                  <section
+                  <div
                     key={folder.id}
-                    className="rounded-2xl border border-cedar-border bg-cedar-surface overflow-hidden shadow-xs"
+                    className="group flex flex-col justify-between rounded-2xl border border-cedar-border bg-cedar-surface p-5 shadow-xs transition-all hover:border-cedar-primary/60 hover:shadow-sm"
                   >
-                    {/* Folder Header & Configuration Summary */}
-                    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-cedar-separator bg-cedar-surface-subtle px-5 py-4">
-                      <div className="space-y-1.5 min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-cedar-primary-soft text-cedar-primary">
-                            <Folder className="h-4 w-4" />
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFolderId(folder.id)}
+                      className="w-full text-left space-y-3 focus-visible:outline-none"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cedar-primary-soft text-cedar-primary">
+                            <Folder className="h-4.5 w-4.5" />
                           </div>
-                          <h2 className="text-sm font-bold text-cedar-ink">{getFolderPath(folder.id)}</h2>
-                          <Chip size="sm" variant="soft">
-                            {items.length} {isZh ? "个数据集" : "datasets"}
-                          </Chip>
-                          {boundTplName ? (
-                            <Chip size="sm" variant="soft" color="accent">
-                              {isZh ? `绑定模板：${boundTplName}` : `Template: ${boundTplName}`}
-                            </Chip>
-                          ) : (
-                            <Chip size="sm" variant="soft">
-                              {isZh ? "未绑定默认模板" : "No default template"}
-                            </Chip>
-                          )}
-                          <Chip size="sm" variant="soft" color="success">
-                            <Users className="mr-1 inline h-3 w-3" />
-                            {folder.member_user_ids.length} {isZh ? "名目录成员" : "folder members"}
-                          </Chip>
+                          <div className="min-w-0">
+                            <h2 className="truncate text-sm font-bold text-cedar-ink group-hover:text-cedar-primary transition-colors">
+                              {displayName}
+                            </h2>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              {boundTplName ? (
+                                <Chip size="sm" variant="soft" color="accent">
+                                  {boundTplName}
+                                </Chip>
+                              ) : (
+                                <Chip size="sm" variant="soft">
+                                  {isZh ? "未绑定默认模板" : "No default template"}
+                                </Chip>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        <p className="text-xs text-cedar-muted">
-                          {folder.description ||
-                            (isZh
-                              ? "目录成员可读写此目录下的全部数据集（管理员可点击右侧编辑目录配置与成员权限）。"
-                              : "Folder members have read/write access to all datasets inside this folder.")}
-                        </p>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-cedar-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-cedar-primary" />
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <p className="line-clamp-2 text-xs text-cedar-muted">
+                        {folder.description ||
+                          (isZh
+                            ? "目录成员可读写此目录下的全部数据集、冻结版本与导出任务。"
+                            : "Folder members have read/write access to all datasets, versions, and exports inside this folder.")}
+                      </p>
+
+                      <div className="grid grid-cols-4 gap-2 rounded-xl border border-cedar-separator bg-cedar-bg px-2.5 py-2 text-center">
+                        <div>
+                          <div className="text-[10px] text-cedar-subtle">{isZh ? "子目录" : "Subfolders"}</div>
+                          <div className="text-sm font-bold text-cedar-primary tabular-nums">{stats.subfolderCount}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-cedar-subtle">{isZh ? "数据集" : "Datasets"}</div>
+                          <div className="text-sm font-bold text-cedar-ink tabular-nums">{stats.datasetCount}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-cedar-subtle">{isZh ? "版本" : "Versions"}</div>
+                          <div className="text-sm font-bold text-cedar-ink tabular-nums">{stats.versionCount}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-cedar-subtle">{isZh ? "成员" : "Members"}</div>
+                          <div className="text-sm font-bold text-emerald-600 tabular-nums">
+                            {folder.member_user_ids.length}
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-cedar-separator pt-3">
+                      <div className="flex flex-wrap items-center gap-1">
                         {isAdmin && (
                           <>
-                            <Button size="sm" variant="secondary" onPress={() => openEditFolderModal(folder)}>
+                            <Button size="sm" variant="ghost" onPress={() => openEditFolderModal(folder)}>
                               <Settings2 className="h-3.5 w-3.5" />
-                              {isZh ? "目录配置" : "Folder Config"}
+                              {isZh ? "配置" : "Config"}
                             </Button>
-                            <Button size="sm" variant="secondary" onPress={() => setMovingFolder(folder)}>
+                            <Button size="sm" variant="ghost" onPress={() => setMovingFolder(folder)}>
                               <FolderInput className="h-3.5 w-3.5" />
-                              {isZh ? "移动目录" : "Move Folder"}
+                              {isZh ? "移动" : "Move"}
                             </Button>
                             <Button
                               size="sm"
-                              variant="secondary"
+                              variant="ghost"
                               onPress={() => {
                                 setMembersFolderId(folder.id);
                                 setPickMemberUserId("");
                               }}
                             >
                               <Users className="h-3.5 w-3.5" />
-                              {isZh ? "成员权限" : "Members"}
+                              {isZh ? "成员" : "Members"}
                             </Button>
                           </>
                         )}
-                        <Button size="sm" variant="primary" onPress={() => openCreateDatasetForFolder(folder)}>
-                          <Plus className="h-3.5 w-3.5" />
-                          {isZh ? "新建数据集" : "New Dataset"}
-                        </Button>
                       </div>
+                      <Button size="sm" variant="primary" onPress={() => setSelectedFolderId(folder.id)}>
+                        {isZh ? "进入目录" : "Open Folder"}
+                      </Button>
                     </div>
-
-                    {/* Datasets inside this Folder */}
-                    {items.length === 0 ? (
-                      <div className="px-5 py-7 text-center text-xs text-cedar-subtle">
-                        {isZh
-                          ? "该目录下暂无数据集，点击右上角「新建数据集」开始创建。"
-                          : "No datasets in this folder yet. Click 'New Dataset' above to create one."}
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs border-collapse">
-                          <thead>
-                            <tr className="border-b border-cedar-separator bg-cedar-bg text-cedar-muted">
-                              <th className="px-5 py-2.5 font-semibold">{isZh ? "数据集" : "Dataset"}</th>
-                              <th className="px-4 py-2.5 font-semibold">{isZh ? "语言描述" : "Language"}</th>
-                              <th className="px-4 py-2.5 font-semibold">{isZh ? "绑定模板" : "Template"}</th>
-                              <th className="px-4 py-2.5 font-semibold text-center">{isZh ? "已回归样本" : "Samples"}</th>
-                              <th className="px-4 py-2.5 font-semibold">{isZh ? "创建时间" : "Created"}</th>
-                              <th className="px-5 py-2.5 font-semibold text-right">{isZh ? "操作" : "Actions"}</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {items.map(d => (
-                              <tr
-                                key={d.id}
-                                className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors"
-                              >
-                                <td className="px-5 py-3">
-                                  <button
-                                    type="button"
-                                    onClick={() => setManagedDataset(d)}
-                                    className="text-left group focus-visible:outline-none"
-                                  >
-                                    <div className="font-semibold text-cedar-ink group-hover:text-cedar-primary transition-colors">
-                                      {d.name}
-                                    </div>
-                                    <div className="text-[11px] text-cedar-muted">
-                                      {d.description || d.id.slice(0, 8)}
-                                    </div>
-                                  </button>
-                                </td>
-                                <td className="px-4 py-3">
-                                  {d.language ? (
-                                    <Chip size="sm" variant="soft" color="accent">
-                                      <Globe className="mr-1 inline h-3 w-3" />
-                                      {d.language}
-                                    </Chip>
-                                  ) : (
-                                    <span className="text-cedar-subtle">—</span>
-                                  )}
-                                </td>
-                                <td className="px-4 py-3">
-                                  <Chip size="sm" variant="soft">
-                                    {templateNameById.get(d.template_id) ?? d.template_id.slice(0, 8)}
-                                  </Chip>
-                                </td>
-                                <td className="px-4 py-3 text-center">
-                                  <Chip size="sm" variant="soft" color="accent">
-                                    {d.member_count}
-                                  </Chip>
-                                </td>
-                                <td className="px-4 py-3 text-cedar-muted">
-                                  {new Date(d.created_at).toLocaleDateString()}
-                                </td>
-                                <td className="px-5 py-3 text-right">
-                                  <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                    <Button size="sm" variant="ghost" onPress={() => setManagedDataset(d)}>
-                                      <GitBranch className="h-3.5 w-3.5" />
-                                      {isZh ? "版本管理" : "Versions"}
-                                    </Button>
-                                    {folders.length > 1 && (
-                                      <Button size="sm" variant="ghost" onPress={() => setMovingDataset(d)}>
-                                        <FolderInput className="h-3.5 w-3.5" />
-                                        {isZh ? "移动" : "Move"}
-                                      </Button>
-                                    )}
-                                    <Button size="sm" variant="secondary" onPress={() => void openPublishModalForDataset(d.id, "train")}>
-                                      {isZh ? "发布训练集" : "Publish Train"}
-                                    </Button>
-                                    <Button size="sm" variant="primary" onPress={() => void openPublishModalForDataset(d.id, "test")}>
-                                      {isZh ? "发布测试集" : "Publish Test"}
-                                    </Button>
-                                  </div>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </section>
+                  </div>
                 );
               })}
             </div>
           )}
-        </Tabs.Panel>
+        </>
+      ) : (
+        <>
+          {/* LEVEL 2+: HIERARCHICAL BREADCRUMB + SELECTED FOLDER WORKSPACE */}
+          <nav aria-label="Folder Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-cedar-muted">
+            <button
+              type="button"
+              onClick={() => setSelectedFolderId(null)}
+              className="rounded-md px-2 py-1 font-medium hover:bg-cedar-surface-muted hover:text-cedar-ink transition-colors"
+            >
+              {isZh ? "全部一级目录" : "All Folders"}
+            </button>
+            {selectedFolderAncestors.map((anc, idx) => {
+              const isLast = idx === selectedFolderAncestors.length - 1;
+              return (
+                <span key={anc.id} className="inline-flex items-center gap-1.5">
+                  <ChevronRight className="h-3.5 w-3.5 text-cedar-subtle" />
+                  {isLast ? (
+                    <span className="rounded-md bg-cedar-primary-soft px-2 py-1 font-semibold text-cedar-primary-hover">
+                      {anc.name}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFolderId(anc.id)}
+                      className="rounded-md px-2 py-1 font-medium hover:bg-cedar-surface-muted hover:text-cedar-ink transition-colors"
+                    >
+                      {anc.name}
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+          </nav>
 
-        <Tabs.Panel id="versions" className="pt-4">
-          <PaginatedTable
-            rows={versions}
-            rowKey={v => v.id}
-            columns={versionColumns}
-            locale={locale}
-            searchPlaceholder={isZh ? "按数据集名称或版本号筛选..." : "Filter by dataset or version..."}
-            searchFilter={(v, q) =>
-              v.dataset_name.toLowerCase().includes(q) || v.version_label.toLowerCase().includes(q)
-            }
-          />
-        </Tabs.Panel>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <Button
+                size="sm"
+                variant="secondary"
+                onPress={() =>
+                  setSelectedFolderId(
+                    selectedFolder.parent_id && folderById.has(selectedFolder.parent_id)
+                      ? selectedFolder.parent_id
+                      : null,
+                  )
+                }
+              >
+                <ArrowLeft className="h-4 w-4" />
+                {selectedFolder.parent_id && folderById.has(selectedFolder.parent_id)
+                  ? isZh ? "返回上级" : "Up One Level"
+                  : isZh ? "全部目录" : "All Folders"}
+              </Button>
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-cedar-primary-soft text-cedar-primary">
+                    <Folder className="h-4 w-4" />
+                  </div>
+                  <h1 className="text-lg font-bold tracking-tight text-cedar-ink">
+                    {selectedFolder.name}
+                  </h1>
+                  {selectedFolder.template_id && templateNameById.get(selectedFolder.template_id) ? (
+                    <Chip size="sm" variant="soft" color="accent">
+                      {isZh
+                        ? `绑定模板：${templateNameById.get(selectedFolder.template_id)}`
+                        : `Template: ${templateNameById.get(selectedFolder.template_id)}`}
+                    </Chip>
+                  ) : (
+                    <Chip size="sm" variant="soft">
+                      {isZh ? "未绑定默认模板" : "No default template"}
+                    </Chip>
+                  )}
+                  <Chip size="sm" variant="soft" color="success">
+                    <Users className="mr-1 inline h-3 w-3" />
+                    {selectedFolder.member_user_ids.length} {isZh ? "名目录成员" : "members"}
+                  </Chip>
+                </div>
+                <p className="text-xs text-cedar-muted">
+                  {selectedFolder.description ||
+                    (isZh
+                      ? "当前视图仅展示该目录下的子目录、数据集、冻结版本与导出记录。"
+                      : "Scoped exclusively to subfolders, datasets, frozen versions, and exports inside this folder.")}
+                </p>
+              </div>
+            </div>
 
-        <Tabs.Panel id="exports" className="pt-4">
-          <PaginatedTable
-            rows={exportsList}
-            rowKey={e => e.id}
-            columns={[
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={() => {
+                      setNewFolderParent(selectedFolder.id);
+                      setNewFolderTemplate(selectedFolder.template_id ?? "");
+                      setFolderModal(true);
+                    }}
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    {isZh ? "新建子目录" : "New Subfolder"}
+                  </Button>
+                  <Button size="sm" variant="secondary" onPress={() => openEditFolderModal(selectedFolder)}>
+                    <Settings2 className="h-3.5 w-3.5" />
+                    {isZh ? "目录配置" : "Folder Config"}
+                  </Button>
+                  <Button size="sm" variant="secondary" onPress={() => setMovingFolder(selectedFolder)}>
+                    <FolderInput className="h-3.5 w-3.5" />
+                    {isZh ? "移动目录" : "Move Folder"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={() => {
+                      setMembersFolderId(selectedFolder.id);
+                      setPickMemberUserId("");
+                    }}
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                    {isZh ? "成员权限" : "Members"}
+                  </Button>
+                </>
+              )}
+              <Button size="sm" variant="primary" onPress={() => openCreateDatasetForFolder(selectedFolder)}>
+                <PackagePlus className="h-4 w-4" />
+                {isZh ? "新建数据集" : "New Dataset"}
+              </Button>
+            </div>
+          </div>
+
+          {/* Direct Child Subfolders (Level 2 / Level 3 Drill-Down) */}
+          {childFolders.length > 0 && (
+            <section className="space-y-2.5">
+              <div className="text-xs font-semibold uppercase tracking-wider text-cedar-muted">
+                {isZh ? `下级子目录 (${childFolders.length})` : `Subfolders (${childFolders.length})`}
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {childFolders.map(sub => {
+                  const subTplName = sub.template_id ? templateNameById.get(sub.template_id) : null;
+                  const subStats = folderStatsById.get(sub.id) ?? {
+                    subfolderCount: 0,
+                    datasetCount: 0,
+                    versionCount: 0,
+                    exportCount: 0,
+                  };
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setSelectedFolderId(sub.id)}
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-cedar-border bg-cedar-surface px-4 py-3 text-left transition-all hover:border-cedar-primary/60 hover:bg-cedar-primary-soft/20"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cedar-primary-soft text-cedar-primary">
+                          <Folder className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-cedar-ink group-hover:text-cedar-primary">
+                            {sub.name}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-cedar-muted">
+                            {subTplName && <span>{subTplName} ·</span>}
+                            <span>
+                              {subStats.datasetCount} {isZh ? "数据集" : "datasets"}
+                            </span>
+                            {subStats.subfolderCount > 0 && (
+                              <span>
+                                · {subStats.subfolderCount} {isZh ? "子目录" : "subfolders"}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-cedar-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-cedar-primary" />
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+          )}
+          {notice && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+              {notice}
+            </div>
+          )}
+          {latestExport && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-cedar-primary-soft px-4 py-3 text-sm text-indigo-900">
+              <span>
+                {latestExport.status === "ready"
+                  ? isZh
+                    ? `导出文件已就绪：${latestExport.recipe_name}`
+                    : `Export ready: ${latestExport.recipe_name}`
+                  : isZh
+                    ? `导出任务已提交（异步执行中）：${latestExport.recipe_name}`
+                    : `Export task queued (running asynchronously): ${latestExport.recipe_name}`}
+              </span>
+              <div className="flex items-center gap-2">
+                {latestExport.job_id && (
+                  <Button size="sm" variant="secondary" onPress={() => openTimeline(latestExport.job_id)}>
+                    <Clock className="h-3.5 w-3.5" />
+                    {isZh ? "查看时间线" : "View Timeline"}
+                  </Button>
+                )}
+                {latestExport.download_url && (
+                  <a href={withAttachmentDownload(latestExport.download_url)} download>
+                    <Button size="sm" variant="primary">
+                      <Download className="h-3.5 w-3.5" />
+                      {isZh ? "下载对象存储文件" : "Download Artifact"}
+                    </Button>
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
+          <Tabs key={selectedFolder.id} defaultSelectedKey="datasets">
+            <Tabs.ListContainer>
+              <Tabs.List aria-label="Folder Sections" className="bg-cedar-surface-muted p-1 rounded-xl">
+                <Tabs.Tab id="datasets" className="px-4 py-1.5 text-sm font-medium">
+                  <Database className="mr-1.5 inline h-4 w-4" />
+                  {isZh ? `数据集 (${folderDatasets.length})` : `Datasets (${folderDatasets.length})`}
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                <Tabs.Tab id="versions" className="px-4 py-1.5 text-sm font-medium">
+                  <Layers className="mr-1.5 inline h-4 w-4" />
+                  {isZh ? `冻结版本 (${folderVersions.length})` : `Frozen Versions (${folderVersions.length})`}
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                {canExport && (
+                  <Tabs.Tab id="exports" className="px-4 py-1.5 text-sm font-medium">
+                    <Download className="mr-1.5 inline h-4 w-4" />
+                    {isZh ? `导出历史 (${folderExports.length})` : `Exports (${folderExports.length})`}
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                )}
+              </Tabs.List>
+            </Tabs.ListContainer>
+
+            {/* TAB 1: DATASETS IN THIS FOLDER */}
+            <Tabs.Panel id="datasets" className="pt-4">
+              {folderDatasets.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-cedar-border bg-cedar-surface py-12 text-center text-xs text-cedar-subtle">
+                  {isZh
+                    ? "该目录下暂无数据集，点击右上角「新建数据集」开始创建。"
+                    : "No datasets in this folder yet. Click 'New Dataset' above to create one."}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-2xl border border-cedar-border bg-cedar-surface shadow-xs">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-cedar-separator bg-cedar-bg text-cedar-muted">
+                        <th className="px-5 py-2.5 font-semibold">{isZh ? "数据集" : "Dataset"}</th>
+                        <th className="px-4 py-2.5 font-semibold">{isZh ? "语言描述" : "Language"}</th>
+                        <th className="px-4 py-2.5 font-semibold">{isZh ? "绑定模板" : "Template"}</th>
+                        <th className="px-4 py-2.5 font-semibold text-center">{isZh ? "已回归样本" : "Samples"}</th>
+                        <th className="px-4 py-2.5 font-semibold">{isZh ? "创建时间" : "Created"}</th>
+                        <th className="px-5 py-2.5 font-semibold text-right">{isZh ? "操作" : "Actions"}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {folderDatasets.map(d => (
+                        <tr
+                          key={d.id}
+                          className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors"
+                        >
+                          <td className="px-5 py-3">
+                            <button
+                              type="button"
+                              onClick={() => setManagedDataset(d)}
+                              className="text-left group focus-visible:outline-none"
+                            >
+                              <div className="font-semibold text-cedar-ink group-hover:text-cedar-primary transition-colors">
+                                {d.name}
+                              </div>
+                              <div className="text-[11px] text-cedar-muted">
+                                {d.description || d.id.slice(0, 8)}
+                              </div>
+                            </button>
+                          </td>
+                          <td className="px-4 py-3">
+                            {d.language ? (
+                              <Chip size="sm" variant="soft" color="accent">
+                                <Globe className="mr-1 inline h-3 w-3" />
+                                {d.language}
+                              </Chip>
+                            ) : (
+                              <span className="text-cedar-subtle">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Chip size="sm" variant="soft">
+                              {templateNameById.get(d.template_id) ?? d.template_id.slice(0, 8)}
+                            </Chip>
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <Chip size="sm" variant="soft" color="accent">
+                              {d.member_count}
+                            </Chip>
+                          </td>
+                          <td className="px-4 py-3 text-cedar-muted">
+                            {new Date(d.created_at).toLocaleDateString()}
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              <Button size="sm" variant="ghost" onPress={() => setManagedDataset(d)}>
+                                <GitBranch className="h-3.5 w-3.5" />
+                                {isZh ? "版本管理" : "Versions"}
+                              </Button>
+                              {folders.length > 1 && (
+                                <Button size="sm" variant="ghost" onPress={() => setMovingDataset(d)}>
+                                  <FolderInput className="h-3.5 w-3.5" />
+                                  {isZh ? "移动" : "Move"}
+                                </Button>
+                              )}
+                              <Button size="sm" variant="secondary" onPress={() => void openPublishModalForDataset(d.id, "train")}>
+                                {isZh ? "发布训练集" : "Publish Train"}
+                              </Button>
+                              <Button size="sm" variant="primary" onPress={() => void openPublishModalForDataset(d.id, "test")}>
+                                {isZh ? "发布测试集" : "Publish Test"}
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Tabs.Panel>
+
+            {/* TAB 2: FROZEN VERSIONS IN THIS FOLDER */}
+            <Tabs.Panel id="versions" className="pt-4">
+              <PaginatedTable
+                rows={folderVersions}
+                rowKey={v => v.id}
+                columns={versionColumns}
+                locale={locale}
+                searchPlaceholder={isZh ? "按数据集名称或版本号筛选..." : "Filter by dataset or version..."}
+                searchFilter={(v, q) =>
+                  v.dataset_name.toLowerCase().includes(q) || v.version_label.toLowerCase().includes(q)
+                }
+              />
+            </Tabs.Panel>
+
+            {/* TAB 3: EXPORTS IN THIS FOLDER */}
+            <Tabs.Panel id="exports" className="pt-4">
+              <PaginatedTable
+                rows={folderExports}
+                rowKey={e => e.id}
+                columns={[
               {
                 key: "recipe",
                 header: isZh ? "导出方案" : "Recipe",
@@ -1075,8 +1396,10 @@ export function DatasetsView({
               (r.requested_by_username ?? "").toLowerCase().includes(q)
             }
           />
-        </Tabs.Panel>
-      </Tabs>
+            </Tabs.Panel>
+          </Tabs>
+        </>
+      )}
 
       {/* New Folder Modal */}
       <ModalDialog

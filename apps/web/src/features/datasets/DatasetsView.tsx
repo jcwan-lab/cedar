@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Input, Switch, Tabs } from "@heroui/react";
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -16,6 +17,7 @@ import {
   Globe,
   Loader2,
   Lock,
+  MoreHorizontal,
   PackagePlus,
   Paperclip,
   Pencil,
@@ -171,28 +173,55 @@ export function DatasetsView({
   const [movingDataset, setMovingDataset] = useState<DatasetSummary | null>(null);
   const [modalBusy, setModalBusy] = useState(false);
 
-  // Expandable item-level sub-list per dataset + Full-Page Canvas view (opened in new tab via ?datasetId=...&itemId=...)
+  // Expandable item-level sub-list per dataset + per-dataset Version Switcher (Draft vs Frozen Versions) + Full-Page Canvas view
   const [expandedDatasets, setExpandedDatasets] = useState<Record<string, boolean>>({});
-  const [itemsByDataset, setItemsByDataset] = useState<Record<string, DatasetItemDetail[]>>({});
+  const [selectedVersionByDataset, setSelectedVersionByDataset] = useState<Record<string, string | null>>({});
+  const [itemsByKey, setItemsByKey] = useState<Record<string, DatasetItemDetail[]>>({});
   const [loadingItemsFor, setLoadingItemsFor] = useState<Record<string, boolean>>({});
+  const [openVersionMenuFor, setOpenVersionMenuFor] = useState<string | null>(null);
+  const [openMoreMenuFor, setOpenMoreMenuFor] = useState<string | null>(null);
   const [activeCanvasItem, setActiveCanvasItem] = useState<{
     dataset: DatasetSummary;
     item: DatasetItemDetail;
   } | null>(null);
 
+  useEffect(() => {
+    if (!openVersionMenuFor && !openMoreMenuFor) return;
+    function handleDocClick() {
+      setOpenVersionMenuFor(null);
+      setOpenMoreMenuFor(null);
+    }
+    document.addEventListener("click", handleDocClick);
+    return () => document.removeEventListener("click", handleDocClick);
+  }, [openVersionMenuFor, openMoreMenuFor]);
+
+  async function loadDatasetItemsForVersion(datasetId: string, versionId: string | null, force = false) {
+    const cacheKey = `${datasetId}:${versionId ?? "draft"}`;
+    if (!force && itemsByKey[cacheKey]) return;
+    setLoadingItemsFor(prev => ({ ...prev, [datasetId]: true }));
+    const res = await fetchDatasetItems(workspaceId, datasetId, versionId);
+    setLoadingItemsFor(prev => ({ ...prev, [datasetId]: false }));
+    if (res.ok) {
+      setItemsByKey(prev => ({ ...prev, [cacheKey]: res.data }));
+    } else {
+      setError(res.error?.message ?? "Failed to load dataset items");
+    }
+  }
+
   async function toggleExpandDatasetItems(ds: DatasetSummary) {
     const next = !expandedDatasets[ds.id];
     setExpandedDatasets(prev => ({ ...prev, [ds.id]: next }));
-    if (next && !itemsByDataset[ds.id]) {
-      setLoadingItemsFor(prev => ({ ...prev, [ds.id]: true }));
-      const res = await fetchDatasetItems(workspaceId, ds.id);
-      setLoadingItemsFor(prev => ({ ...prev, [ds.id]: false }));
-      if (res.ok) {
-        setItemsByDataset(prev => ({ ...prev, [ds.id]: res.data }));
-      } else {
-        setError(res.error?.message ?? "Failed to load dataset items");
-      }
+    if (next) {
+      const activeVerId = selectedVersionByDataset[ds.id] ?? null;
+      await loadDatasetItemsForVersion(ds.id, activeVerId);
     }
+  }
+
+  async function handleSelectDatasetVersion(ds: DatasetSummary, versionId: string | null) {
+    setSelectedVersionByDataset(prev => ({ ...prev, [ds.id]: versionId }));
+    setOpenVersionMenuFor(null);
+    setExpandedDatasets(prev => ({ ...prev, [ds.id]: true }));
+    await loadDatasetItemsForVersion(ds.id, versionId);
   }
 
   async function loadAll() {
@@ -222,9 +251,8 @@ export function DatasetsView({
             setSelectedFolderId(match.folder_id);
             const itemsRes = await fetchDatasetItems(workspaceId, match.id, urlVerId);
             if (itemsRes.ok) {
-              if (!urlVerId) {
-                setItemsByDataset(prev => ({ ...prev, [match.id]: itemsRes.data }));
-              }
+              const cacheKey = `${match.id}:${urlVerId ?? "draft"}`;
+              setItemsByKey(prev => ({ ...prev, [cacheKey]: itemsRes.data }));
               const foundItem = itemsRes.data.find(i => i.source_item_id === urlItemId);
               if (foundItem) {
                 setActiveCanvasItem({ dataset: match, item: foundItem });
@@ -686,9 +714,10 @@ export function DatasetsView({
         onBack={() => setActiveCanvasItem(null)}
         onItemUpdated={updated => {
           setActiveCanvasItem(prev => (prev ? { ...prev, item: updated } : null));
-          setItemsByDataset(prev => ({
+          const draftKey = `${activeCanvasItem.dataset.id}:draft`;
+          setItemsByKey(prev => ({
             ...prev,
-            [activeCanvasItem.dataset.id]: (prev[activeCanvasItem.dataset.id] ?? []).map(i =>
+            [draftKey]: (prev[draftKey] ?? []).map(i =>
               i.source_item_id === updated.source_item_id ? updated : i,
             ),
           }));
@@ -1217,23 +1246,31 @@ export function DatasetsView({
                     : "No datasets in this folder yet. Click 'New Dataset' above to create one."}
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-2xl border border-cedar-border bg-cedar-surface shadow-xs">
+                <div className="overflow-visible rounded-2xl border border-cedar-border bg-cedar-surface shadow-xs">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-cedar-separator bg-cedar-bg text-cedar-muted">
-                        <th className="px-5 py-2.5 font-semibold">{isZh ? "数据集" : "Dataset"}</th>
+                        <th className="px-5 py-2.5 font-semibold rounded-tl-2xl">{isZh ? "数据集" : "Dataset"}</th>
                         <th className="px-4 py-2.5 font-semibold">{isZh ? "语言描述" : "Language"}</th>
                         <th className="px-4 py-2.5 font-semibold">{isZh ? "绑定模板" : "Template"}</th>
-                        <th className="px-4 py-2.5 font-semibold text-center">{isZh ? "已回归样本" : "Samples"}</th>
+                        <th className="px-4 py-2.5 font-semibold text-center">{isZh ? "样本数" : "Samples"}</th>
                         <th className="px-4 py-2.5 font-semibold">{isZh ? "创建时间" : "Created"}</th>
-                        <th className="px-5 py-2.5 font-semibold text-right">{isZh ? "操作" : "Actions"}</th>
+                        <th className="px-5 py-2.5 font-semibold text-right rounded-tr-2xl">{isZh ? "操作" : "Actions"}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {folderDatasets.map(d => {
                         const isExpanded = Boolean(expandedDatasets[d.id]);
-                        const dsItems = itemsByDataset[d.id] ?? [];
+                        const dsVersions = versions.filter(v => v.dataset_id === d.id);
+                        const activeVerId = selectedVersionByDataset[d.id] ?? null;
+                        const activeVersion = activeVerId
+                          ? (dsVersions.find(v => v.id === activeVerId) ?? null)
+                          : null;
+                        const cacheKey = `${d.id}:${activeVerId ?? "draft"}`;
+                        const dsItems = itemsByKey[cacheKey] ?? [];
                         const isLoadingItems = Boolean(loadingItemsFor[d.id]);
+                        const isVersionMenuOpen = openVersionMenuFor === d.id;
+                        const isMoreMenuOpen = openMoreMenuFor === d.id;
                         return (
                           <Fragment key={d.id}>
                             <tr className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors">
@@ -1282,30 +1319,193 @@ export function DatasetsView({
                               </td>
                               <td className="px-4 py-3 text-center">
                                 <Chip size="sm" variant="soft" color="accent">
-                                  {d.member_count}
+                                  {activeVersion ? activeVersion.member_count : d.member_count}
                                 </Chip>
                               </td>
                               <td className="px-4 py-3 text-cedar-muted">
                                 {new Date(d.created_at).toLocaleDateString()}
                               </td>
                               <td className="px-5 py-3 text-right">
-                                <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                  <Button size="sm" variant="ghost" onPress={() => setManagedDataset(d)}>
-                                    <GitBranch className="h-3.5 w-3.5" />
-                                    {isZh ? "版本管理" : "Versions"}
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {/* Version Switcher Dropdown (Draft + Published Versions) */}
+                                  <div className="relative" onClick={e => e.stopPropagation()}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMoreMenuFor(null);
+                                        setOpenVersionMenuFor(isVersionMenuOpen ? null : d.id);
+                                      }}
+                                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                                        activeVersion
+                                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
+                                          : "border-amber-200 bg-amber-50/80 text-amber-800 hover:border-amber-300"
+                                      }`}
+                                      title={isZh ? "切换草稿或已发布版本" : "Switch between Draft and Published versions"}
+                                    >
+                                      {activeVersion ? (
+                                        <Lock className="h-3 w-3 shrink-0" />
+                                      ) : (
+                                        <GitBranch className="h-3 w-3 shrink-0" />
+                                      )}
+                                      <span>
+                                        {activeVersion
+                                          ? `${activeVersion.version_label} · ${activeVersion.purpose.toUpperCase()}`
+                                          : isZh
+                                            ? "草稿 (Draft)"
+                                            : "Draft"}
+                                      </span>
+                                      <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                                    </button>
+                                    {isVersionMenuOpen && (
+                                      <div className="absolute right-0 top-full z-30 mt-1.5 w-64 rounded-xl border border-cedar-border bg-white p-1.5 text-left shadow-lg">
+                                        <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-cedar-muted">
+                                          {isZh ? "切换查看版本" : "Switch Version"}
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleSelectDatasetVersion(d, null)}
+                                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition-colors ${
+                                            !activeVerId
+                                              ? "bg-amber-50 font-semibold text-amber-900"
+                                              : "text-cedar-ink hover:bg-cedar-surface-subtle"
+                                          }`}
+                                        >
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <Pencil className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                            <div className="truncate">
+                                              <div>{isZh ? "工作区草稿 (Draft)" : "Working Draft"}</div>
+                                              <div className="text-[10px] font-normal text-cedar-muted">
+                                                {isZh
+                                                  ? `${d.member_count} 条样本 · 可编辑`
+                                                  : `${d.member_count} items · Editable`}
+                                              </div>
+                                            </div>
+                                          </div>
+                                          {!activeVerId && <Check className="h-3.5 w-3.5 shrink-0 text-amber-700" />}
+                                        </button>
+
+                                        {dsVersions.length > 0 && (
+                                          <div className="my-1 border-t border-cedar-separator" />
+                                        )}
+
+                                        {dsVersions.map(v => {
+                                          const isSelected = activeVerId === v.id;
+                                          return (
+                                            <button
+                                              key={v.id}
+                                              type="button"
+                                              onClick={() => void handleSelectDatasetVersion(d, v.id)}
+                                              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition-colors ${
+                                                isSelected
+                                                  ? "bg-emerald-50 font-semibold text-emerald-900"
+                                                  : "text-cedar-ink hover:bg-cedar-surface-subtle"
+                                              }`}
+                                            >
+                                              <div className="flex items-center gap-2 min-w-0">
+                                                <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                                                <div className="truncate">
+                                                  <div className="flex items-center gap-1.5">
+                                                    <span>{v.version_label}</span>
+                                                    <span className="rounded bg-cedar-surface-muted px-1 py-0.2 text-[10px] font-medium uppercase text-cedar-muted">
+                                                      {v.purpose}
+                                                    </span>
+                                                  </div>
+                                                  <div className="text-[10px] font-normal text-cedar-muted">
+                                                    {isZh
+                                                      ? `${v.member_count} 条样本 · 只读冻结`
+                                                      : `${v.member_count} items · Read-Only`}
+                                                  </div>
+                                                </div>
+                                              </div>
+                                              {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-700" />}
+                                            </button>
+                                          );
+                                        })}
+
+                                        <div className="my-1 border-t border-cedar-separator" />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenVersionMenuFor(null);
+                                            setManagedDataset(d);
+                                          }}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-cedar-primary hover:bg-cedar-primary-soft/50 transition-colors"
+                                        >
+                                          <GitBranch className="h-3.5 w-3.5" />
+                                          {isZh ? "版本管理与血缘..." : "Manage Versions & Lineage..."}
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* Single Publish Button (choose Train / Test inside modal) */}
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    onPress={() => void openPublishModalForDataset(d.id, "test")}
+                                  >
+                                    {isZh ? "发布版本" : "Publish"}
                                   </Button>
-                                  {folders.length > 1 && (
-                                    <Button size="sm" variant="ghost" onPress={() => setMovingDataset(d)}>
-                                      <FolderInput className="h-3.5 w-3.5" />
-                                      {isZh ? "移动" : "Move"}
-                                    </Button>
-                                  )}
-                                  <Button size="sm" variant="secondary" onPress={() => void openPublishModalForDataset(d.id, "train")}>
-                                    {isZh ? "发布训练集" : "Publish Train"}
-                                  </Button>
-                                  <Button size="sm" variant="primary" onPress={() => void openPublishModalForDataset(d.id, "test")}>
-                                    {isZh ? "发布测试集" : "Publish Test"}
-                                  </Button>
+
+                                  {/* Compact Overflow Menu for Secondary Actions */}
+                                  <div className="relative" onClick={e => e.stopPropagation()}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenVersionMenuFor(null);
+                                        setOpenMoreMenuFor(isMoreMenuOpen ? null : d.id);
+                                      }}
+                                      title={isZh ? "更多操作" : "More actions"}
+                                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-cedar-border bg-white text-cedar-muted hover:border-cedar-primary hover:text-cedar-ink transition-colors"
+                                    >
+                                      <MoreHorizontal className="h-4 w-4" />
+                                    </button>
+                                    {isMoreMenuOpen && (
+                                      <div className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-cedar-border bg-white p-1.5 text-left shadow-lg">
+                                        {activeVersion && canExport && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenMoreMenuFor(null);
+                                              setExportVersion(activeVersion);
+                                              setRecipeName(`${activeVersion.dataset_name}-${activeVersion.version_label}`);
+                                              setMappingRows([]);
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-cedar-ink hover:bg-cedar-surface-subtle transition-colors"
+                                          >
+                                            <Download className="h-3.5 w-3.5 text-cedar-primary" />
+                                            {isZh
+                                              ? `导出 ${activeVersion.version_label}`
+                                              : `Export ${activeVersion.version_label}`}
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenMoreMenuFor(null);
+                                            setManagedDataset(d);
+                                          }}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-cedar-ink hover:bg-cedar-surface-subtle transition-colors"
+                                        >
+                                          <GitBranch className="h-3.5 w-3.5 text-cedar-muted" />
+                                          {isZh ? "版本管理与血缘" : "Versions & Lineage"}
+                                        </button>
+                                        {folders.length > 1 && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenMoreMenuFor(null);
+                                              setMovingDataset(d);
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-cedar-ink hover:bg-cedar-surface-subtle transition-colors"
+                                          >
+                                            <FolderInput className="h-3.5 w-3.5 text-cedar-muted" />
+                                            {isZh ? "移动到其他目录" : "Move to Folder"}
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
                                 </div>
                               </td>
                             </tr>
@@ -1319,18 +1519,65 @@ export function DatasetsView({
                                     </div>
                                   ) : dsItems.length === 0 ? (
                                     <div className="py-3 text-xs text-cedar-subtle">
-                                      {isZh ? "该数据集暂无已回归样本" : "No regressed items in this dataset yet"}
+                                      {isZh ? "该版本暂无样本" : "No items in this version yet"}
                                     </div>
                                   ) : (
-                                    <div className="space-y-1.5">
-                                      <div className="text-[11px] font-semibold text-cedar-muted">
-                                        {isZh
-                                          ? `工作区草稿样本（共 ${dsItems.length} 条 · 整体草稿可编辑，发布后整体冻结为新版本）`
-                                          : `Working Draft Items (${dsItems.length} · Entire working draft is editable until published as a frozen version)`}
+                                    <div className="space-y-2">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 text-[11px] font-semibold text-cedar-muted">
+                                          {activeVersion ? (
+                                            <>
+                                              <Lock className="h-3.5 w-3.5 text-emerald-600" />
+                                              <span>
+                                                {isZh
+                                                  ? `已发布冻结版本 ${activeVersion.version_label} (${activeVersion.purpose.toUpperCase()}) · 共 ${dsItems.length} 条样本（整体只读）`
+                                                  : `Published Frozen Version ${activeVersion.version_label} (${activeVersion.purpose.toUpperCase()}) · ${dsItems.length} items (Read-Only)`}
+                                              </span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Pencil className="h-3.5 w-3.5 text-amber-600" />
+                                              <span>
+                                                {isZh
+                                                  ? `工作区草稿样本（共 ${dsItems.length} 条 · 整体草稿可编辑，发布后冻结为新版本）`
+                                                  : `Working Draft Items (${dsItems.length} · Entire working draft is editable until published as a frozen version)`}
+                                              </span>
+                                            </>
+                                          )}
+                                        </div>
+                                        {activeVersion && (
+                                          <div className="flex items-center gap-2">
+                                            {canExport && (
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setExportVersion(activeVersion);
+                                                  setRecipeName(`${activeVersion.dataset_name}-${activeVersion.version_label}`);
+                                                  setMappingRows([]);
+                                                }}
+                                                className="inline-flex items-center gap-1 rounded-md border border-cedar-border bg-white px-2 py-1 text-[11px] font-medium text-cedar-ink hover:border-cedar-primary hover:text-cedar-primary transition-colors"
+                                              >
+                                                <Download className="h-3 w-3" />
+                                                {isZh ? "导出此版本" : "Export Version"}
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={() => void handleSelectDatasetVersion(d, null)}
+                                              className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 hover:border-amber-300 transition-colors"
+                                            >
+                                              <Pencil className="h-3 w-3" />
+                                              {isZh ? "切回草稿编辑" : "Switch to Draft"}
+                                            </button>
+                                          </div>
+                                        )}
                                       </div>
                                       <div className="divide-y divide-cedar-separator rounded-xl border border-cedar-border bg-white overflow-hidden">
                                         {dsItems.map(item => {
-                                          const isDraft = item.status === "draft";
+                                          const isDraft = !activeVersion && item.status === "draft";
+                                          const itemHref = activeVersion
+                                            ? `/datasets?datasetId=${encodeURIComponent(d.id)}&versionId=${encodeURIComponent(activeVersion.id)}&itemId=${encodeURIComponent(item.source_item_id)}`
+                                            : `/datasets?datasetId=${encodeURIComponent(d.id)}&itemId=${encodeURIComponent(item.source_item_id)}`;
                                           return (
                                             <div
                                               key={item.source_item_id}
@@ -1348,8 +1595,8 @@ export function DatasetsView({
                                                   <Chip size="sm" variant="soft" color="success">
                                                     <Lock className="mr-1 inline h-3 w-3" />
                                                     {isZh
-                                                      ? `已发布 ${item.published_version_label ?? ""} · 只读`
-                                                      : `Published ${item.published_version_label ?? ""} · Read-Only`}
+                                                      ? `已发布 ${activeVersion?.version_label ?? item.published_version_label ?? ""} · 只读`
+                                                      : `Published ${activeVersion?.version_label ?? item.published_version_label ?? ""} · Read-Only`}
                                                   </Chip>
                                                 )}
                                                 {item.draft_version > 0 && isDraft && (
@@ -1359,7 +1606,7 @@ export function DatasetsView({
                                                 )}
                                               </div>
                                               <a
-                                                href={`/datasets?datasetId=${encodeURIComponent(d.id)}&itemId=${encodeURIComponent(item.source_item_id)}`}
+                                                href={itemHref}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${

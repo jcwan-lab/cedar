@@ -211,6 +211,7 @@ export function DatasetsView({
     if (tRes.ok) {
       setTemplates(tRes.data);
       if (tRes.data[0] && !newDsTemplate) setNewDsTemplate(tRes.data[0].id);
+      if (tRes.data[0] && !newFolderTemplate) setNewFolderTemplate(tRes.data[0].id);
     }
     if (mRes.ok) setWsMembers(mRes.data);
   }
@@ -1457,7 +1458,12 @@ export function DatasetsView({
             <Button variant="ghost" size="sm" onPress={() => setFolderModal(false)}>
               {isZh ? "取消" : "Cancel"}
             </Button>
-            <Button variant="primary" size="sm" isDisabled={!newFolderName.trim()} onPress={() => void handleCreateFolder()}>
+            <Button
+              variant="primary"
+              size="sm"
+              isDisabled={!newFolderName.trim() || !newFolderTemplate}
+              onPress={() => void handleCreateFolder()}
+            >
               {isZh ? "创建" : "Create"}
             </Button>
           </>
@@ -1478,12 +1484,14 @@ export function DatasetsView({
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "绑定默认模板（可选）" : "Bound Template (optional)"}</label>
+            <label className="text-xs font-semibold text-cedar-muted">
+              {isZh ? "绑定模板 *" : "Bound Template *"}
+            </label>
             <CedarSelect
               className="w-full"
               value={newFolderTemplate}
               onChange={setNewFolderTemplate}
-              placeholder={isZh ? "不限定默认模板" : "No default template"}
+              placeholder={isZh ? "请选择模板（必选）..." : "Select a template (required)..."}
               options={templates.map(t => ({ value: t.id, label: t.name }))}
             />
           </div>
@@ -1511,7 +1519,12 @@ export function DatasetsView({
             <Button variant="ghost" size="sm" onPress={() => setEditFolder(null)}>
               {isZh ? "取消" : "Cancel"}
             </Button>
-            <Button variant="primary" size="sm" isDisabled={!editFolderName.trim()} onPress={() => void handleSaveFolderConfig()}>
+            <Button
+              variant="primary"
+              size="sm"
+              isDisabled={!editFolderName.trim() || !editFolderTemplate}
+              onPress={() => void handleSaveFolderConfig()}
+            >
               {isZh ? "保存配置" : "Save Config"}
             </Button>
           </>
@@ -1527,12 +1540,14 @@ export function DatasetsView({
             <Input value={editFolderDesc} onChange={e => setEditFolderDesc(e.target.value)} className="w-full" />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "绑定默认模板" : "Bound Template"}</label>
+            <label className="text-xs font-semibold text-cedar-muted">
+              {isZh ? "绑定模板 *" : "Bound Template *"}
+            </label>
             <CedarSelect
               className="w-full"
               value={editFolderTemplate}
               onChange={setEditFolderTemplate}
-              placeholder={isZh ? "不绑定默认模板" : "None (unpinned)"}
+              placeholder={isZh ? "请选择模板（必选）..." : "Select a template (required)..."}
               options={templates.map(t => ({ value: t.id, label: t.name }))}
             />
           </div>

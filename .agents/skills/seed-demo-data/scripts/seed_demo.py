@@ -556,18 +556,29 @@ def main() -> None:
     assert isinstance(folders, list)
     f_root = next((f for f in folders if f["name"] == "ASR-Quickstart" and f["parent_id"] is None), None)
     if f_root is None:
-        _, f_root = api.request("POST", f"/api/workspaces/{ws_id}/dataset-folders", body={"name": "ASR-Quickstart"}, headers=admin_h)
+        _, f_root = api.request(
+            "POST",
+            f"/api/workspaces/{ws_id}/dataset-folders",
+            body={"name": "ASR-Quickstart", "template_id": tpl_id},
+            headers=admin_h,
+        )
         assert isinstance(f_root, dict)
     f_train = next((f for f in folders if f["name"] == "Training" and f["parent_id"] == f_root["id"]), None)
     if f_train is None:
         _, f_train = api.request(
-            "POST", f"/api/workspaces/{ws_id}/dataset-folders", body={"name": "Training", "parent_id": f_root["id"]}, headers=admin_h
+            "POST",
+            f"/api/workspaces/{ws_id}/dataset-folders",
+            body={"name": "Training", "parent_id": f_root["id"], "template_id": tpl_id},
+            headers=admin_h,
         )
         assert isinstance(f_train, dict)
     f_test = next((f for f in folders if f["name"] == "Testset" and f["parent_id"] == f_root["id"]), None)
     if f_test is None:
         _, f_test = api.request(
-            "POST", f"/api/workspaces/{ws_id}/dataset-folders", body={"name": "Testset", "parent_id": f_root["id"]}, headers=admin_h
+            "POST",
+            f"/api/workspaces/{ws_id}/dataset-folders",
+            body={"name": "Testset", "parent_id": f_root["id"], "template_id": tpl_id},
+            headers=admin_h,
         )
         assert isinstance(f_test, dict)
 

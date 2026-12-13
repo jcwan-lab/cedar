@@ -103,6 +103,7 @@ def create_folder(
     description: str = "",
     template_id: UUID | None = None,
 ) -> DatasetFolderResponse:
+    parent: DatasetFolder | None = None
     if parent_id is not None:
         parent = db.scalar(
             select(DatasetFolder).where(
@@ -113,7 +114,19 @@ def create_folder(
         if parent is None:
             raise DatasetError(404, DatasetErrorCode.FOLDER_NOT_FOUND, "Parent folder not found")
 
-    validated_tpl = _validate_folder_template(db, workspace_id, template_id)
+    effective_template_id = template_id
+    if effective_template_id is None and parent is not None and parent.template_id is not None:
+        effective_template_id = parent.template_id
+    if effective_template_id is None:
+        fallback_tpl = db.scalar(
+            select(Template.id)
+            .where((Template.workspace_id == workspace_id) | (Template.workspace_id.is_(None)))
+            .order_by(Template.workspace_id.is_(None).asc(), Template.created_at.asc())
+            .limit(1)
+        )
+        effective_template_id = fallback_tpl
+
+    validated_tpl = _validate_folder_template(db, workspace_id, effective_template_id)
 
     # New child folder starts with empty explicit members (access.md)
     folder = DatasetFolder(

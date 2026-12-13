@@ -202,6 +202,10 @@ export function WorkspaceShell({
   const [activeNav, setActiveNav] = useState<NavKey>(() => resolveNavFromPath(pathname));
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
+      // Deep-linked pages opened in a new tab (with query params) default to collapsed sidebar for max canvas width
+      if (window.location.search && window.location.search.length > 1) {
+        return true;
+      }
       return localStorage.getItem("cedar_sidebar_collapsed") === "1";
     } catch {
       return false;

@@ -62,6 +62,17 @@ export function moveDatasetApi(
   });
 }
 
+export function updateDatasetApi(
+  workspaceId: string,
+  datasetId: string,
+  payload: { name?: string; description?: string; language?: string; folder_id?: string },
+): Promise<ApiResult<DatasetSummary>> {
+  return apiRequest<DatasetSummary>(`/api/workspaces/${workspaceId}/datasets/${datasetId}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
 export function grantFolderMemberApi(
   workspaceId: string,
   folderId: string,

@@ -156,6 +156,48 @@ def move_dataset(
     return _to_dataset_response(db, ds)
 
 
+def update_dataset(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+    name: str | None = None,
+    description: str | None = None,
+    language: str | None = None,
+    folder_id: UUID | None = None,
+) -> DatasetResponse:
+    """Update dataset basic metadata (and optionally move folder after verifying A2 access)."""
+    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
+    if ds is None:
+        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    if name is not None:
+        cleaned = name.strip()
+        if not cleaned:
+            raise DatasetError(422, DatasetErrorCode.INVALID_STATE, "Dataset name cannot be empty")
+        ds.name = cleaned
+    if description is not None:
+        ds.description = description
+    if language is not None:
+        ds.language = language.strip()
+    if folder_id is not None and folder_id != ds.folder_id:
+        target_folder = db.scalar(
+            select(DatasetFolder).where(
+                DatasetFolder.id == folder_id,
+                DatasetFolder.workspace_id == workspace_id,
+            )
+        )
+        if target_folder is None:
+            raise DatasetError(404, DatasetErrorCode.FOLDER_NOT_FOUND, "Target dataset folder not found")
+        assert_folder_access(db, workspace_id, user_id, target_folder.id)
+        ds.folder_id = target_folder.id
+
+    db.commit()
+    return _to_dataset_response(db, ds)
+
+
 def regress_revisions(
     db: Session,
     *,

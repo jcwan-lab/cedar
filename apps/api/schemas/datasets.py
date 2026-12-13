@@ -59,6 +59,13 @@ class MoveDatasetRequest(CedarInputSchema):
     folder_id: UUID
 
 
+class UpdateDatasetRequest(CedarInputSchema):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=2000)
+    language: str | None = Field(default=None, max_length=64)
+    folder_id: UUID | None = None
+
+
 class DatasetResponse(CedarSchema):
     id: UUID
     workspace_id: UUID

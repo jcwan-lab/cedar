@@ -23,6 +23,7 @@ from apps.api.schemas.datasets import (
     PublishDatasetVersionRequest,
     RegressRevisionsRequest,
     SaveDatasetItemDraftRequest,
+    UpdateDatasetRequest,
 )
 from apps.api.schemas.workflow import DraftSnapshotResponse
 from apps.api.services.access import AuthenticatedContext, assert_workspace_module_access
@@ -40,6 +41,7 @@ from apps.api.services.datasets import (
     publish_dataset_version,
     regress_revisions,
     save_dataset_item_draft,
+    update_dataset,
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/datasets", tags=["datasets"])
@@ -216,6 +218,27 @@ def get_dataset_detail(
 ) -> DatasetResponse:
     assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
     return get_dataset(db, workspace_id, auth.user.id, dataset_id)
+
+
+@router.patch("/{dataset_id}", response_model=DatasetResponse)
+def patch_dataset(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    payload: UpdateDatasetRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return update_dataset(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
+        name=payload.name,
+        description=payload.description,
+        language=payload.language,
+        folder_id=payload.folder_id,
+    )
 
 
 @router.post("/{dataset_id}/move", response_model=DatasetResponse)

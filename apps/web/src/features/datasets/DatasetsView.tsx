@@ -17,7 +17,6 @@ import {
   Globe,
   Loader2,
   Lock,
-  MoreHorizontal,
   PackagePlus,
   Paperclip,
   Pencil,
@@ -44,10 +43,10 @@ import {
   fetchDatasetVersions,
   fetchExportRecords,
   grantFolderMemberApi,
-  moveDatasetApi,
   moveDatasetFolderApi,
   publishDatasetVersionApi,
   revokeFolderMemberApi,
+  updateDatasetApi,
   updateDatasetFolderApi,
 } from "../../core/api/datasets";
 import { withAttachmentDownload } from "../../core/api/jobs";
@@ -63,7 +62,6 @@ import type {
 import type { TemplateItem } from "../../core/types/templates";
 import { useAsyncJobs } from "../jobs/AsyncJobsContext";
 import {
-  MoveDatasetModal,
   MoveFolderModal,
   PublishDatasetVersionModal,
 } from "./DatasetActionModals";
@@ -167,10 +165,14 @@ export function DatasetsView({
   const [includeAttachments, setIncludeAttachments] = useState(true);
   const [mappingRows, setMappingRows] = useState<ReverseMappingRow[]>([]);
 
-  // Publish version modal (with split_batch_id & parent_version_id) + Move folder / Move dataset modals
+  // Publish version modal (with split_batch_id & parent_version_id) + Move folder + Edit Dataset modals
   const [publishDialog, setPublishDialog] = useState<{ dataset: DatasetSummary; purpose: DatasetPurpose } | null>(null);
   const [movingFolder, setMovingFolder] = useState<DatasetFolder | null>(null);
-  const [movingDataset, setMovingDataset] = useState<DatasetSummary | null>(null);
+  const [editingDataset, setEditingDataset] = useState<DatasetSummary | null>(null);
+  const [editDsName, setEditDsName] = useState("");
+  const [editDsDesc, setEditDsDesc] = useState("");
+  const [editDsLanguage, setEditDsLanguage] = useState("");
+  const [editDsFolder, setEditDsFolder] = useState("");
   const [modalBusy, setModalBusy] = useState(false);
 
   // Expandable item-level sub-list per dataset + per-dataset Version Switcher (Draft vs Frozen Versions) + Full-Page Canvas view
@@ -179,21 +181,19 @@ export function DatasetsView({
   const [itemsByKey, setItemsByKey] = useState<Record<string, DatasetItemDetail[]>>({});
   const [loadingItemsFor, setLoadingItemsFor] = useState<Record<string, boolean>>({});
   const [openVersionMenuFor, setOpenVersionMenuFor] = useState<string | null>(null);
-  const [openMoreMenuFor, setOpenMoreMenuFor] = useState<string | null>(null);
   const [activeCanvasItem, setActiveCanvasItem] = useState<{
     dataset: DatasetSummary;
     item: DatasetItemDetail;
   } | null>(null);
 
   useEffect(() => {
-    if (!openVersionMenuFor && !openMoreMenuFor) return;
+    if (!openVersionMenuFor) return;
     function handleDocClick() {
       setOpenVersionMenuFor(null);
-      setOpenMoreMenuFor(null);
     }
     document.addEventListener("click", handleDocClick);
     return () => document.removeEventListener("click", handleDocClick);
-  }, [openVersionMenuFor, openMoreMenuFor]);
+  }, [openVersionMenuFor]);
 
   async function loadDatasetItemsForVersion(datasetId: string, versionId: string | null, force = false) {
     const cacheKey = `${datasetId}:${versionId ?? "draft"}`;
@@ -479,17 +479,31 @@ export function DatasetsView({
     await loadAll();
   }
 
-  async function handleConfirmMoveDataset(datasetId: string, targetFolderId: string) {
+  function openEditDatasetModal(ds: DatasetSummary) {
+    setEditingDataset(ds);
+    setEditDsName(ds.name);
+    setEditDsDesc(ds.description ?? "");
+    setEditDsLanguage(ds.language ?? "");
+    setEditDsFolder(ds.folder_id);
+  }
+
+  async function handleSaveDatasetEdit() {
+    if (!editingDataset || !editDsName.trim()) return;
     setModalBusy(true);
     setError(null);
-    const res = await moveDatasetApi(workspaceId, datasetId, targetFolderId);
+    const res = await updateDatasetApi(workspaceId, editingDataset.id, {
+      name: editDsName.trim(),
+      description: editDsDesc.trim(),
+      language: editDsLanguage.trim(),
+      folder_id: editDsFolder || undefined,
+    });
     setModalBusy(false);
     if (!res.ok) {
-      setError(res.error?.message ?? "Failed to move dataset");
+      setError(res.error?.message ?? "Failed to update dataset");
       return;
     }
-    setMovingDataset(null);
-    setNotice(isZh ? `数据集「${res.data.name}」已移动至目标目录。` : `Moved dataset "${res.data.name}".`);
+    setEditingDataset(null);
+    setNotice(isZh ? `数据集「${res.data.name}」基本信息已更新。` : `Updated dataset "${res.data.name}".`);
     await loadAll();
   }
 
@@ -1270,7 +1284,6 @@ export function DatasetsView({
                         const dsItems = itemsByKey[cacheKey] ?? [];
                         const isLoadingItems = Boolean(loadingItemsFor[d.id]);
                         const isVersionMenuOpen = openVersionMenuFor === d.id;
-                        const isMoreMenuOpen = openMoreMenuFor === d.id;
                         return (
                           <Fragment key={d.id}>
                             <tr className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors">
@@ -1327,14 +1340,31 @@ export function DatasetsView({
                               </td>
                               <td className="px-5 py-3 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
-                                  {/* Version Switcher Dropdown (Draft + Published Versions) */}
+                                  {/* 1. Edit Basic Info */}
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onPress={() => openEditDatasetModal(d)}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                    {isZh ? "编辑" : "Edit"}
+                                  </Button>
+
+                                  {/* 2. Version Lineage (Publish lives inside) */}
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onPress={() => setManagedDataset(d)}
+                                  >
+                                    <GitBranch className="h-3.5 w-3.5" />
+                                    {isZh ? "版本血缘" : "Version Lineage"}
+                                  </Button>
+
+                                  {/* 3. Version Switcher Dropdown (Draft + Published Versions) */}
                                   <div className="relative" onClick={e => e.stopPropagation()}>
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        setOpenMoreMenuFor(null);
-                                        setOpenVersionMenuFor(isVersionMenuOpen ? null : d.id);
-                                      }}
+                                      onClick={() => setOpenVersionMenuFor(isVersionMenuOpen ? null : d.id)}
                                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                                         activeVersion
                                           ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300"
@@ -1421,88 +1451,6 @@ export function DatasetsView({
                                             </button>
                                           );
                                         })}
-
-                                        <div className="my-1 border-t border-cedar-separator" />
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenVersionMenuFor(null);
-                                            setManagedDataset(d);
-                                          }}
-                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-cedar-primary hover:bg-cedar-primary-soft/50 transition-colors"
-                                        >
-                                          <GitBranch className="h-3.5 w-3.5" />
-                                          {isZh ? "版本管理与血缘..." : "Manage Versions & Lineage..."}
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
-
-                                  {/* Single Publish Button (choose Train / Test inside modal) */}
-                                  <Button
-                                    size="sm"
-                                    variant="primary"
-                                    onPress={() => void openPublishModalForDataset(d.id, "test")}
-                                  >
-                                    {isZh ? "发布版本" : "Publish"}
-                                  </Button>
-
-                                  {/* Compact Overflow Menu for Secondary Actions */}
-                                  <div className="relative" onClick={e => e.stopPropagation()}>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setOpenVersionMenuFor(null);
-                                        setOpenMoreMenuFor(isMoreMenuOpen ? null : d.id);
-                                      }}
-                                      title={isZh ? "更多操作" : "More actions"}
-                                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-cedar-border bg-white text-cedar-muted hover:border-cedar-primary hover:text-cedar-ink transition-colors"
-                                    >
-                                      <MoreHorizontal className="h-4 w-4" />
-                                    </button>
-                                    {isMoreMenuOpen && (
-                                      <div className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-cedar-border bg-white p-1.5 text-left shadow-lg">
-                                        {activeVersion && canExport && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenMoreMenuFor(null);
-                                              setExportVersion(activeVersion);
-                                              setRecipeName(`${activeVersion.dataset_name}-${activeVersion.version_label}`);
-                                              setMappingRows([]);
-                                            }}
-                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-cedar-ink hover:bg-cedar-surface-subtle transition-colors"
-                                          >
-                                            <Download className="h-3.5 w-3.5 text-cedar-primary" />
-                                            {isZh
-                                              ? `导出 ${activeVersion.version_label}`
-                                              : `Export ${activeVersion.version_label}`}
-                                          </button>
-                                        )}
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenMoreMenuFor(null);
-                                            setManagedDataset(d);
-                                          }}
-                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-cedar-ink hover:bg-cedar-surface-subtle transition-colors"
-                                        >
-                                          <GitBranch className="h-3.5 w-3.5 text-cedar-muted" />
-                                          {isZh ? "版本管理与血缘" : "Versions & Lineage"}
-                                        </button>
-                                        {folders.length > 1 && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenMoreMenuFor(null);
-                                              setMovingDataset(d);
-                                            }}
-                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-cedar-ink hover:bg-cedar-surface-subtle transition-colors"
-                                          >
-                                            <FolderInput className="h-3.5 w-3.5 text-cedar-muted" />
-                                            {isZh ? "移动到其他目录" : "Move to Folder"}
-                                          </button>
-                                        )}
                                       </div>
                                     )}
                                   </div>
@@ -2207,16 +2155,62 @@ export function DatasetsView({
         onConfirm={handleConfirmMoveFolder}
       />
 
-      <MoveDatasetModal
-        open={Boolean(movingDataset)}
-        dataset={movingDataset}
-        folders={folders}
-        getFolderPath={getFolderPath}
-        locale={locale}
-        busy={modalBusy}
-        onClose={() => setMovingDataset(null)}
-        onConfirm={handleConfirmMoveDataset}
-      />
+      <ModalDialog
+        open={Boolean(editingDataset)}
+        title={isZh ? `编辑数据集 · ${editingDataset?.name ?? ""}` : `Edit Dataset · ${editingDataset?.name ?? ""}`}
+        subtitle={
+          isZh
+            ? "修改数据集名称、描述、语言标签或所属目录（模板绑定创建后不可更改以保证版本兼容）。"
+            : "Update dataset name, description, language tag, or target folder (template binding stays immutable for version compatibility)."
+        }
+        onClose={() => setEditingDataset(null)}
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onPress={() => setEditingDataset(null)} isDisabled={modalBusy}>
+              {isZh ? "取消" : "Cancel"}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onPress={() => void handleSaveDatasetEdit()}
+              isDisabled={modalBusy || !editDsName.trim()}
+            >
+              {isZh ? "保存修改" : "Save Changes"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "数据集名称" : "Dataset Name"}</label>
+            <Input value={editDsName} onChange={e => setEditDsName(e.target.value)} className="w-full" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "描述" : "Description"}</label>
+            <Input value={editDsDesc} onChange={e => setEditDsDesc(e.target.value)} className="w-full" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "语言标签" : "Language"}</label>
+            <Input
+              value={editDsLanguage}
+              onChange={e => setEditDsLanguage(e.target.value)}
+              placeholder="zh-CN / en"
+              className="w-full"
+            />
+          </div>
+          {folders.length > 1 && (
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-cedar-muted">{isZh ? "所属目录" : "Folder"}</label>
+              <CedarSelect
+                className="w-full"
+                value={editDsFolder}
+                onChange={setEditDsFolder}
+                options={folders.map(f => ({ value: f.id, label: getFolderPath(f.id) }))}
+              />
+            </div>
+          )}
+        </div>
+      </ModalDialog>
     </div>
   );
 }

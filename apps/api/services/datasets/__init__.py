@@ -32,6 +32,7 @@ from apps.api.services.datasets.regression import (
     publish_dataset_version,
     regress_revisions,
     save_dataset_item_draft,
+    update_dataset,
 )
 
 __all__ = [
@@ -58,6 +59,7 @@ __all__ = [
     "move_dataset",
     "move_folder",
     "publish_dataset_version",
+    "update_dataset",
     "regress_revisions",
     "revoke_folder_member",
     "save_dataset_item_draft",

@@ -24,7 +24,7 @@
 | **A** | **Annotation · 标注** | 用低代码模板定义标什么、怎样呈现，再按项目分派标注和审核 |
 | **R** | **Revisions · 修订** | 保留每次提交及其来源，让一条评估结果能追到当时采用的标注 |
 
-> **当前阶段**：**Release 1.0.0-alpha（本地全链路可运行且已通过端到端验证）** — 详见下方[开发进度与当前能力](#-开发进度与当前能力)、[发布记录](RELEASE.md)、[本地源码开发](dev/README.md)与[版本计划](harness/plan/release_1.0.0/README.md)。
+> **当前阶段**：**Release 1.0.0（本地全链路可运行且已通过端到端验证）** — 详见下方[开发进度与当前能力](#-开发进度与当前能力)、[发版记录目录 (`releases/`)](releases/README.md)（[v1.0.0](releases/1.0.0.md)）、[本地源码开发](dev/README.md)与[版本计划](harness/plan/release_1.0.0/README.md)。
 >
 > **免责声明**：本仓库为个人独立创作项目，**尚未经历过商业项目或大规模生产环境验证**，请大家结合自身需求评估后酌情使用。
 
@@ -134,6 +134,7 @@ CEDAR 使用 **Runner** 封装一份可复用、有版本的评估方案。维�
 
 | 入口 | 内容 |
 | --- | --- |
+| [发版记录](releases/README.md) · [v1.0.0](releases/1.0.0.md) | 按版本号归档的正式发版说明目录（`releases/<x.y.z>.md`）、核心能力清单与验证证据 |
 | [本地开发](dev/README.md) · [正式部署](deploy/README.md) | 源码热重载、服务联调与 Compose 配置 |
 | [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) | 服务端、浏览器界面和命令行入口 |
 | [Worker 与 Scheduler](apps/api/workers/README.md) | 后台任务、定时投递与链路验证 |

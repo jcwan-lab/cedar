@@ -20,6 +20,7 @@ import {
 import { CedarSelect } from "../../components/CedarSelect";
 import type { Locale } from "../../core/enums";
 import type { DialogueEdge, DialogueGraph, DialogueNode, DialogueRole } from "../../core/types/dialogue";
+import { StructuredJsonFieldsEditor } from "./StructuredJsonFieldsEditor";
 
 interface DialogueGraphEditorProps {
   graph: DialogueGraph;
@@ -700,30 +701,201 @@ export function DialogueGraphEditor({ graph, onChange, locale, readOnly = false 
                 </div>
               </div>
 
-              {/* Content with full Chinese IME composition support */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold text-cedar-muted">Content</label>
-                <TextArea
-                  rows={5}
-                  readOnly={readOnly}
-                  value={selectedNode.text ?? ""}
-                  onCompositionStart={() => setComposing(true)}
-                  onCompositionEnd={e => {
-                    setComposing(false);
-                    if (!readOnly) {
-                      const val = e.currentTarget.value;
-                      updateNode(selectedNode.id, n => ({ ...n, text: val }));
-                    }
-                  }}
-                  onChange={e => {
-                    if (readOnly) return;
-                    const val = e.target.value;
-                    updateNode(selectedNode.id, n => ({ ...n, text: val }), !composing);
-                  }}
-                  className="w-full text-xs"
-                  placeholder={isZh ? "输入节点消息文本..." : "Enter message content..."}
-                />
-              </div>
+              {/* Content: Structured Form UI for tool nodes; rich text with IME support for others */}
+              {selectedNode.role === "tool" ? (
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-cedar-muted">
+                      {isZh ? "关联调用 ID (tool_call_id)" : "Tool Call ID"}
+                    </label>
+                    <Input
+                      readOnly={readOnly}
+                      value={selectedNode.tool_call_id ?? ""}
+                      onChange={e => {
+                        if (readOnly) return;
+                        const val = e.target.value;
+                        updateNode(selectedNode.id, n => ({ ...n, tool_call_id: val || undefined }));
+                      }}
+                      placeholder="call_001"
+                      className="w-full font-mono text-xs"
+                    />
+                  </div>
+                  <StructuredJsonFieldsEditor
+                    value={selectedNode.text ?? ""}
+                    onChange={nextJson => updateNode(selectedNode.id, n => ({ ...n, text: nextJson }))}
+                    locale={locale}
+                    readOnly={readOnly}
+                    label={isZh ? "工具返回结果（结构化字段）" : "Tool Result Fields"}
+                    emptyHint={isZh ? "暂无返回字段，点击下方添加" : "No result fields yet"}
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold text-cedar-muted">Content</label>
+                  <TextArea
+                    rows={5}
+                    readOnly={readOnly}
+                    value={selectedNode.text ?? ""}
+                    onCompositionStart={() => setComposing(true)}
+                    onCompositionEnd={e => {
+                      setComposing(false);
+                      if (!readOnly) {
+                        const val = e.currentTarget.value;
+                        updateNode(selectedNode.id, n => ({ ...n, text: val }));
+                      }
+                    }}
+                    onChange={e => {
+                      if (readOnly) return;
+                      const val = e.target.value;
+                      updateNode(selectedNode.id, n => ({ ...n, text: val }), !composing);
+                    }}
+                    className="w-full text-xs"
+                    placeholder={isZh ? "输入节点消息文本..." : "Enter message content..."}
+                  />
+                </div>
+              )}
+
+              {/* Assistant Tool Calls: structured dropdown + key-value arguments */}
+              {selectedNode.role === "assistant" && (
+                <div className="rounded-xl border border-cedar-separator bg-cedar-surface-subtle p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-cedar-muted">
+                      <Wrench className="h-3.5 w-3.5 text-amber-600" />
+                      <span>
+                        {isZh
+                          ? `工具调用 (${(selectedNode.tool_calls ?? []).length})`
+                          : `Tool Calls (${(selectedNode.tool_calls ?? []).length})`}
+                      </span>
+                    </div>
+                    {!readOnly && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onPress={() => {
+                          const defaultName = Array.from(registeredToolNames)[0] ?? "";
+                          const curCalls = selectedNode.tool_calls ?? [];
+                          const nextCall = {
+                            id: `call_${Date.now().toString(36).slice(-4)}`,
+                            name: defaultName,
+                            arguments: "{}",
+                          };
+                          updateNode(selectedNode.id, n => ({
+                            ...n,
+                            tool_calls: [...curCalls, nextCall],
+                          }));
+                        }}
+                      >
+                        <Plus className="h-3 w-3" />
+                        {isZh ? "添加调用" : "Add Call"}
+                      </Button>
+                    )}
+                  </div>
+
+                  {(selectedNode.tool_calls ?? []).length === 0 ? (
+                    <div className="py-1 text-center text-[11px] text-cedar-subtle">
+                      {isZh ? "该节点未调用工具" : "No tool calls on this turn"}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {(selectedNode.tool_calls ?? []).map((rawTc, idx) => {
+                        const tc = rawTc as {
+                          id?: string;
+                          type?: string;
+                          name?: string;
+                          arguments?: string | Record<string, unknown>;
+                          function?: { name?: string; arguments?: string | Record<string, unknown> };
+                        };
+                        const isOpenAiShape = Boolean(tc.function);
+                        const tcName = (tc.function?.name ?? tc.name ?? "").trim();
+                        const rawArgs = tc.function?.arguments ?? tc.arguments ?? "{}";
+                        const argsStr = typeof rawArgs === "string" ? rawArgs : JSON.stringify(rawArgs);
+                        const toolOptions = Array.from(
+                          new Set([...Array.from(registeredToolNames), ...(tcName ? [tcName] : [])]),
+                        ).map(name => ({
+                          value: name,
+                          label: registeredToolNames.has(name)
+                            ? name
+                            : isZh
+                              ? `${name}（未注册）`
+                              : `${name} (unregistered)`,
+                        }));
+
+                        function updateToolCall(nextName: string, nextArgsJson: string) {
+                          updateNode(selectedNode.id, n => {
+                            const nextList = [...(n.tool_calls ?? [])];
+                            const prev = nextList[idx] ?? {};
+                            nextList[idx] = isOpenAiShape
+                              ? {
+                                  ...prev,
+                                  type: "function",
+                                  function: { name: nextName, arguments: nextArgsJson },
+                                }
+                              : {
+                                  ...prev,
+                                  id: tc.id ?? `call_${idx + 1}`,
+                                  name: nextName,
+                                  arguments: nextArgsJson,
+                                };
+                            return { ...n, tool_calls: nextList };
+                          });
+                        }
+
+                        return (
+                          <div
+                            key={`${tc.id ?? idx}-${idx}`}
+                            className="rounded-lg border border-cedar-border bg-white p-2.5 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                {toolOptions.length > 0 ? (
+                                  <CedarSelect
+                                    size="sm"
+                                    className="w-full"
+                                    disabled={readOnly}
+                                    value={tcName}
+                                    placeholder={isZh ? "选择已注册工具..." : "Select registered tool..."}
+                                    onChange={val => updateToolCall(val, argsStr)}
+                                    options={toolOptions}
+                                  />
+                                ) : (
+                                  <div className="text-[11px] text-amber-700">
+                                    {isZh ? "请先在上方 LLM Tool 注册工具" : "Register a tool in LLM Tool first"}
+                                  </div>
+                                )}
+                              </div>
+                              {!readOnly && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateNode(selectedNode.id, n => ({
+                                      ...n,
+                                      tool_calls: (n.tool_calls ?? []).filter((_, i) => i !== idx),
+                                    }))
+                                  }
+                                  className="rounded p-1 text-cedar-subtle hover:bg-red-50 hover:text-red-500 transition-colors"
+                                  title={isZh ? "移除工具调用" : "Remove tool call"}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            <StructuredJsonFieldsEditor
+                              value={argsStr}
+                              onChange={nextArgs => updateToolCall(tcName, nextArgs)}
+                              locale={locale}
+                              readOnly={readOnly}
+                              compact
+                              label={isZh ? "调用参数" : "Arguments"}
+                              emptyHint={isZh ? "无参数，可点击下方添加" : "No arguments"}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Loss Toggle (matching Fig 2: "This response is not used for learning.") */}
               <div className="rounded-xl border border-cedar-separator bg-cedar-bg p-3 space-y-1.5">

@@ -130,6 +130,7 @@ export interface EvaluationReport {
 export interface EvaluationCompareResult {
   comparable: boolean;
   differences: string[];
+  changed_inputs: string[];
   left: EvaluationReport;
   right: EvaluationReport;
 }

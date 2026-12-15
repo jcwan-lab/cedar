@@ -278,6 +278,28 @@ def test_release_1_0_0_e2e_four_customer_service_dialogues_and_asr_walkthrough()
             headers=admin_h,
         ).json()
 
+        # A dataset graph edit must produce its own validated graph snapshot.
+        dataset_url = f"/api/workspaces/{ws_id}/datasets/{dlg_ds['id']}"
+        graph_url = dataset_url + "/items/" + src_by_key["cs-001"]
+        for version, candidate, expected_status in [(0, broken_graph, 422), (1, tool_graph, 200)]:
+            saved = client.put(graph_url + "/draft", headers=admin_h, json={
+                "expected_version": version, "payload": {"graph": candidate}, "request_id": f"dataset-graph-{version}",
+            })
+            assert saved.status_code == 200, saved.text
+            info = client.get(graph_url, headers=rev_h).json()["review"]
+            assert info["accepted_payload"] == {"graph": golden_graph}
+            approval = client.post(graph_url + "/review", headers=rev_h, json={
+                "draft_version_id": info["draft_version_id"], "approved": True,
+            })
+            assert approval.status_code == expected_status, approval.text
+        new_graph_version = client.post(dataset_url + "/versions", headers=admin_h, json={
+            "purpose": "train", "source_item_ids": [src_by_key["cs-001"]], "parent_version_id": dlg_train["id"],
+        })
+        assert new_graph_version.status_code == 201, new_graph_version.text
+        for frozen_id, expected_graph in [(dlg_train["id"], golden_graph), (new_graph_version.json()["id"], tool_graph)]:
+            frozen = client.get(graph_url, headers=rev_h, params={"version_id": frozen_id}).json()
+            assert frozen["annotation_payload"] == {"graph": expected_graph}
+
         # Export train split recording custom recipe "external experiment A" (asynchronous)
         exp_a_queued = client.post(
             f"/api/workspaces/{ws_id}/exports",

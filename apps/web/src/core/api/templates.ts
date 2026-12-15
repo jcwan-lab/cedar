@@ -24,6 +24,10 @@ export function fetchWorkspaceTemplates(workspaceId: string): Promise<ApiResult<
   return apiRequest<TemplateItem[]>(`/api/workspaces/${workspaceId}/templates`);
 }
 
+export function fetchTemplate(workspaceId: string, templateId: string): Promise<ApiResult<TemplateItem>> {
+  return apiRequest<TemplateItem>(`/api/workspaces/${workspaceId}/templates/${templateId}`);
+}
+
 export function createWorkspaceTemplate(
   workspaceId: string,
   payload: CreateTemplatePayload,

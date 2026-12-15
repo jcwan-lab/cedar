@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from apps.api.db.serialization import CedarInputSchema, CedarSchema
 from apps.api.enums.datasets import (
@@ -96,7 +96,44 @@ class DatasetMemberResponse(CedarSchema):
     accepted_revision_created_at: datetime
 
 
+class DatasetItemSummary(CedarSchema):
+    draft_version: int
+    source_item_id: UUID
+    stable_sample_key: str
+
+
+class DatasetItemPage(CedarSchema):
+    items: list[DatasetItemSummary]
+    total: int
+
+
+class DatasetDraftReviewRequest(CedarInputSchema):
+    draft_version_id: UUID
+    approved: bool = Field(strict=True)
+    reason: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def require_return_reason(self) -> "DatasetDraftReviewRequest":
+        if not self.approved and not self.reason.strip():
+            raise ValueError("A return reason is required")
+        return self
+
+
+class DatasetDraftReviewInfo(CedarSchema):
+    draft_version_id: UUID
+    can_review: bool
+    return_reason: str | None = None
+    accepted_payload: dict[str, Any]
+
+
+class DatasetDraftReviewResult(CedarSchema):
+    approved: bool
+    revision_id: UUID | None
+
+
 class DatasetItemDetailResponse(CedarSchema):
+    review: DatasetDraftReviewInfo | None = None
+    template_version_id: UUID
     source_item_id: UUID
     stable_sample_key: str
     accepted_revision_id: UUID
@@ -109,6 +146,7 @@ class DatasetItemDetailResponse(CedarSchema):
 
 
 class SaveDatasetItemDraftRequest(CedarInputSchema):
+    baseline_revision_id: UUID | None = None
     payload: dict[str, Any]
     expected_version: int = Field(ge=0)
     request_id: str = Field(min_length=1, max_length=128)

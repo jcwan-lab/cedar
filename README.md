@@ -32,7 +32,7 @@
 
 ## 📊 Development Progress & Current Capabilities
 
-> This section tracks what CEDAR can **actually do today** vs. what is still **in progress / planned**, and is updated continuously alongside each milestone. *(Last updated: 2026-12-14 · Release 1.0.0 Core Complete)*
+On the 1.0.1 development branch, an eligible reviewer must accept each edited reference answer before it can enter a new dataset version. Frozen samples, exports, and evaluation inputs use the answer accepted for that version. The branch also adds annotation autosave and retry, paginated sample lists, historical template rendering, and per-sample evaluation comparisons. [Iteration status](harness/plan/release_1.0.1/README.md)
 
 ### ✅ Ready to Use Today (Verified End-to-End)
 

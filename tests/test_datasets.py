@@ -500,6 +500,20 @@ def test_d1_d2_d3_regression_three_layer_hash_derivation_and_split_overlap() -> 
         assert v1_body["member_count"] == 1
         assert v1_body["rule_version"] == "cedar-manifest-v1"
 
+        items_url = f"/api/workspaces/{ws_id}/datasets/{ds_train['id']}/items"
+        page = client.get(f"{items_url}/page?limit=1&offset=1", headers=admin_h).json()
+        assert page == {"total": 2, "items": [{"source_item_id": members_by_key["utt-002"], "stable_sample_key": "utt-002", "draft_version": 0}]}
+        assert client.get(f"{items_url}/page?limit=0", headers=admin_h).status_code == 422
+        frozen_params = {"version_id": v1_body["id"]}
+        assert client.get(f"{items_url}/page", params=frozen_params, headers=admin_h).json()["total"] == 1
+        detail = client.get(f"{items_url}/{members_by_key['utt-001']}", params=frozen_params, headers=admin_h).json()
+        assert detail["template_version_id"] == str(tpl_audio_ver)
+        assert client.get(f"{items_url}/{members_by_key['utt-002']}", params=frozen_params, headers=admin_h).status_code == 404
+
+        for suffix in ("page", members_by_key["utt-001"]):
+            assert client.get(f"{items_url}/{suffix}", headers=env["alice_headers"]).status_code == 404
+        assert client.get(f"{items_url}/page?offset=100", headers=admin_h).json()["items"] == []
+
         # Publish derived v2 referencing parent_version_id=v1.id (with both utt-001 & utt-002, new split batch)
         v2 = client.post(
             f"/api/workspaces/{ws_id}/datasets/{ds_train['id']}/versions",

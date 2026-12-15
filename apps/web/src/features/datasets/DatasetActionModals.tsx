@@ -15,6 +15,8 @@ interface PublishVersionModalProps {
   dataset: DatasetSummary | null;
   initialPurpose: DatasetPurpose;
   existingVersions: DatasetVersionListItem[];
+  failure: string | null;
+  pending: { id: string; key: string }[];
   locale: Locale;
   busy: boolean;
   onClose: () => void;
@@ -31,6 +33,8 @@ export function PublishDatasetVersionModal({
   dataset,
   initialPurpose,
   existingVersions,
+  failure,
+  pending,
   locale,
   busy,
   onClose,
@@ -41,13 +45,13 @@ export function PublishDatasetVersionModal({
   const [splitBatchId, setSplitBatchId] = useState("");
   const [parentVersionId, setParentVersionId] = useState("");
 
+  const latestVersionId = existingVersions[0]?.id ?? "";
   useEffect(() => {
     if (!open) return;
     setPurpose(initialPurpose);
     setSplitBatchId("");
-    const latest = existingVersions[0];
-    setParentVersionId(latest?.id ?? "");
-  }, [open, initialPurpose, existingVersions]);
+    setParentVersionId(latestVersionId);
+  }, [open, initialPurpose, latestVersionId]);
 
   return (
     <ModalDialog
@@ -89,6 +93,15 @@ export function PublishDatasetVersionModal({
       }
     >
       <div className="space-y-4">
+        {failure && <div role="alert" className="rounded-lg border border-amber-300 p-3">
+          <p>{failure}</p>
+          <ul className="max-h-48 overflow-auto">
+            {dataset && pending.map(sample => <li key={sample.id}>
+              <a className="underline" target="_blank" rel="noreferrer"
+                href={`/datasets?datasetId=${dataset.id}&itemId=${sample.id}`}>{sample.key}</a>
+            </li>)}
+          </ul>
+        </div>}
         <div className="space-y-1">
           <label className="text-xs font-semibold text-cedar-muted">
             {isZh ? "版本用途 (Purpose)" : "Purpose"}

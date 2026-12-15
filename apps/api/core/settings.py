@@ -30,7 +30,7 @@ def _env_csv(name: str) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class ServerSettings:
     title: str = "CEDAR API"
-    version: str = "1.0.0"
+    version: str = "1.0.1"
     log_level: str = "INFO"
     cors_origins: tuple[str, ...] = ()
 

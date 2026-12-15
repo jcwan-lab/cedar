@@ -25,6 +25,7 @@ from apps.api.schemas.evaluation import (
 )
 from apps.api.services.datasets.folders import assert_folder_access, get_accessible_folder_ids
 from apps.api.services.evaluation.runs import to_attempt_response, to_run_response
+from packages.contracts.evaluation import canonical_json_sha256
 from packages.contracts.i18n import (
     normalize_locale,
     render_localized_alert,
@@ -179,12 +180,24 @@ def compare_evaluation_runs(
         diffs.append("manifest_digest differs (different test dataset version or content)")
     if left.run.request_snapshot.get("runner_spec_digest") != right.run.request_snapshot.get("runner_spec_digest"):
         diffs.append("runner_spec_digest differs (different runner version or preprocessing)")
+    changed_inputs = sorted(
+        key for key in left.run.inputs.keys() | right.run.inputs.keys()
+        if key not in left.run.inputs or key not in right.run.inputs
+        or canonical_json_sha256(left.run.inputs[key]) != canonical_json_sha256(right.run.inputs[key])
+    )
+    if changed_inputs:
+        diffs.append("runner_inputs differ")
     if {m.metric_key for m in left.metrics} != {m.metric_key for m in right.metrics}:
         diffs.append("metric_keys differ")
+    elif {(m.metric_key, m.direction, m.unit, m.calculator_version) for m in left.metrics} != {
+        (m.metric_key, m.direction, m.unit, m.calculator_version) for m in right.metrics
+    }:
+        diffs.append("metric definitions differ")
 
     return EvaluationCompareResponse(
         comparable=len(diffs) == 0,
         differences=diffs,
+        changed_inputs=changed_inputs,
         left=left,
         right=right,
     )

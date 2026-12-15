@@ -2,14 +2,13 @@
 
 import hashlib
 import json
-from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from apps.api.core.errors import TemplateError, WorkflowError
-from apps.api.core.storage import get_object_storage
+from apps.api.services.media import with_media_download_urls
 from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.templates import Batch, TemplateVersion
 from apps.api.db.models.workflow import (
@@ -50,24 +49,6 @@ def attempt_draft_key(attempt: StepAttempt) -> DraftKey:
     )
 
 
-def _enrich_media_download_urls(value: object, *, workspace_id: UUID) -> object:
-    """Attach fresh presigned download_url only for storage_key references scoped to this workspace."""
-    if isinstance(value, list):
-        return [_enrich_media_download_urls(item, workspace_id=workspace_id) for item in value]
-    if isinstance(value, dict):
-        enriched = {k: _enrich_media_download_urls(v, workspace_id=workspace_id) for k, v in value.items()}
-        storage_key = enriched.get("storage_key")
-        expected_prefix = f"workspaces/{workspace_id}/"
-        if isinstance(storage_key, str) and storage_key:
-            normalized_key = storage_key.lstrip("/")
-            if normalized_key.startswith(expected_prefix) and ".." not in Path(normalized_key).parts:
-                enriched["download_url"] = get_object_storage().presign_download(normalized_key).url
-            else:
-                enriched.pop("download_url", None)
-        return enriched
-    return value
-
-
 def build_attempt_response(
     db: Session,
     attempt: StepAttempt,
@@ -99,7 +80,7 @@ def build_attempt_response(
         status=StepAttemptStatus(attempt.status),
         designated_user_id=attempt.designated_user_id,
         input_payload=(
-            _enrich_media_download_urls(dict(source_item.input_payload), workspace_id=attempt.workspace_id)
+            with_media_download_urls(dict(source_item.input_payload), workspace_id=attempt.workspace_id)
             if source_item
             else {}
         ),

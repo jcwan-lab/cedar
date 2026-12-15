@@ -39,7 +39,8 @@ import {
   createDatasetFolder,
   createExportApi,
   fetchDatasetFolders,
-  fetchDatasetItems,
+  fetchDatasetItem,
+  fetchDataset,
   fetchDatasets,
   fetchDatasetVersions,
   fetchExportRecords,
@@ -51,7 +52,7 @@ import {
   updateDatasetFolderApi,
 } from "../../core/api/datasets";
 import { withAttachmentDownload } from "../../core/api/jobs";
-import { fetchWorkspaceTemplates } from "../../core/api/templates";
+import { fetchTemplate, fetchWorkspaceTemplates } from "../../core/api/templates";
 import type { DatasetPurpose, ExportFormat, Locale } from "../../core/enums";
 import type {
   DatasetFolder,
@@ -66,6 +67,7 @@ import {
   MoveFolderModal,
   PublishDatasetVersionModal,
 } from "./DatasetActionModals";
+import { DatasetItemsPanel } from "./DatasetItemsPanel";
 import { DatasetItemCanvasView } from "./DatasetItemCanvasView";
 import { DatasetVersionManagementView } from "./DatasetVersionManagementView";
 
@@ -122,6 +124,7 @@ export function DatasetsView({
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [wsMembers, setWsMembers] = useState<WorkspaceMemberRecord[]>([]);
   const [folderSearch, setFolderSearch] = useState("");
+  const [pendingAnswers, setPendingAnswers] = useState<{ id: string; key: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [latestExport, setLatestExport] = useState<ExportRecordSummary | null>(null);
@@ -179,12 +182,11 @@ export function DatasetsView({
   // Expandable item-level sub-list per dataset + per-dataset Version Switcher (Draft vs Frozen Versions) + Full-Page Canvas view
   const [expandedDatasets, setExpandedDatasets] = useState<Record<string, boolean>>({});
   const [selectedVersionByDataset, setSelectedVersionByDataset] = useState<Record<string, string | null>>({});
-  const [itemsByKey, setItemsByKey] = useState<Record<string, DatasetItemDetail[]>>({});
-  const [loadingItemsFor, setLoadingItemsFor] = useState<Record<string, boolean>>({});
   const [openVersionMenuFor, setOpenVersionMenuFor] = useState<string | null>(null);
   const [activeCanvasItem, setActiveCanvasItem] = useState<{
     dataset: DatasetSummary;
     item: DatasetItemDetail;
+    versionId: string | null;
   } | null>(null);
 
   useEffect(() => {
@@ -196,37 +198,38 @@ export function DatasetsView({
     return () => document.removeEventListener("click", handleDocClick);
   }, [openVersionMenuFor]);
 
-  async function loadDatasetItemsForVersion(datasetId: string, versionId: string | null, force = false) {
-    const cacheKey = `${datasetId}:${versionId ?? "draft"}`;
-    if (!force && itemsByKey[cacheKey]) return;
-    setLoadingItemsFor(prev => ({ ...prev, [datasetId]: true }));
-    const res = await fetchDatasetItems(workspaceId, datasetId, versionId);
-    setLoadingItemsFor(prev => ({ ...prev, [datasetId]: false }));
-    if (res.ok) {
-      setItemsByKey(prev => ({ ...prev, [cacheKey]: res.data }));
-    } else {
-      setError(res.error?.message ?? "Failed to load dataset items");
-    }
+  function toggleExpandDatasetItems(ds: DatasetSummary) {
+    setExpandedDatasets(prev => ({ ...prev, [ds.id]: !prev[ds.id] }));
   }
 
-  async function toggleExpandDatasetItems(ds: DatasetSummary) {
-    const next = !expandedDatasets[ds.id];
-    setExpandedDatasets(prev => ({ ...prev, [ds.id]: next }));
-    if (next) {
-      const activeVerId = selectedVersionByDataset[ds.id] ?? null;
-      await loadDatasetItemsForVersion(ds.id, activeVerId);
-    }
-  }
-
-  async function handleSelectDatasetVersion(ds: DatasetSummary, versionId: string | null) {
+  function handleSelectDatasetVersion(ds: DatasetSummary, versionId: string | null) {
     setSelectedVersionByDataset(prev => ({ ...prev, [ds.id]: versionId }));
     setOpenVersionMenuFor(null);
     setExpandedDatasets(prev => ({ ...prev, [ds.id]: true }));
-    await loadDatasetItemsForVersion(ds.id, versionId);
   }
 
   async function loadAll() {
     setError(null);
+    const params = new URLSearchParams(window.location.search);
+    const datasetId = params.get("datasetId");
+    const itemId = params.get("itemId");
+    if (datasetId && itemId && !deepLinkHandled) {
+      const versionId = params.get("versionId");
+      try {
+        const [dataset, item] = await Promise.all([
+          fetchDataset(workspaceId, datasetId), fetchDatasetItem(workspaceId, datasetId, itemId, versionId),
+        ]);
+        if (!dataset.ok || !item.ok) throw new Error(isZh ? "无法打开此样本" : "Unable to open sample");
+        const template = await fetchTemplate(workspaceId, dataset.data.template_id);
+        setTemplates(template.ok ? [template.data] : []);
+        setSelectedFolderId(dataset.data.folder_id);
+        setActiveCanvasItem({ dataset: dataset.data, item: item.data, versionId });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      setDeepLinkHandled(true);
+      return;
+    }
     const [fRes, dRes, vRes, eRes, tRes, mRes] = await Promise.all([
       fetchDatasetFolders(workspaceId),
       fetchDatasets(workspaceId, undefined, 200, 0),
@@ -244,24 +247,8 @@ export function DatasetsView({
       if (!deepLinkHandled) {
         const params = new URLSearchParams(window.location.search);
         const urlDsId = params.get("datasetId");
-        const urlItemId = params.get("itemId");
         const urlVerId = params.get("versionId");
-        if (urlDsId && urlItemId) {
-          const match = dRes.data.items.find(d => d.id === urlDsId);
-          if (match) {
-            setSelectedFolderId(match.folder_id);
-            const itemsRes = await fetchDatasetItems(workspaceId, match.id, urlVerId);
-            if (itemsRes.ok) {
-              const cacheKey = `${match.id}:${urlVerId ?? "draft"}`;
-              setItemsByKey(prev => ({ ...prev, [cacheKey]: itemsRes.data }));
-              const foundItem = itemsRes.data.find(i => i.source_item_id === urlItemId);
-              if (foundItem) {
-                setActiveCanvasItem({ dataset: match, item: foundItem });
-              }
-            }
-          }
-          setDeepLinkHandled(true);
-        } else if (urlDsId) {
+        if (urlDsId) {
           const match = dRes.data.items.find(d => d.id === urlDsId);
           if (match) {
             setSelectedFolderId(match.folder_id);
@@ -436,6 +423,7 @@ export function DatasetsView({
     if (!ds) return;
     setError(null);
     setNotice(null);
+    setPendingAnswers([]);
     setPublishDialog({ dataset: ds, purpose });
   }
 
@@ -448,22 +436,32 @@ export function DatasetsView({
     setModalBusy(true);
     setError(null);
     setNotice(null);
-    const res = await publishDatasetVersionApi(workspaceId, payload.datasetId, payload.purpose, {
-      splitBatchId: payload.splitBatchId,
-      parentVersionId: payload.parentVersionId,
-    });
-    setModalBusy(false);
-    if (!res.ok) {
-      setError(res.error?.message ?? "Failed to publish version");
-      return;
+    try {
+      const res = await publishDatasetVersionApi(workspaceId, payload.datasetId, payload.purpose, {
+        splitBatchId: payload.splitBatchId,
+        parentVersionId: payload.parentVersionId,
+      });
+      if (!res.ok) {
+        const pending = (res.error?.details ?? []).flatMap(detail =>
+          typeof detail.source_item_id === "string" && typeof detail.stable_sample_key === "string"
+            ? [{ id: detail.source_item_id, key: detail.stable_sample_key }] : []);
+        setPendingAnswers(pending);
+        setError(pending.length ? (isZh ? "以下样本的修改尚未通过验收，草稿已保留。" :
+          "These answers still require acceptance. Their drafts have been kept.") : (res.error?.message ?? "Failed to publish version"));
+        return;
+      }
+      setPublishDialog(null);
+      setNotice(
+        isZh
+          ? `已发布冻结版本 v${res.data.version_number} (${payload.purpose.toUpperCase()})${payload.splitBatchId ? ` · split_batch=${payload.splitBatchId}` : ""}`
+          : `Published frozen version v${res.data.version_number} (${payload.purpose.toUpperCase()})${payload.splitBatchId ? ` · split_batch=${payload.splitBatchId}` : ""}`,
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setModalBusy(false);
     }
-    setPublishDialog(null);
-    setNotice(
-      isZh
-        ? `已发布冻结版本 v${res.data.version_number} (${payload.purpose.toUpperCase()})${payload.splitBatchId ? ` · split_batch=${payload.splitBatchId}` : ""}`
-        : `Published frozen version v${res.data.version_number} (${payload.purpose.toUpperCase()})${payload.splitBatchId ? ` · split_batch=${payload.splitBatchId}` : ""}`,
-    );
-    await loadAll();
   }
 
   async function handleConfirmMoveFolder(folderId: string, newParentId: string | null) {
@@ -724,18 +722,16 @@ export function DatasetsView({
         workspaceId={workspaceId}
         dataset={activeCanvasItem.dataset}
         item={activeCanvasItem.item}
+        versionId={activeCanvasItem.versionId}
         template={tpl}
         locale={locale}
-        onBack={() => setActiveCanvasItem(null)}
+        onBack={() => {
+          window.history.replaceState({}, "", "/datasets");
+          setActiveCanvasItem(null);
+          void loadAll();
+        }}
         onItemUpdated={updated => {
           setActiveCanvasItem(prev => (prev ? { ...prev, item: updated } : null));
-          const draftKey = `${activeCanvasItem.dataset.id}:draft`;
-          setItemsByKey(prev => ({
-            ...prev,
-            [draftKey]: (prev[draftKey] ?? []).map(i =>
-              i.source_item_id === updated.source_item_id ? updated : i,
-            ),
-          }));
         }}
       />
     );
@@ -774,6 +770,7 @@ export function DatasetsView({
           locale={locale}
           busy={modalBusy}
           onClose={() => setPublishDialog(null)}
+          failure={error} pending={pendingAnswers}
           onConfirm={handleConfirmPublishVersion}
         />
         <ModalDialog
@@ -1281,9 +1278,6 @@ export function DatasetsView({
                         const activeVersion = activeVerId
                           ? (dsVersions.find(v => v.id === activeVerId) ?? null)
                           : null;
-                        const cacheKey = `${d.id}:${activeVerId ?? "draft"}`;
-                        const dsItems = itemsByKey[cacheKey] ?? [];
-                        const isLoadingItems = Boolean(loadingItemsFor[d.id]);
                         const isVersionMenuOpen = openVersionMenuFor === d.id;
                         return (
                           <Fragment key={d.id}>
@@ -1460,128 +1454,16 @@ export function DatasetsView({
                             {isExpanded && (
                               <tr className="border-b border-cedar-separator bg-cedar-bg/60">
                                 <td colSpan={6} className="px-6 py-3">
-                                  {isLoadingItems ? (
-                                    <div className="flex items-center gap-2 py-3 text-xs text-cedar-muted">
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-cedar-primary" />
-                                      {isZh ? "正在加载样本列表..." : "Loading dataset items..."}
-                                    </div>
-                                  ) : dsItems.length === 0 ? (
-                                    <div className="py-3 text-xs text-cedar-subtle">
-                                      {isZh ? "该版本暂无样本" : "No items in this version yet"}
-                                    </div>
-                                  ) : (
-                                    <div className="space-y-2">
-                                      <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2 text-[11px] font-semibold text-cedar-muted">
-                                          {activeVersion ? (
-                                            <>
-                                              <Lock className="h-3.5 w-3.5 text-emerald-600" />
-                                              <span>
-                                                {isZh
-                                                  ? `已发布冻结版本 ${activeVersion.version_label} (${activeVersion.purpose.toUpperCase()}) · 共 ${dsItems.length} 条样本（整体只读）`
-                                                  : `Published Frozen Version ${activeVersion.version_label} (${activeVersion.purpose.toUpperCase()}) · ${dsItems.length} items (Read-Only)`}
-                                              </span>
-                                            </>
-                                          ) : (
-                                            <>
-                                              <Pencil className="h-3.5 w-3.5 text-amber-600" />
-                                              <span>
-                                                {isZh
-                                                  ? `工作区草稿样本（共 ${dsItems.length} 条 · 整体草稿可编辑，发布后冻结为新版本）`
-                                                  : `Working Draft Items (${dsItems.length} · Entire working draft is editable until published as a frozen version)`}
-                                              </span>
-                                            </>
-                                          )}
-                                        </div>
-                                        {activeVersion && (
-                                          <div className="flex items-center gap-2">
-                                            {canExport && (
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setExportVersion(activeVersion);
-                                                  setRecipeName(`${activeVersion.dataset_name}-${activeVersion.version_label}`);
-                                                  setMappingRows([]);
-                                                }}
-                                                className="inline-flex items-center gap-1 rounded-md border border-cedar-border bg-white px-2 py-1 text-[11px] font-medium text-cedar-ink hover:border-cedar-primary hover:text-cedar-primary transition-colors"
-                                              >
-                                                <Download className="h-3 w-3" />
-                                                {isZh ? "导出此版本" : "Export Version"}
-                                              </button>
-                                            )}
-                                            <button
-                                              type="button"
-                                              onClick={() => void handleSelectDatasetVersion(d, null)}
-                                              className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 hover:border-amber-300 transition-colors"
-                                            >
-                                              <Pencil className="h-3 w-3" />
-                                              {isZh ? "切回草稿编辑" : "Switch to Draft"}
-                                            </button>
-                                          </div>
-                                        )}
-                                      </div>
-                                      <div className="divide-y divide-cedar-separator rounded-xl border border-cedar-border bg-white overflow-hidden">
-                                        {dsItems.map(item => {
-                                          const isDraft = !activeVersion && item.status === "draft";
-                                          const itemHref = activeVersion
-                                            ? `/datasets?datasetId=${encodeURIComponent(d.id)}&versionId=${encodeURIComponent(activeVersion.id)}&itemId=${encodeURIComponent(item.source_item_id)}`
-                                            : `/datasets?datasetId=${encodeURIComponent(d.id)}&itemId=${encodeURIComponent(item.source_item_id)}`;
-                                          return (
-                                            <div
-                                              key={item.source_item_id}
-                                              className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 hover:bg-cedar-surface-subtle transition-colors"
-                                            >
-                                              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                                                <span className="font-mono text-xs font-bold text-cedar-ink">
-                                                  {item.stable_sample_key}
-                                                </span>
-                                                {isDraft ? (
-                                                  <Chip size="sm" variant="soft" color="warning">
-                                                    {isZh ? "草稿 · 可编辑" : "Draft · Editable"}
-                                                  </Chip>
-                                                ) : (
-                                                  <Chip size="sm" variant="soft" color="success">
-                                                    <Lock className="mr-1 inline h-3 w-3" />
-                                                    {isZh
-                                                      ? `已发布 ${activeVersion?.version_label ?? item.published_version_label ?? ""} · 只读`
-                                                      : `Published ${activeVersion?.version_label ?? item.published_version_label ?? ""} · Read-Only`}
-                                                  </Chip>
-                                                )}
-                                                {item.draft_version > 0 && isDraft && (
-                                                  <span className="font-mono text-[10px] text-cedar-muted">
-                                                    draft v{item.draft_version}
-                                                  </span>
-                                                )}
-                                              </div>
-                                              <a
-                                                href={itemHref}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                                                  isDraft
-                                                    ? "bg-cedar-primary text-white hover:bg-cedar-primary-hover"
-                                                    : "border border-cedar-border bg-cedar-surface text-cedar-ink hover:border-cedar-primary hover:text-cedar-primary"
-                                                }`}
-                                              >
-                                                {isDraft ? (
-                                                  <>
-                                                    <Pencil className="h-3.5 w-3.5" />
-                                                    {isZh ? "新标签页编辑画布" : "Edit in Canvas"}
-                                                  </>
-                                                ) : (
-                                                  <>
-                                                    <Eye className="h-3.5 w-3.5" />
-                                                    {isZh ? "新标签页查看画布" : "View Canvas"}
-                                                  </>
-                                                )}
-                                                <ExternalLink className="h-3 w-3 opacity-80" />
-                                              </a>
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                    </div>
-                                  )}
+                                  <DatasetItemsPanel
+                                    key={`${workspaceId}:${d.id}:${activeVerId ?? "draft"}`}
+                                    workspaceId={workspaceId} datasetId={d.id} version={activeVersion} isZh={isZh}
+                                    onSwitchToDraft={() => handleSelectDatasetVersion(d, null)}
+                                    onExport={canExport && activeVersion ? () => {
+                                      setExportVersion(activeVersion);
+                                      setRecipeName(`${d.name}-${activeVersion.version_label}`);
+                                      setMappingRows([]);
+                                    } : undefined}
+                                  />
                                 </td>
                               </tr>
                             )}
@@ -2141,7 +2023,8 @@ export function DatasetsView({
         locale={locale}
         busy={modalBusy}
         onClose={() => setPublishDialog(null)}
-        onConfirm={handleConfirmPublishVersion}
+        failure={error} pending={pendingAnswers}
+          onConfirm={handleConfirmPublishVersion}
       />
 
       <MoveFolderModal

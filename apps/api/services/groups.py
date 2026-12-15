@@ -105,8 +105,15 @@ def add_group_member(db: Session, workspace_id: UUID, group_id: UUID, user_id: U
 
 def get_eligible_user_ids_for_step(db: Session, workspace_id: UUID, project_id: UUID, step: BatchStep) -> set[UUID]:
     """Compute deduplicated eligible user IDs for a batch step based on current group/project/workspace state."""
-    role = step.allowed_role
-    assigned_groups = [UUID(gid) for gid in (step.assigned_group_ids or [])]
+    return eligible_project_role_users(
+        db, workspace_id, project_id, ProjectRole(step.allowed_role),
+        [UUID(gid) for gid in (step.assigned_group_ids or [])],
+    )
+
+
+def eligible_project_role_users(
+    db: Session, workspace_id: UUID, project_id: UUID, role: ProjectRole, assigned_groups: list[UUID],
+) -> set[UUID]:
 
     # Users must be active members of the workspace; explicit project roles (direct or group)
     # grant task participation in My Tasks / claim_next without requiring ModuleKey.PROJECTS admin access.

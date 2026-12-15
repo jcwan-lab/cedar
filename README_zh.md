@@ -140,3 +140,7 @@ CEDAR 使用 **Runner** 封装一份可复用、有版本的评估方案。维�
 | [Worker 与 Scheduler](apps/api/workers/README.md) | 后台任务、定时投递与链路验证 |
 | [共享契约](packages/contracts/README.md) | 跨进程交换格式与参考样例 |
 | [架构设计](harness/plan/release_1.0.0/architecture.md) · [开发指南](AGENTS.md) | 模块职责、工程约定和验证方式 |
+
+## 许可证
+
+CEDAR 采用 [Apache 许可证 2.0（Apache-2.0）](LICENSE)。

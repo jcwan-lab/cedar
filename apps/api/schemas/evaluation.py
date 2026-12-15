@@ -177,6 +177,7 @@ class EvaluationReportResponse(CedarSchema):
 class EvaluationCompareResponse(CedarSchema):
     comparable: bool
     differences: list[str]
+    changed_inputs: list[str] = Field(default_factory=list)
     left: EvaluationReportResponse
     right: EvaluationReportResponse
 

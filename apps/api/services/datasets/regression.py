@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from apps.api.core.errors import DatasetError, TemplateError
+from apps.api.core.errors import DatasetError, TemplateError, WorkflowError
 from apps.api.db.models.datasets import (
     Dataset,
     DatasetFolder,
@@ -16,10 +16,10 @@ from apps.api.db.models.datasets import (
 )
 from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.templates import Template, TemplateVersion
-from apps.api.db.models.workflow import AcceptedItem, AnnotationRevision, SourceItem
+from apps.api.db.models.workflow import AcceptedItem, DraftHead, DraftVersion, AnnotationRevision, SourceItem
 from apps.api.enums.datasets import DatasetErrorCode, DatasetPurpose
 from apps.api.enums.templates import TemplateErrorCode, TemplateOwnership, TemplateRendererKey
-from apps.api.enums.workflow import DraftModule
+from apps.api.enums.workflow import DraftModule, WorkflowErrorCode
 from apps.api.schemas.datasets import (
     DatasetItemDetailResponse,
     DatasetListResponse,
@@ -31,7 +31,9 @@ from apps.api.schemas.datasets import (
 )
 from apps.api.schemas.workflow import DraftSnapshotResponse
 from apps.api.services.datasets.folders import assert_folder_access, get_accessible_folder_ids
-from apps.api.services.drafts import DraftKey, close_draft, load_draft, save_draft
+from apps.api.services.drafts import DraftKey, load_draft, save_draft
+from apps.api.services.datasets.reviews import lock_dataset, require_accepted_answers
+from packages.contracts.evaluation import canonical_json_sha256
 from packages.contracts.datasets import (
     MANIFEST_HASH_RULE,
     compute_manifest_digest,
@@ -211,10 +213,7 @@ def regress_revisions(
     Rejects whole batch on any cross-template or unaccepted revision.
     Idempotent on identical revision; never rolls back a member to an older revision.
     """
-    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
-    if ds is None:
-        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
-    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+    ds = lock_dataset(db, workspace_id, user_id, dataset_id)
 
     errors: list[dict[str, Any]] = []
     validated: list[tuple[SourceItem, AnnotationRevision]] = []
@@ -293,6 +292,7 @@ def regress_revisions(
         else:
             # Never regress backwards to an older revision
             if rev.id != existing.accepted_revision_id and rev.created_at >= existing.accepted_revision_created_at:
+                require_accepted_answers(db, dataset_id, [src.id])
                 existing.accepted_revision_id = rev.id
                 existing.accepted_revision_created_at = rev.created_at
                 existing.regressed_by = user_id
@@ -340,11 +340,9 @@ def publish_dataset_version(
     source_item_ids: list[UUID] | None = None,
 ) -> DatasetVersionResponse:
     """Freeze members, compute 3-layer SHA-256 digests, and check train/test split overlap (D2, D3)."""
-    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
-    if ds is None:
-        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
-    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+    ds = lock_dataset(db, workspace_id, user_id, dataset_id)
 
+    require_accepted_answers(db, dataset_id, source_item_ids)
     stmt = (
         select(DatasetMember, SourceItem, AnnotationRevision, TemplateVersion)
         .join(SourceItem, SourceItem.id == DatasetMember.source_item_id)
@@ -434,18 +432,6 @@ def publish_dataset_version(
             sample_digest=sample_digest,
         )
         db.add(vm)
-        # Close any open dataset item draft upon freezing into a published version
-        close_draft(
-            db,
-            key=DraftKey(
-                workspace_id=workspace_id,
-                module=DraftModule.DATASET,
-                entity_id=f"{ds.id}:{src.id}",
-                baseline_ref=str(rev.id),
-            ),
-            expected_version=None,
-            actor_user_id=user_id,
-        )
         member_dtos.append(
             VersionMemberResponse(
                 source_item_id=src.id,
@@ -585,6 +571,7 @@ def list_dataset_items(
     user_id: UUID,
     dataset_id: UUID,
     version_id: UUID | None = None,
+    source_item_id: UUID | None = None,
 ) -> list[DatasetItemDetailResponse]:
     """List items for either the mutable Working Draft (version_id=None) or a frozen Published Version (version_id set)."""
     ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
@@ -603,13 +590,16 @@ def list_dataset_items(
         )
         if ver is None:
             raise DatasetError(404, DatasetErrorCode.VERSION_NOT_FOUND, "Dataset version not found")
-        v_rows = db.execute(
+        stmt = (
             select(VersionMember, SourceItem, AnnotationRevision)
             .join(SourceItem, SourceItem.id == VersionMember.source_item_id)
             .join(AnnotationRevision, AnnotationRevision.id == VersionMember.accepted_revision_id)
             .where(VersionMember.version_id == ver.id)
             .order_by(VersionMember.stable_sample_key.asc())
-        ).all()
+        )
+        if source_item_id is not None:
+            stmt = stmt.where(VersionMember.source_item_id == source_item_id)
+        v_rows = db.execute(stmt).all()
         v_rev_ids = [rev.id for _, _, rev in v_rows]
         v_graph_by_rev: dict[UUID, dict[str, Any]] = (
             {
@@ -622,6 +612,7 @@ def list_dataset_items(
         v_label = f"v{ver.version_number}"
         return [
             DatasetItemDetailResponse(
+                template_version_id=vm.template_version_id,
                 source_item_id=src.id,
                 stable_sample_key=src.stable_sample_key,
                 accepted_revision_id=rev.id,
@@ -632,17 +623,20 @@ def list_dataset_items(
                 draft_version=0,
                 draft_updated_at=None,
             )
-            for _vm, src, rev in v_rows
+            for vm, src, rev in v_rows
         ]
 
     # Mode B: Working Draft (whole dataset working copy is editable to prepare the next version)
-    rows = db.execute(
+    stmt = (
         select(DatasetMember, SourceItem, AnnotationRevision)
         .join(SourceItem, SourceItem.id == DatasetMember.source_item_id)
         .join(AnnotationRevision, AnnotationRevision.id == DatasetMember.accepted_revision_id)
         .where(DatasetMember.dataset_id == ds.id)
         .order_by(SourceItem.stable_sample_key.asc())
-    ).all()
+    )
+    if source_item_id is not None:
+        stmt = stmt.where(DatasetMember.source_item_id == source_item_id)
+    rows = db.execute(stmt).all()
 
     rev_ids = [rev.id for _, _, rev in rows]
     graph_by_rev: dict[UUID, dict[str, Any]] = (
@@ -676,6 +670,7 @@ def list_dataset_items(
                 source_item_id=src.id,
                 stable_sample_key=src.stable_sample_key,
                 accepted_revision_id=rev.id,
+                template_version_id=rev.template_version_id,
                 status="draft",
                 published_version_label=None,
                 input_payload=dict(src.input_payload or {}),
@@ -697,12 +692,10 @@ def save_dataset_item_draft(
     payload: dict[str, Any],
     expected_version: int,
     request_id: str,
+    baseline_revision_id: UUID | None = None,
 ) -> DraftSnapshotResponse:
     """Save an optimistic-locked draft edit in the dataset's Working Draft (FOR UPDATE + expected_version CAS)."""
-    ds = db.scalar(select(Dataset).where(Dataset.id == dataset_id, Dataset.workspace_id == workspace_id))
-    if ds is None:
-        raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset not found")
-    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+    ds = lock_dataset(db, workspace_id, user_id, dataset_id)
 
     dm = db.scalar(
         select(DatasetMember).where(
@@ -713,14 +706,26 @@ def save_dataset_item_draft(
     if dm is None:
         raise DatasetError(404, DatasetErrorCode.DATASET_NOT_FOUND, "Dataset item not found")
 
+    if baseline_revision_id is not None and baseline_revision_id != dm.accepted_revision_id:
+        raise WorkflowError(409, WorkflowErrorCode.DRAFT_VERSION_CONFLICT, "The accepted answer changed. Reload before editing")
+    key = DraftKey(workspace_id=workspace_id, module=DraftModule.DATASET,
+                   entity_id=f"{ds.id}:{dm.source_item_id}", baseline_ref=str(dm.accepted_revision_id))
+    previous = load_draft(db, key)
+    if (previous and not previous.is_closed and expected_version == previous.version
+            and canonical_json_sha256(previous.payload) == canonical_json_sha256(payload)):
+        # An unchanged save keeps the original author and any return decision.
+        db.commit()
+        return previous
+    if previous and previous.is_closed and expected_version == 0:
+        # 1.0.0 closed the working draft on publication even when its baseline stayed the same.
+        head = db.get(DraftHead, previous.draft_id)
+        if head is not None and not db.scalar(select(DraftVersion.id).where(
+            DraftVersion.draft_id == head.id, DraftVersion.request_id == request_id,
+        )):
+            head.is_closed = False
+            expected_version = previous.version
     snap = save_draft(
-        db,
-        key=DraftKey(
-            workspace_id=workspace_id,
-            module=DraftModule.DATASET,
-            entity_id=f"{ds.id}:{dm.source_item_id}",
-            baseline_ref=str(dm.accepted_revision_id),
-        ),
+        db, key=key,
         payload=payload,
         expected_version=expected_version,
         actor_user_id=user_id,

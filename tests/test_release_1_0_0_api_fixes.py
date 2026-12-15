@@ -45,7 +45,7 @@ from apps.api.services.workflow.management import (
     ProjectMetricsResponse as ReexportedProjectMetricsResponse,
     ProjectOverviewResponse as ReexportedProjectOverviewResponse,
 )
-from apps.api.services.workflow.setup import _enrich_media_download_urls
+from apps.api.services.media import with_media_download_urls
 
 TEST_DATABASE_URL = os.environ.get(
     "CEDAR_TEST_DATABASE_URL",
@@ -86,11 +86,11 @@ SIMPLE_WFT: dict[str, Any] = {
 # ---------------------------------------------------------------------------
 
 
-def test_version_1_0_0_and_management_schema_reexports() -> None:
+def test_app_version_and_management_schema_reexports() -> None:
     clear_settings_cache()
-    assert get_settings().server.version == "1.0.0"
+    assert get_settings().server.version == "1.0.1"
     pyproject_text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "1.0.0"' in pyproject_text
+    assert 'version = "1.0.1"' in pyproject_text
     assert SchemaProjectOverviewResponse is ReexportedProjectOverviewResponse
     assert SchemaProjectDetailsResponse is ReexportedProjectDetailsResponse
     assert SchemaProjectMetricsResponse is ReexportedProjectMetricsResponse
@@ -374,7 +374,7 @@ def test_enrich_media_download_urls_scopes_to_workspace_and_refreshes_stale_url(
                 "storage_key": f"workspaces/{ws_a}/../{ws_b}/audio/secret.wav",
             },
         }
-        enriched = _enrich_media_download_urls(payload, workspace_id=ws_a)
+        enriched = with_media_download_urls(payload, workspace_id=ws_a)
         assert isinstance(enriched, dict)
         assert enriched["own_audio"]["download_url"] != "/api/storage/signed/stale?exp=1&sig=old"
         assert f"workspaces/{ws_a}/audio/clip.wav" in enriched["own_audio"]["download_url"]

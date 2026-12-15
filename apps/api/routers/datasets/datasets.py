@@ -10,7 +10,10 @@ from apps.api.enums.access import ModuleKey
 from apps.api.enums.datasets import DatasetPurpose, MemberDiffStatus
 from apps.api.schemas.datasets import (
     CreateDatasetRequest,
+    DatasetDraftReviewRequest,
+    DatasetDraftReviewResult,
     DatasetItemDetailResponse,
+    DatasetItemPage,
     DatasetItemLineageResponse,
     DatasetListResponse,
     DatasetMemberResponse,
@@ -43,6 +46,9 @@ from apps.api.services.datasets import (
     save_dataset_item_draft,
     update_dataset,
 )
+
+from apps.api.services.datasets.reviews import decide_draft
+from apps.api.services.datasets.items import get_item_detail, get_item_page
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/datasets", tags=["datasets"])
 
@@ -169,6 +175,39 @@ def get_dataset_items(
     )
 
 
+@router.get("/{dataset_id}/items/page", response_model=DatasetItemPage)
+def get_dataset_item_page(
+    workspace_id: UUID, dataset_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+    version_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DatasetItemPage:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return get_item_page(db, workspace_id, auth.user.id, dataset_id, version_id, limit, offset)
+
+
+@router.get("/{dataset_id}/items/{source_item_id}", response_model=DatasetItemDetailResponse)
+def get_single_dataset_item(
+    workspace_id: UUID, dataset_id: UUID, source_item_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+    version_id: UUID | None = None,
+) -> DatasetItemDetailResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return get_item_detail(db, workspace_id, auth.user.id, dataset_id, source_item_id, version_id)
+
+
+@router.post("/{dataset_id}/items/{source_item_id}/review", response_model=DatasetDraftReviewResult)
+def review_dataset_draft(
+    workspace_id: UUID, dataset_id: UUID, source_item_id: UUID, payload: DatasetDraftReviewRequest,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)], db: Annotated[Session, Depends(get_db)],
+) -> DatasetDraftReviewResult:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return decide_draft(db, workspace_id, auth.user.id, dataset_id, source_item_id, payload)
+
+
 @router.put("/{dataset_id}/items/{source_item_id}/draft", response_model=DraftSnapshotResponse)
 def put_dataset_item_draft(
     workspace_id: UUID,
@@ -188,6 +227,7 @@ def put_dataset_item_draft(
         payload=payload.payload,
         expected_version=payload.expected_version,
         request_id=payload.request_id,
+        baseline_revision_id=payload.baseline_revision_id,
     )
 
 

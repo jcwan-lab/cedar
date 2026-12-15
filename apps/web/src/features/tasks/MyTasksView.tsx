@@ -18,6 +18,7 @@ import {
   SkipForward,
   Unlock,
 } from "lucide-react";
+import { useDraftAutosave } from "./useDraftAutosave";
 import { ModalDialog } from "../../components/ModalSheet";
 import { StructuredFields } from "../../components/StructuredDataDisplay";
 import {
@@ -139,7 +140,9 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
   const [rawJsonTexts, setRawJsonTexts] = useState<Record<string, string>>({});
   const [jsonErrors, setJsonErrors] = useState<Record<string, string>>({});
   const [graphValue, setGraphValue] = useState<DialogueGraph | null>(null);
-  const [draftVersion, setDraftVersion] = useState(0);
+  const submitLock = useRef(false);
+  const workbench = useRef<HTMLDivElement>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [returnReason, setReturnReason] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -299,7 +302,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
 
   function hydrateAttempt(attempt: StepAttempt, batchSchema: Record<string, unknown>) {
     setActiveAttempt(attempt);
-    setDraftVersion(attempt.draft?.version ?? 0);
+    autosave.reset(attempt.draft?.version ?? 0, attempt.draft?.updated_at);
     setTrackedSeconds(0);
     setNeedsReadingConfirm(false);
     setJsonErrors({});
@@ -436,6 +439,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
 
   async function handleOpenReservedAttempt(attempt: StepAttempt) {
     if (!activeQueue) return;
+    if (!(await autosave.flush())) return;
     setError(null);
     const res = await openReserved(workspaceId, activeQueue.batch.id, attempt.id);
     if (!res.ok) {
@@ -495,29 +499,31 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
     await handleEnterAndClaim(queue, 1);
   }
 
-  async function handleSaveDraft() {
-    if (!activeAttempt) return;
-    setError(null);
+  const autosave = useDraftAutosave(async (expectedVersion, requestId) => {
+    if (!activeAttempt) throw new Error(isZh ? "任务已关闭" : "Task closed");
     const built = buildPayload();
-    if (!built.valid) return;
-    const res = await saveAttemptDraftApi(
-      workspaceId,
-      activeAttempt.id,
-      built.payload,
-      draftVersion,
-      activeAttempt.lease_generation,
-      `draft-${Date.now()}`,
-    );
-    if (!res.ok) {
-      setError(res.error?.message ?? "Failed to save draft");
-      return;
-    }
-    setDraftVersion(res.data.version);
-    setNotice(isZh ? `草稿已保存 (v${res.data.version})` : `Draft saved (v${res.data.version})`);
-  }
+    if (!built.valid) throw new Error(isZh ? "请修正 JSON 格式后重试" : "Correct the JSON and retry");
+    const res = await saveAttemptDraftApi(workspaceId, activeAttempt.id, built.payload,
+      expectedVersion, activeAttempt.lease_generation, requestId);
+    if (!res.ok) throw new Error(res.error?.message ?? (isZh ? "保存失败，请重试" : "Save failed. Retry."));
+    return res.data;
+  }, isZh ? "修改尚未保存。确定离开并放弃未保存的修改？" : "Leave and discard unsaved changes?");
 
   async function handleSubmit() {
-    if (!activeAttempt || !activeQueue) return;
+    if (!activeAttempt || !activeQueue || submitLock.current) return;
+    submitLock.current = true;
+    setSubmitting(true);
+    try {
+      if (await autosave.flush()) await submitCurrent(activeAttempt, activeQueue);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      submitLock.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  async function submitCurrent(activeAttempt: StepAttempt, activeQueue: ActiveQueueSelection) {
     setError(null);
     const built = buildPayload();
     if (!built.valid) return;
@@ -533,7 +539,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
       activeAttempt.id,
       built.payload,
       activeAttempt.lease_generation,
-      draftVersion > 0 ? draftVersion : null,
+      autosave.version() || null,
       `sub-${Date.now()}`,
     );
     if (!res.ok) {
@@ -566,6 +572,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
 
   async function handleConfirmSkip() {
     if (!activeAttempt || !activeQueue) return;
+    if (!(await autosave.flush())) return;
     setError(null);
     const res = await skipAttemptApi(workspaceId, activeAttempt.id, {
       lease_generation: activeAttempt.lease_generation,
@@ -600,7 +607,17 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
 
     return (
       <div
+        ref={workbench}
         className="space-y-5"
+        onKeyDown={event => {
+          if (isGateStep || event.repeat || event.nativeEvent.isComposing || !(event.ctrlKey || event.metaKey)) return;
+          if (event.key === "Enter") { event.preventDefault(); void handleSubmit(); }
+          if (event.altKey && event.code === "ArrowLeft") {
+            const audio = Array.from(workbench.current?.querySelectorAll("audio") ?? []);
+            const player = audio.find(a => !a.paused) ?? audio[0];
+            if (player) { event.preventDefault(); player.currentTime = Math.max(0, player.currentTime - 5); }
+          }
+        }}
         onClick={() => recordUserInteraction(ACTIVITY_SIGNAL_TYPES.HEARTBEAT, false)}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -609,6 +626,8 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
               size="sm"
               variant="secondary"
               onPress={() => {
+                if (!autosave.canLeave()) return;
+                autosave.reset(0);
                 setActiveQueue(null);
                 setActiveAttempt(null);
                 setReservedAttempts([]);
@@ -642,11 +661,17 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
             </Button>
             {!isGateStep && (
               <>
-                <Button size="sm" variant="secondary" onPress={() => void handleSaveDraft()}>
+                <span role="status" className="text-xs">
+                  {autosave.status === "dirty" && (isZh ? "尚未保存" : "Unsaved changes")}
+                  {autosave.status === "saving" && (isZh ? "保存中…" : "Saving…")}
+                  {autosave.status === "saved" && (isZh ? "已保存于 " : "Saved at ") + new Date(autosave.savedAt).toLocaleTimeString()}
+                  {autosave.status === "error" && autosave.failure}
+                </span>
+                <Button size="sm" variant="secondary" isDisabled={submitting || autosave.status === "saving"} onPress={() => void autosave.flush()}>
                   <Save className="h-3.5 w-3.5" />
-                  {isZh ? "保存草稿" : "Save Draft"}
+                  {autosave.status === "error" ? (isZh ? "重试保存" : "Retry save") : (isZh ? "保存草稿" : "Save draft")}
                 </Button>
-                <Button size="sm" variant="primary" onPress={() => void handleSubmit()}>
+                <Button size="sm" variant="primary" aria-keyshortcuts="Control+Enter Meta+Enter" isDisabled={submitting} onPress={() => void handleSubmit()}>
                   <Send className="h-3.5 w-3.5" />
                   {isZh ? "提交并继续下一条" : "Submit & Next"}
                 </Button>
@@ -747,11 +772,12 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
               <DialogueGraphEditor
                 graph={graphValue}
                 onChange={nextGraph => {
+                  autosave.edited();
                   setGraphValue(nextGraph);
                   recordUserInteraction(ACTIVITY_SIGNAL_TYPES.EDIT, false);
                 }}
                 locale={locale}
-                readOnly={isGateStep}
+                readOnly={isGateStep || submitting}
               />
             ) : (
               <AnnotationFormFields
@@ -759,13 +785,15 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                 values={formValues}
                 rawJsonTexts={rawJsonTexts}
                 jsonErrors={jsonErrors}
-                readOnly={isGateStep}
+                readOnly={isGateStep || submitting}
                 locale={locale}
                 onValueChange={(key, value, signal) => {
+                  autosave.edited();
                   setFormValues(prev => ({ ...prev, [key]: value }));
                   recordUserInteraction(signal, false);
                 }}
                 onJsonTextChange={(key, text, parsed, err) => {
+                  autosave.edited();
                   setRawJsonTexts(prev => ({ ...prev, [key]: text }));
                   if (parsed !== undefined) {
                     setFormValues(prev => ({ ...prev, [key]: parsed }));

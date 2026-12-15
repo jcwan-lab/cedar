@@ -55,11 +55,15 @@ export function App() {
 
   useEffect(() => {
     const handlePopState = () => {
+      if (!window.dispatchEvent(new Event("cedar:before-navigate", { cancelable: true }))) {
+        window.history.pushState({}, "", pathname);
+        return;
+      }
       setPathname(normalizePath(window.location.pathname));
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     return onUnauthorized(() => {

@@ -4,6 +4,7 @@ import { Activity, ArrowLeft, BarChart3, Box, Cpu, Download, ExternalLink, Play,
 import { CedarSelect } from "../../components/CedarSelect";
 import { ModalDialog } from "../../components/ModalSheet";
 import { PaginatedTable, type TableColumnDef } from "../../components/PaginatedTable";
+import { SampleComparison } from "./SampleComparison";
 import { StructuredFields } from "../../components/StructuredDataDisplay";
 import { fetchDatasetVersions } from "../../core/api/datasets";
 import { fetchWorkspaceTemplates } from "../../core/api/templates";
@@ -842,6 +843,8 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
                   </tbody>
                 </table>
               </div>
+              <SampleComparison key={compareResult.left.run.id + compareResult.right.run.id}
+                result={compareResult} workspaceId={workspaceId} locale={locale} />
             </div>
           )}
         </div>

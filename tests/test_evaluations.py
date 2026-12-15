@@ -1,5 +1,10 @@
 import asyncio
+import csv
+import io
+import zipfile
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import json
 import os
 from pathlib import Path
@@ -10,9 +15,11 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import Connection, ExecutionContext
 
 from apps.api.core.argo import get_local_argo_simulator
+from apps.api.core.storage import get_object_storage
 from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
 from apps.api.db.session import get_engine, get_session_factory
@@ -270,6 +277,7 @@ def _setup_asr_eval_fixture(client: TestClient) -> dict[str, Any]:
         "asr_tpl_id": asr_tpl["id"],
         "other_tpl_id": other_tpl["id"],
         "folder_id": folder["id"],
+        "dataset_id": ds["id"],
         "train_ver_id": train_ver["id"],
         "test_ver_id": test_ver["id"],
         "test_manifest_digest": test_ver["manifest_digest"],
@@ -492,6 +500,20 @@ def test_e1_e2_e3_e5_argo_asr_evaluation_guards_idempotency_compare_and_cli(
         assert cmp["comparable"] is True
         assert cmp["right"]["metrics"][0]["value"] > 0.0
 
+        assert cmp["changed_inputs"] == []
+        changed = client.post(
+            f"/api/workspaces/{ws_id}/evaluations",
+            json={"dataset_version_id": env["test_ver_id"], "model_version_id": mv_clean["id"],
+                  "runner_version_id": rv_id, "inputs": {"language": "zh"}}, headers=alice_h,
+        ).json()
+        assert asyncio.run(dispatch_pending_outbox_task()) == 1
+        comparison = client.get(
+            f"/api/workspaces/{ws_id}/evaluations/compare",
+            params={"left_run_id": run1["id"], "right_run_id": changed["id"]}, headers=alice_h,
+        ).json()
+        assert not comparison["comparable"]
+        assert comparison["changed_inputs"] == ["language"]
+
         # Rerun keeps attempt #1 intact and creates attempt #2
         rerun = client.post(f"/api/workspaces/{ws_id}/evaluations/{run1['id']}/rerun", headers=alice_h).json()
         assert len(rerun["attempts"]) == 2
@@ -523,7 +545,7 @@ def test_e1_e2_e3_e5_argo_asr_evaluation_guards_idempotency_compare_and_cli(
 
             with patch.object(sys, "argv", ["cedar", "eval", "list"]):
                 assert cli.main() == 0
-            assert len(json.loads(capsys.readouterr().out)) == 2
+            assert {row["id"] for row in json.loads(capsys.readouterr().out)} == {run1["id"], run2["id"], changed["id"]}
 
             with patch.object(sys, "argv", ["cedar", "eval", "status", "--run", run1["id"]]):
                 assert cli.main() == 0
@@ -713,3 +735,163 @@ def test_websocket_live_argo_pipeline_dataset_version_list_and_trigger() -> None
                 f"/api/workspaces/{ws_id}/evaluations/{run['id']}/ws?token={alice_token}"
             ) as ws:
                 ws.receive_json()
+
+
+def test_dataset_answer_reacceptance_freezes_exports_and_evaluation_inputs() -> None:
+    with TestClient(app) as client:
+        env = _setup_asr_eval_fixture(client)
+        admin, editor = env["admin_h"], env["alice_h"]
+        base = f"/api/workspaces/{env['ws_id']}"
+        dataset = f"{base}/datasets/{env['dataset_id']}"
+        first, second = sorted(client.get(dataset + "/items", headers=admin).json(), key=lambda x: x["stable_sample_key"])
+        item = dataset + "/items/" + first["source_item_id"]
+        original = first["annotation_payload"]
+        final = {"transcript": "hello corrected cedar"}
+
+        def save(payload: dict[str, object], version: int, headers: dict[str, str], key: str) -> None:
+            result = client.put(item + "/draft", headers=headers, json={
+                "payload": payload, "expected_version": version, "baseline_revision_id": first["accepted_revision_id"],
+                "request_id": key,
+            })
+            assert result.status_code == 200, result.text
+
+        def review_token() -> str:
+            return client.get(item, headers=admin).json()["review"]["draft_version_id"]
+
+        # A no-op carries the existing acceptance. Its author cannot approve a later change of their own.
+        save(original, 0, admin, "unchanged")
+        assert client.post(dataset + "/versions", headers=admin, json={"purpose": "test"}).status_code == 201
+        save({"transcript": "uncorrected candidate"}, 1, admin, "first-edit")
+        token = review_token()
+        approval = {"draft_version_id": token, "approved": True}
+        for headers in [admin, editor]:
+            assert client.post(item + "/review", headers=headers, json=approval).status_code == 403
+        for invalid in [{}, {**approval, "approved": "true"}, {**approval, "extra": 1},
+                        {**approval, "approved": False, "reason": "  "}]:
+            assert client.post(item + "/review", headers=admin, json=invalid).status_code == 422
+
+        save({"transcript": "second candidate"}, 2, editor, "second-edit")
+        assert client.post(item + "/review", headers=admin, json=approval).status_code == 409
+        token = review_token()
+        refusal = {"draft_version_id": token, "approved": False, "reason": "Please correct the last word."}
+        for _ in range(2):
+            assert client.post(item + "/review", headers=admin, json=refusal).status_code == 200
+        save({"transcript": "second candidate"}, 3, admin, "unchanged-return")
+        assert review_token() == token
+        assert client.get(item, headers=editor).json()["review"]["return_reason"] == refusal["reason"]
+        blocked = client.post(dataset + "/versions", headers=admin, json={"purpose": "test"})
+        assert blocked.status_code == 409
+        assert blocked.json()["details"] == [{"source_item_id": first["source_item_id"],
+                                              "stable_sample_key": first["stable_sample_key"],
+                                              "return_reason": refusal["reason"]}]
+        subset = client.post(dataset + "/versions", headers=admin, json={
+            "purpose": "test", "source_item_ids": [second["source_item_id"]],
+        })
+        assert subset.status_code == 201, subset.text
+        save({}, 3, editor, "invalid-answer")
+        invalid_answer = client.post(item + "/review", headers=admin, json={"draft_version_id": review_token(), "approved": True})
+        assert invalid_answer.status_code == 422
+        assert client.post(dataset + "/versions", headers=admin, json={"purpose": "test"}).status_code == 409
+
+        save(final, 4, editor, "corrected")
+        decision = {"draft_version_id": review_token(), "approved": True}
+        accepted = client.post(item + "/review", headers=admin, json=decision)
+        assert accepted.status_code == 200, accepted.text
+        revision_id = accepted.json()["revision_id"]
+        assert revision_id and revision_id != first["accepted_revision_id"]
+        assert client.post(item + "/review", headers=admin, json=decision).json() == accepted.json()
+        stale = client.put(item + "/draft", headers=editor, json={
+            "payload": original, "expected_version": 0, "request_id": "old-tab",
+            "baseline_revision_id": first["accepted_revision_id"],
+        })
+        assert stale.status_code == 409
+        published = client.post(dataset + "/versions", headers=admin, json={
+            "purpose": "test", "parent_version_id": env["test_ver_id"],
+        })
+        assert published.status_code == 201, published.text
+        new = published.json()
+        assert new["manifest_digest"] != env["test_manifest_digest"]
+        member = next(m for m in new["members"] if m["source_item_id"] == first["source_item_id"])
+        assert member["accepted_revision_id"] == revision_id
+        assert member["previous_revision_id"] == first["accepted_revision_id"]
+        later = client.put(item + "/draft", headers=editor, json={
+            "payload": {"transcript": "still pending"}, "expected_version": 0,
+            "request_id": "next-round", "baseline_revision_id": revision_id,
+        })
+        assert later.status_code == 200
+        assert client.post(dataset + "/versions", headers=admin, json={"purpose": "test"}).status_code == 409
+
+        runner = client.post(base + "/runners", headers=admin, json={"name": "Acceptance runner"}).json()
+        rv_url = f"{base}/runners/{runner['id']}/versions"
+        rv = client.post(rv_url, headers=admin, json={
+            "template_id": env["asr_tpl_id"], "compatible_template_versions": [1],
+            "workflow_template_name": "asr-benchmark-v1", "workflow_template_spec": ASR_WORKFLOW_TEMPLATE_SPEC,
+        }).json()
+        assert client.post(f"{rv_url}/{rv['id']}/publish", headers=admin).status_code == 200
+        model = client.post(base + "/models", headers=admin, json={"name": "Acceptance model"}).json()
+        mv = client.post(f"{base}/models/{model['id']}/versions", headers=admin, json={
+            "version_label": "v1", "source_type": "container_image", "image_digest": PINNED_MODEL_IMG,
+        }).json()
+
+        for version_id, expected, rid, digest in [
+            (env["test_ver_id"], original, first["accepted_revision_id"], env["test_manifest_digest"]),
+            (new["id"], final, revision_id, new["manifest_digest"]),
+        ]:
+            frozen = client.get(item, headers=admin, params={"version_id": version_id}).json()
+            assert (frozen["annotation_payload"], frozen["accepted_revision_id"], frozen["review"]) == (expected, rid, None)
+            export = client.post(base + "/exports", headers=admin, json={
+                "dataset_version_id": version_id, "recipe_name": "Acceptance CSV", "export_format": "csv",
+                "field_mapping": {"sample": "sample_key", "answer": "annotation.transcript"},
+            })
+            assert export.status_code == 201, export.text
+            artifact = client.get(f"{base}/exports/{export.json()['id']}", headers=admin).json()
+            assert artifact["manifest_digest"] == digest
+            with zipfile.ZipFile(io.BytesIO(client.get(artifact["download_url"]).content)) as archive:
+                filename = next(n for n in archive.namelist() if n.endswith(".csv"))
+                exported = {r["sample"]: r["answer"] for r in csv.DictReader(io.StringIO(archive.read(filename).decode()))}
+                assert exported[first["stable_sample_key"]] == expected["transcript"]
+            run = client.post(base + "/evaluations", headers=admin, json={
+                "dataset_version_id": version_id, "model_version_id": mv["id"], "runner_version_id": rv["id"], "inputs": {},
+            })
+            assert run.status_code == 201, run.text
+            key = f"workspaces/{env['ws_id']}/evaluations/{run.json()['id']}/input.json"
+            manifest = json.loads(get_object_storage().get_object(key)[0])
+            sample = next(s for s in manifest["samples"] if s["sample_key"] == first["stable_sample_key"])
+            assert (manifest["manifest_digest"], sample["annotation"], sample["accepted_revision_id"]) == (digest, expected, rid)
+
+
+def test_publication_waits_for_a_concurrent_first_draft_save() -> None:
+    with TestClient(app) as client:
+        env = _setup_asr_eval_fixture(client)
+        dataset = f"/api/workspaces/{env['ws_id']}/datasets/{env['dataset_id']}"
+        item = client.get(dataset + "/items", headers=env["admin_h"]).json()[0]
+        engine = get_engine(None)  # Same pool used by the HTTP session dependency.
+        draft_inserted, publication_lock, allow_commit = Event(), Event(), Event()
+
+        def hold_draft_transaction(
+            conn: Connection, cursor: object, statement: str, parameters: object,
+            context: ExecutionContext, executemany: bool,
+        ) -> None:
+            if statement.startswith("INSERT INTO draft_versions"):
+                draft_inserted.set()
+                assert allow_commit.wait(timeout=10)
+            elif draft_inserted.is_set() and "FROM datasets" in statement and "FOR UPDATE" in statement:
+                publication_lock.set()
+
+        event.listen(engine, "before_cursor_execute", hold_draft_transaction)
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                saving = pool.submit(client.put, dataset + "/items/" + item["source_item_id"] + "/draft",
+                                     headers=env["alice_h"], json={"payload": {"transcript": "concurrent edit"},
+                                     "expected_version": 0, "request_id": "concurrent-save"})
+                try:
+                    assert draft_inserted.wait(timeout=5)
+                    publishing = pool.submit(client.post, dataset + "/versions",
+                                             headers=env["admin_h"], json={"purpose": "test"})
+                    assert publication_lock.wait(timeout=5)
+                finally:
+                    allow_commit.set()
+                assert saving.result().status_code == 200
+                assert publishing.result().status_code == 409
+        finally:
+            event.remove(engine, "before_cursor_execute", hold_draft_transaction)

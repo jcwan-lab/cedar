@@ -2,6 +2,7 @@ import type { DatasetPurpose, ExportFormat } from "../enums";
 import type {
   DatasetFolder,
   DatasetItemDetail,
+  DatasetItemPage,
   DatasetItemLineage,
   DatasetListResponse,
   DatasetSummary,
@@ -226,6 +227,21 @@ export function regressRevisionsToDatasetApi(
   });
 }
 
+export function fetchDataset(workspaceId: string, datasetId: string) {
+  return apiRequest<DatasetSummary>(`/api/workspaces/${workspaceId}/datasets/${datasetId}`);
+}
+
+export function fetchItemPage(workspaceId: string, datasetId: string, versionId: string | null, limit: number, offset: number) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (versionId) params.set("version_id", versionId);
+  return apiRequest<DatasetItemPage>(`/api/workspaces/${workspaceId}/datasets/${datasetId}/items/page?${params}`);
+}
+
+export function fetchDatasetItem(workspaceId: string, datasetId: string, itemId: string, versionId: string | null) {
+  const query = versionId ? `?version_id=${encodeURIComponent(versionId)}` : "";
+  return apiRequest<DatasetItemDetail>(`/api/workspaces/${workspaceId}/datasets/${datasetId}/items/${itemId}${query}`);
+}
+
 export function fetchDatasetItems(
   workspaceId: string,
   datasetId: string,
@@ -235,6 +251,14 @@ export function fetchDatasetItems(
   return apiRequest<DatasetItemDetail[]>(`/api/workspaces/${workspaceId}/datasets/${datasetId}/items${qs}`);
 }
 
+export function reviewDatasetDraft(workspaceId: string, datasetId: string, sourceId: string,
+  draftVersionId: string, approved: boolean, reason: string) {
+  return apiRequest<{ approved: boolean; revision_id: string | null }>(
+    `/api/workspaces/${workspaceId}/datasets/${datasetId}/items/${sourceId}/review`,
+    { method: "POST", body: { draft_version_id: draftVersionId, approved, reason } },
+  );
+}
+
 export function saveDatasetItemDraftApi(
   workspaceId: string,
   datasetId: string,
@@ -242,6 +266,7 @@ export function saveDatasetItemDraftApi(
   payload: Record<string, unknown>,
   expectedVersion: number,
   requestId: string,
+  baselineRevisionId: string,
 ): Promise<ApiResult<{ version: number; payload: Record<string, unknown>; updated_at: string }>> {
   return apiRequest(`/api/workspaces/${workspaceId}/datasets/${datasetId}/items/${sourceItemId}/draft`, {
     method: "PUT",
@@ -249,6 +274,7 @@ export function saveDatasetItemDraftApi(
       payload,
       expected_version: expectedVersion,
       request_id: requestId,
+      baseline_revision_id: baselineRevisionId,
     },
   });
 }

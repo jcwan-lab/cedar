@@ -233,7 +233,12 @@ export function WorkspaceShell({
     }
   }, [pathname, activeWorkspace?.id, session.user.is_platform_admin]);
 
+  function requestNavigation() {
+    return window.dispatchEvent(new Event("cedar:before-navigate", { cancelable: true }));
+  }
+
   function selectNav(key: NavKey) {
+    if (activeNav !== key && !requestNavigation()) return;
     setActiveNav(key);
     onNavigate(NAV_PATHS[key], false);
   }
@@ -358,7 +363,7 @@ export function WorkspaceShell({
                   size="sm"
                   className="w-full font-medium"
                   value={activeWorkspace?.id ?? ""}
-                  onChange={onSwitchWorkspace}
+                  onChange={id => { if (requestNavigation()) onSwitchWorkspace(id); }}
                   options={session.workspaces.map(ws => ({
                     value: ws.id,
                     label: `${ws.name} (${ws.slug})`,
@@ -434,7 +439,7 @@ export function WorkspaceShell({
                 >
                   {session.user.username.slice(0, 2).toUpperCase()}
                 </div>
-                <Button isIconOnly size="sm" variant="ghost" onPress={onLogout} aria-label={text.signOut}>
+                <Button isIconOnly size="sm" variant="ghost" onPress={() => { if (requestNavigation()) onLogout(); }} aria-label={text.signOut}>
                   <LogOut className="h-4 w-4 text-cedar-muted" />
                 </Button>
               </>
@@ -489,7 +494,7 @@ export function WorkspaceShell({
                       </div>
                     </div>
                   </div>
-                  <Button isIconOnly size="sm" variant="ghost" onPress={onLogout} aria-label={text.signOut}>
+                  <Button isIconOnly size="sm" variant="ghost" onPress={() => { if (requestNavigation()) onLogout(); }} aria-label={text.signOut}>
                     <LogOut className="h-4 w-4 text-cedar-muted" />
                   </Button>
                 </div>
@@ -502,7 +507,7 @@ export function WorkspaceShell({
         <main className="flex-1 min-w-0 overflow-y-auto px-8 py-7">
           <div className="mx-auto w-full max-w-[1440px]">
             {activeNav === "tasks" && activeWorkspace && (
-              <MyTasksView workspaceId={activeWorkspace.id} locale={locale} />
+              <MyTasksView key={activeWorkspace.id} workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "projects" && activeWorkspace && (
               <ProjectsManagementView workspaceId={activeWorkspace.id} locale={locale} />
@@ -512,6 +517,7 @@ export function WorkspaceShell({
             )}
             {activeNav === "datasets" && activeWorkspace && (
               <DatasetsView
+                key={activeWorkspace.id}
                 workspaceId={activeWorkspace.id}
                 isAdmin={Boolean(activeWorkspace.is_workspace_admin || session.user.is_platform_admin)}
                 canExport={hasExportsModule}
@@ -525,7 +531,7 @@ export function WorkspaceShell({
               <RunnersView workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "evaluations" && activeWorkspace && (
-              <EvaluationsView workspaceId={activeWorkspace.id} locale={locale} />
+              <EvaluationsView key={activeWorkspace.id} workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "acl" && activeWorkspace && (
               <UserAclView

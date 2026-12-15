@@ -10,6 +10,7 @@ from apps.api.db.models.access import (
 
 from apps.api.db.models.datasets import (
     Dataset,
+    DatasetDraftReview,
     DatasetFolder,
     DatasetFolderMember,
     DatasetMember,
@@ -60,6 +61,7 @@ __all__ = [
     "Batch",
     "BatchStep",
     "Dataset",
+    "DatasetDraftReview",
     "DatasetFolder",
     "DatasetFolderMember",
     "DatasetMember",

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Chip } from "@heroui/react";
 import { ArrowLeft, Eye, Lock, Pencil, RefreshCw, Save } from "lucide-react";
+import { DatasetAnswerReview } from "./DatasetAnswerReview";
 import { StructuredFields } from "../../components/StructuredDataDisplay";
-import { fetchDatasetItems, saveDatasetItemDraftApi } from "../../core/api/datasets";
+import { fetchDatasetItem, saveDatasetItemDraftApi } from "../../core/api/datasets";
 import type { Locale } from "../../core/enums";
 import type { DatasetItemDetail, DatasetSummary } from "../../core/types/datasets";
 import type { DialogueGraph } from "../../core/types/dialogue";
@@ -18,6 +19,7 @@ import {
 interface DatasetItemCanvasViewProps {
   workspaceId: string;
   dataset: DatasetSummary;
+  versionId: string | null;
   item: DatasetItemDetail;
   template: TemplateItem | null;
   locale: Locale;
@@ -66,6 +68,7 @@ function hydrateFormValues(
 export function DatasetItemCanvasView({
   workspaceId,
   dataset,
+  versionId,
   item,
   template,
   locale,
@@ -75,11 +78,7 @@ export function DatasetItemCanvasView({
   const isZh = locale === "zh-CN";
   const isPublished = item.status === "published";
 
-  const activeTemplateVersion = useMemo(() => {
-    if (!template || template.versions.length === 0) return null;
-    const published = template.versions.filter(v => v.status === "published").sort((a, b) => b.version - a.version);
-    return published[0] ?? template.versions[0];
-  }, [template]);
+  const activeTemplateVersion = template?.versions.find(v => v.id === item.template_version_id);
 
   const annotationSchema = useMemo(
     () => (activeTemplateVersion?.annotation_schema ?? {}) as Record<string, unknown>,
@@ -135,7 +134,7 @@ export function DatasetItemCanvasView({
   }, [item.source_item_id, item.draft_version, item.annotation_payload, annotationSchema, initialGraph]);
 
   async function handleSaveDraft() {
-    if (isPublished) return;
+    if (isPublished || !activeTemplateVersion) return;
     setError(null);
     setNotice(null);
 
@@ -153,57 +152,51 @@ export function DatasetItemCanvasView({
     }
 
     setSaving(true);
-    const reqId = `ds-canvas-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const res = await saveDatasetItemDraftApi(
-      workspaceId,
-      dataset.id,
-      item.source_item_id,
-      payloadToSave,
-      item.draft_version,
-      reqId,
-    );
-    setSaving(false);
+    try {
+      const reqId = `ds-canvas-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const res = await saveDatasetItemDraftApi(
+        workspaceId,
+        dataset.id,
+        item.source_item_id,
+        payloadToSave,
+        item.draft_version,
+        reqId,
+        item.accepted_revision_id,
+      );
 
-    if (!res.ok) {
-      if (res.status === 409) {
-        setError(
-          isZh
-            ? "并发冲突 (409)：该条草稿已被其他标签页或成员修改，请点击「刷新最新」后再保存。"
-            : "Concurrency conflict (409): this draft was updated elsewhere. Click Reload Latest to sync.",
-        );
-      } else {
-        setError(res.error?.message ?? "Failed to save draft");
+      if (!res.ok) {
+        if (res.status === 409) {
+          setError(
+            isZh
+              ? "并发冲突 (409)：该条草稿已被其他标签页或成员修改，请点击「刷新最新」后再保存。"
+              : "Concurrency conflict (409): this draft was updated elsewhere. Click Reload Latest to sync.",
+          );
+        } else {
+          setError(res.error?.message ?? "Failed to save draft");
+        }
+        return;
       }
-      return;
-    }
 
-    const updated: DatasetItemDetail = {
-      ...item,
-      annotation_payload: res.data.payload,
-      draft_version: res.data.version,
-      draft_updated_at: res.data.updated_at,
-    };
-    onItemUpdated(updated);
-    setNotice(
-      isZh
-        ? `草稿已保存（draft v${res.data.version} · 受乐观锁并发保护）`
-        : `Draft saved (draft v${res.data.version} · concurrency-protected)`,
-    );
+      await handleReload(isZh ? "草稿已保存。修改的答案须验收后才能发布。" : "Draft saved. Changed answers require acceptance before publication.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
   }
 
-  async function handleReload() {
+  async function handleReload(message?: string) {
     setReloading(true);
     setError(null);
-    const res = await fetchDatasetItems(workspaceId, dataset.id);
-    setReloading(false);
-    if (res.ok) {
-      const latest = res.data.find(i => i.source_item_id === item.source_item_id);
-      if (latest) {
-        onItemUpdated(latest);
-        setNotice(isZh ? "已同步服务端最新版本" : "Synced latest version from server");
-      }
-    } else {
-      setError(res.error?.message ?? "Failed to reload item");
+    try {
+      const res = await fetchDatasetItem(workspaceId, dataset.id, item.source_item_id, versionId);
+      if (!res.ok) throw new Error(res.error?.message ?? "Failed to reload item");
+      onItemUpdated(res.data);
+      setNotice(message ?? (isZh ? "已同步服务端最新版本" : "Synced latest version from server"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setReloading(false);
     }
   }
 
@@ -240,7 +233,7 @@ export function DatasetItemCanvasView({
               )}
               {template && (
                 <Chip size="sm" variant="soft">
-                  {template.name}
+                  {template.name} · {isZh ? "标注模板" : "Template"} v{activeTemplateVersion?.version ?? "?"}
                 </Chip>
               )}
             </div>
@@ -264,14 +257,15 @@ export function DatasetItemCanvasView({
             {isZh ? "刷新最新" : "Reload"}
           </Button>
           {!isPublished && (
-            <Button size="sm" variant="primary" isDisabled={saving} onPress={() => void handleSaveDraft()}>
+            <Button size="sm" variant="primary" isDisabled={saving || reloading || !activeTemplateVersion} onPress={() => void handleSaveDraft()}>
               <Save className="h-3.5 w-3.5" />
-              {saving ? (isZh ? "保存中..." : "Saving...") : isZh ? "保存草稿" : "Save Draft"}
+              {saving ? (isZh ? "保存中..." : "Saving...") : isZh ? "保存并送验" : "Save for acceptance"}
             </Button>
           )}
         </div>
       </div>
 
+      {!activeTemplateVersion && <p role="alert">{isZh ? "无法加载样本原始模板，编辑已暂停。" : "The original template is unavailable. Editing is paused."}</p>}
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
       )}
@@ -279,6 +273,11 @@ export function DatasetItemCanvasView({
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           {notice}
         </div>
+      )}
+
+      {item.review && !isPublished && (
+        <DatasetAnswerReview key={item.review.draft_version_id} item={item} workspaceId={workspaceId}
+          datasetId={dataset.id} locale={locale} onDecision={handleReload} />
       )}
 
       {/* Full-Page Annotation Canvas: Full-Width Tree Graph Canvas for dialogue_graph, Split-Pane for form */}
@@ -302,7 +301,7 @@ export function DatasetItemCanvasView({
               if (!isPublished) setGraphValue(next);
             }}
             locale={locale}
-            readOnly={isPublished}
+            readOnly={isPublished || !activeTemplateVersion}
           />
         </div>
       ) : (
@@ -339,14 +338,14 @@ export function DatasetItemCanvasView({
               values={formValues}
               rawJsonTexts={rawJsonTexts}
               jsonErrors={jsonErrors}
-              readOnly={isPublished}
+              readOnly={isPublished || !activeTemplateVersion}
               locale={locale}
               onValueChange={(k, v) => {
-                if (isPublished) return;
+                if (isPublished || !activeTemplateVersion) return;
                 setFormValues(prev => ({ ...prev, [k]: v }));
               }}
               onJsonTextChange={(k, text, parsed, err) => {
-                if (isPublished) return;
+                if (isPublished || !activeTemplateVersion) return;
                 setRawJsonTexts(prev => ({ ...prev, [k]: text }));
                 setJsonErrors(prev => {
                   const next = { ...prev };

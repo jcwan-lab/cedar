@@ -102,6 +102,16 @@ class DatasetMember(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     regressed_by: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
+class DatasetDraftReview(CreatedAtMixin, Base):
+    __tablename__ = "dataset_draft_reviews"
+
+    draft_version_id: Mapped[UUID] = mapped_column(ForeignKey("draft_versions.id", ondelete="CASCADE"), primary_key=True)
+    reviewer_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    approved: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    revision_id: Mapped[UUID | None] = mapped_column(ForeignKey("annotation_revisions.id", ondelete="RESTRICT"))
+
+
 class DatasetVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "dataset_versions"
     __table_args__ = (

@@ -23,7 +23,19 @@ export interface DatasetSummary {
   created_at: string;
 }
 
+export interface DatasetItemPage {
+  items: { source_item_id: string; stable_sample_key: string; draft_version: number }[];
+  total: number;
+}
+
 export interface DatasetItemDetail {
+  review: {
+    draft_version_id: string;
+    can_review: boolean;
+    return_reason: string | null;
+    accepted_payload: Record<string, unknown>;
+  } | null;
+  template_version_id: string;
   source_item_id: string;
   stable_sample_key: string;
   accepted_revision_id: string;

@@ -15,6 +15,7 @@
 ## 理解需求与设计
 
 - **[版本计划](harness/plan/README.md)**：查当前版本（1.0.0）的迭代范围、领域设计与验收条件；跨会话开发时，也在这里查看或记录已完成项、关键决定和验证证据。**每完成一个用户可见的功能里程碑或阶段验收后，必须同步更新根目录 [README.md](README.md) 与 [README_zh.md](README_zh.md) 中的「Development Progress / 开发进度与当前能力」章节**，确保开源读者看到的进度与实际能力保持一致。
+- **[当前版本发布说明](release.md)**：每个 `release/<x.y.z>` 分支都须在根目录维护小写的 `release.md`，注明对应版本、主要变化、升级事项和验证结果，并链接到 [版本归档](releases/README.md) 中的完整说明。打标签前，核对目标提交的 `release.md`、`releases/<x.y.z>.md`、归档索引和中英文 README 与发布版本一致。
 - **[业务领域](harness/domains/README.md)**：查 CEDAR 专用术语（如 `Template / Dialogue`、`Project / Batch / Step`、数据回归、`DatasetVersion`、`Runner / EvaluationRun`）的准确含义及对应设计文档。
 - **[代码地图](harness/architecture/README.md)**：查 `apps/api`、`apps/web`、`apps/cli` 与 `packages/contracts` 的源码入口、三端目录结构、分层依赖方向和调用关系。
 - **[接口与交换格式](harness/contracts/README.md)**：改字段或数据格式前，查 HTTP API（`/openapi.json`）、对话图往返格式、评估工作流产物的定义位置，以及读写双方路径。

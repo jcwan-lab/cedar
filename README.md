@@ -137,3 +137,9 @@ Docker Compose orchestrates **API**, **Web**, **Worker**, and **Scheduler** (wit
 | [Worker & Scheduler](apps/api/workers/README.md) | Background jobs, scheduled dispatch, and pipeline verification |
 | [Shared Contracts](packages/contracts/README.md) | Cross-process exchange schemas and reference fixtures |
 | [Architecture](harness/plan/release_1.0.0/architecture.md) · [Agent Guide](AGENTS.md) | Module responsibilities, engineering conventions, and verification |
+
+[1.0.0 release notes](release.md)
+
+## License
+
+CEDAR is licensed under the [Apache License, Version 2.0 (Apache-2.0)](LICENSE).

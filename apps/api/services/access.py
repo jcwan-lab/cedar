@@ -93,17 +93,28 @@ def _audit(
     )
 
 
-def _list_user_workspaces(db: Session, user_id: UUID) -> list[WorkspaceSummary]:
+def is_active_user(db: Session, user_id: UUID) -> bool:
+    """Recheck an externally mapped account on each authenticated request."""
+    return db.scalar(select(User.is_active).where(User.id == user_id)) is True
+
+
+def list_user_workspaces(
+    db: Session, user_id: UUID, *, limit: int | None = None, offset: int = 0,
+) -> list[WorkspaceSummary]:
     memberships = db.execute(
         select(WorkspaceMember, Workspace)
         .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
         .where(WorkspaceMember.user_id == user_id)
-        .order_by(Workspace.name.asc())
+        .order_by(Workspace.name.asc(), Workspace.id.asc())
+        .limit(limit).offset(offset)
     ).all()
+    if not memberships:
+        return []
 
     grants = db.execute(
         select(WorkspaceModuleGrant.workspace_id, WorkspaceModuleGrant.module_key).where(
-            WorkspaceModuleGrant.user_id == user_id
+            WorkspaceModuleGrant.user_id == user_id,
+            WorkspaceModuleGrant.workspace_id.in_([w.id for _, w in memberships]),
         )
     ).all()
     grant_map: dict[UUID, set[str]] = {}
@@ -171,7 +182,7 @@ def login_local_user(
         raise AccessError(401, AccessErrorCode.INVALID_CREDENTIALS, "Invalid credentials")
 
     login_rate_limiter.reset(rate_limit_key)
-    workspaces = _list_user_workspaces(db, user.id)
+    workspaces = list_user_workspaces(db, user.id)
     active_workspace_id = workspaces[0].id if workspaces else None
 
     auth_settings = get_settings().auth
@@ -237,7 +248,7 @@ def resolve_session_token(
 
 
 def get_session_summary(db: Session, auth: AuthenticatedContext) -> AuthSessionResponse:
-    workspaces = _list_user_workspaces(db, auth.user.id)
+    workspaces = list_user_workspaces(db, auth.user.id)
     valid_ids = {ws.id for ws in workspaces}
     active_workspace_id = auth.active_workspace_id if auth.active_workspace_id in valid_ids else None
     return AuthSessionResponse(

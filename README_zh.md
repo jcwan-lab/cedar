@@ -24,7 +24,7 @@
 | **A** | **Annotation · 标注** | 用低代码模板定义标什么、怎样呈现，再按项目分派标注和审核 |
 | **R** | **Revisions · 修订** | 保留每次提交及其来源，让一条评估结果能追到当时采用的标注 |
 
-> **当前阶段**：**Release 1.0.1（本地全链路可运行且已通过端到端验证）** — 详见下方[开发进度与当前能力](#-开发进度与当前能力)、[发版记录目录 (`releases/`)](releases/README.md)（[v1.0.1](releases/1.0.1.md)）、[本地源码开发](dev/README.md)与[版本计划](harness/plan/release_1.0.1/README.md)。
+> **当前分支**　[1.0.2 开发预览](release.md) · [开发计划](harness/plan/release_1.0.2/README.md) · [稳定版 1.0.1](releases/1.0.1.md) · [本地源码开发](dev/README.md)
 >
 > **免责声明**：本仓库为个人独立创作项目，**尚未经历过商业项目或大规模生产环境验证**，请大家结合自身需求评估后酌情使用。
 
@@ -32,7 +32,13 @@
 
 ## 📊 开发进度与当前能力
 
-在 CEDAR 1.0.1 中，修改过的参考答案须由另一名具备资格的验收人通过，才能进入新数据集版本。冻结样本、导出和评估输入都读取该版本验收的答案。此版本还支持标注自动暂存与重试、样本分页浏览、按原模板查看历史样本，以及逐样本评估对比。[1.0.1 发布说明](release.md)
+**1.0.2 开发预览**　[CEDAR MCP](apps/mcp/README.md) 支持 stdio 和本机 Streamable HTTP。FastAPI 的 `/mcp` 默认关闭，启用时可选 CLI 会话或 OAuth 访问令牌认证。OAuth 资源服务器已通过本机隔离测试。[六个只读工具](harness/plan/release_1.0.2/tools.md)已通过本地集成测试，当前只开放 `inspect_attempt`。远程 OAuth 尚未接入。[MCP 架构与调用流程](harness/architecture/mcp.md)
+
+[内置 OAuth 授权服务](harness/architecture/oauth.md)已支持机密客户端预注册。应用迁移 `d103_oauth` 并构建 Web 后，可在本机复用 CEDAR 登录，允许或拒绝只读访问。客户端可通过 S256 PKCE 兑换授权码、验证 JWT 签名和轮换刷新令牌。内置令牌尚不能调用 MCP 工具。
+
+[工作流任务与执行历史](harness/architecture/runner.md)已拆分存储，保留原评估 ID 和历史结果。开发版启动前需完成 `d102_workflow_tasks` 迁移。通用任务 `general` 目前仅支持存储。
+
+在 CEDAR 1.0.1 中，修改过的参考答案须由另一名具备资格的验收人通过，才能进入新数据集版本。冻结样本、导出和评估输入都读取该版本验收的答案。此版本还支持标注自动暂存与重试、样本分页浏览、按原模板查看历史样本，以及逐样本评估对比。[1.0.1 发布说明](releases/1.0.1.md)
 
 ### ✅ 当前已可用能力（已完成端到端验证）
 
@@ -136,7 +142,7 @@ CEDAR 使用 **Runner** 封装一份可复用、有版本的评估方案。维�
 | --- | --- |
 | [发版记录](releases/README.md) · [v1.0.1](releases/1.0.1.md) | 按版本号归档的正式发版说明目录（`releases/<x.y.z>.md`）、核心能力清单与验证证据 |
 | [本地开发](dev/README.md) · [正式部署](deploy/README.md) | 源码热重载、服务联调与 Compose 配置 |
-| [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) | 服务端、浏览器界面和命令行入口 |
+| [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) · [MCP](apps/mcp/README.md) | 服务端、浏览器界面、命令行入口和 MCP 服务端 |
 | [Worker 与 Scheduler](apps/api/workers/README.md) | 后台任务、定时投递与链路验证 |
 | [共享契约](packages/contracts/README.md) | 跨进程交换格式与参考样例 |
 | [架构设计](harness/plan/release_1.0.0/architecture.md) · [开发指南](AGENTS.md) | 模块职责、工程约定和验证方式 |

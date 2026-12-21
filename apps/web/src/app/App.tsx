@@ -6,6 +6,7 @@ import { onUnauthorized } from "../core/api/client";
 import { ACCESS_ERROR_CODES, CONNECTION_STATES, LOCALES, type ConnectionState, type Locale } from "../core/enums";
 import { messages } from "../core/i18n/messages";
 import type { AuthSessionResponse } from "../core/types/access";
+import { ConsentPage } from "../features/auth/ConsentPage";
 import { LoginPage } from "../features/auth/LoginPage";
 import { WorkspaceShell } from "../features/auth/WorkspaceShell";
 import { CliPage } from "../features/cli/CliPage";
@@ -191,6 +192,7 @@ export function App() {
     );
   }
 
+  const consent = /^\/oauth\/consent\/[a-f0-9-]{36}$/i.test(pathname);
   if (!session) {
     return (
       <LoginPage
@@ -201,9 +203,13 @@ export function App() {
         submitting={submitting}
         onLocaleChange={handleLocaleChange}
         onSubmit={handleLogin}
-        onOpenCli={() => navigate("/cli")}
+        onOpenCli={consent ? undefined : () => navigate("/cli")}
       />
     );
+  }
+
+  if (consent) {
+    return <ConsentPage key={pathname} path={pathname} locale={locale} onLocaleChange={handleLocaleChange} />;
   }
 
   return (

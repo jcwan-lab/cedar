@@ -2,7 +2,6 @@
 
 import asyncio
 from collections.abc import Generator
-import json
 import os
 from pathlib import Path
 from typing import Any
@@ -53,8 +52,8 @@ def clean_sec_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Generator[N
     with engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE TABLE evaluation_predictions, evaluation_metrics, evaluation_attempts, "
-                "evaluation_runs, model_versions, models, runner_versions, runners, "
+                "TRUNCATE TABLE evaluation_predictions, evaluation_metrics, workflow_attempts, "
+                "evaluation_tasks, workflow_tasks, model_versions, models, runner_versions, runners, "
                 "export_records, version_members, dataset_versions, dataset_members, datasets, "
                 "dataset_folder_members, dataset_folders, graph_revisions, active_time_intervals, "
                 "work_item_skips, workflow_idempotency, step_reservations, accepted_items, "

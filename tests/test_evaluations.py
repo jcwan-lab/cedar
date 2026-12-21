@@ -1,5 +1,6 @@
 import asyncio
 import csv
+from dataclasses import replace
 import io
 import zipfile
 from collections.abc import Generator
@@ -13,22 +14,52 @@ from typing import Any
 from unittest.mock import patch
 from uuid import UUID
 
+import httpx
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from fastapi.testclient import TestClient
-from sqlalchemy import event, text
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.types import CallToolResult
+from mcp.shared.memory import create_connected_server_and_client_session
+from sqlalchemy import event, select, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.engine import Connection, ExecutionContext
 
+from apps.api.core.errors import AccessError, DatasetError, EvaluationError
+from apps.api.schemas.agent_tools import (
+    CompareRunsInput, InspectAttemptInput, InspectAttemptResult, ListWorkflowTasksResult, PageInput, TraceVersionInput,
+)
+from apps.api.db.models.datasets import DatasetVersion, VersionMember
+from apps.api.db.models.evaluation import EvaluationPrediction
+from apps.api.db.models.workflow import SourceItem, AnnotationRevision
+from apps.api.services.agent_tools.discovery import list_workspaces, trace_version
+from apps.api.db.models.access import User, Workspace, WorkspaceMember
+from mcp_oauth_support import BASE, LIST, LOCAL, LocalIssuer
+from apps.api.services.agent_tools.reports import compare_runs, summarize_report
+from apps.mcp.server import create_server
+from apps.mcp.tools import READ_ONLY_TOOLS
+from apps.api.services.agent_tools.inspect_attempt import inspect_attempt
 from apps.api.core.argo import get_local_argo_simulator
 from apps.api.core.storage import get_object_storage
 from apps.api.core.security import login_rate_limiter
-from apps.api.core.settings import clear_settings_cache
+from apps.api.core.settings import MCPSettings, clear_settings_cache, get_settings
+from apps.api.db.migrations.versions import d102_workflow_tasks
+from apps.api.db.models import EvaluationTask, Runner, RunnerVersion, WorkflowAttempt, WorkflowTask
+from apps.api.enums.runner import WorkflowTaskType
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app
+from apps.api.main import app, create_app
 from apps.api.services.access import bootstrap_platform_admin
-from apps.api.services.evaluation import submit_evaluation_attempt
+from apps.api.services.evaluation import reconcile_active_evaluations, submit_evaluation_attempt
 from apps.api.workers.scheduled.evaluations import reconcile_evaluations_task
 from apps.api.workers.scheduled.maintenance import dispatch_pending_outbox_task
 from apps.cli import __main__ as cli
+from apps.mcp.tools.evaluations import INSPECT
+from apps.mcp.tools.workflows import LIST_WORKFLOW_TASKS
+from apps.mcp.dependencies import ResolveUser
+from apps.mcp.registry import Arguments
 
 TEST_DATABASE_URL = os.environ.get(
     "CEDAR_TEST_DATABASE_URL",
@@ -86,8 +117,8 @@ def clean_eval_db(
     with engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE TABLE evaluation_predictions, evaluation_metrics, evaluation_attempts, "
-                "evaluation_runs, model_versions, models, runner_versions, runners, "
+                "TRUNCATE TABLE evaluation_predictions, evaluation_metrics, workflow_attempts, "
+                "evaluation_tasks, workflow_tasks, model_versions, models, runner_versions, runners, "
                 "export_records, version_members, dataset_versions, dataset_members, datasets, "
                 "dataset_folder_members, dataset_folders, graph_revisions, active_time_intervals, "
                 "work_item_skips, workflow_idempotency, step_reservations, accepted_items, "
@@ -102,6 +133,40 @@ def clean_eval_db(
     get_local_argo_simulator().reset()
     login_rate_limiter.clear_all()
     clear_settings_cache()
+
+
+async def _call_inspect_stdio(headers: dict[str, str], request: InspectAttemptInput) -> CallToolResult:
+    command = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "apps.mcp"],
+        env={
+            "CEDAR_DATABASE_URL": TEST_DATABASE_URL,
+            "CEDAR_MCP_SESSION_TOKEN": headers["Authorization"].removeprefix("Bearer "),
+        },
+    )
+    async with asyncio.timeout(30), stdio_client(command) as (reader, writer):
+        async with ClientSession(reader, writer) as session:
+            await session.initialize()
+            return await session.call_tool("inspect_attempt", request.model_dump(mode="json", exclude_none=True))
+
+
+async def _call_inspect_http(
+    request: InspectAttemptInput, *callers: dict[str, str], settings: MCPSettings | None = None,
+) -> list[CallToolResult]:
+    application = create_app(replace(get_settings(), mcp=settings or MCPSettings(http_enabled=True)))
+    transport = httpx.ASGITransport(app=application)
+
+    async def inspect(headers: dict[str, str]) -> CallToolResult:
+        async with httpx.AsyncClient(transport=transport, headers=headers) as http:
+            async with streamable_http_client("http://127.0.0.1/mcp", http_client=http) as (reader, writer, session_id):
+                async with ClientSession(reader, writer) as session:
+                    await session.initialize()
+                    assert session_id() is None
+                    assert [tool.name for tool in (await session.list_tools()).tools] == ["inspect_attempt"]
+                    return await session.call_tool("inspect_attempt", request.model_dump(mode="json", exclude_none=True))
+
+    async with asyncio.timeout(15), application.router.lifespan_context(application):
+        return list(await asyncio.gather(*(inspect(headers) for headers in callers)))
 
 
 def _login_cli(client: TestClient, username: str, password: str) -> dict[str, str]:
@@ -272,6 +337,7 @@ def _setup_asr_eval_fixture(client: TestClient) -> dict[str, Any]:
     return {
         "ws_id": ws_id,
         "admin_h": admin_h,
+        "admin_id": admin.id,
         "alice_id": alice["id"],
         "alice_h": alice_h,
         "asr_tpl_id": asr_tpl["id"],
@@ -516,6 +582,7 @@ def test_e1_e2_e3_e5_argo_asr_evaluation_guards_idempotency_compare_and_cli(
 
         # Rerun keeps attempt #1 intact and creates attempt #2
         rerun = client.post(f"/api/workspaces/{ws_id}/evaluations/{run1['id']}/rerun", headers=alice_h).json()
+        assert run1["type"] == rerun["type"] == "evaluation"
         assert len(rerun["attempts"]) == 2
         assert asyncio.run(dispatch_pending_outbox_task()) == 1
         rep_a1 = client.get(
@@ -524,6 +591,12 @@ def test_e1_e2_e3_e5_argo_asr_evaluation_guards_idempotency_compare_and_cli(
         ).json()
         assert rep_a1["attempt"]["attempt_number"] == 1
         assert rep_a1["attempt"]["status"] == "succeeded"
+
+        for target, number in ((None, 2), (UUID(attempt1_id), 1)):
+            query = InspectAttemptInput(workspace_id=UUID(ws_id), run_id=UUID(run1["id"]), attempt_id=target)
+            reply = asyncio.run(_call_inspect_stdio(alice_h, query))
+            assert not reply.isError
+            assert InspectAttemptResult.model_validate(reply.structuredContent).attempt_number == number
 
         # CLI `cedar eval list | run | status | report`
         def fake_api_request(
@@ -556,7 +629,142 @@ def test_e1_e2_e3_e5_argo_asr_evaluation_guards_idempotency_compare_and_cli(
             assert json.loads(capsys.readouterr().out)["metrics"][0]["metric_key"] == "wer"
 
 
-def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel() -> None:
+        user_id = UUID(env["alice_id"])
+        args = {"workspace_id": ws_id, "type": "evaluation"}
+        page = invoke_list_tasks({**args, "query": "asr", "status": "succeeded", "limit": 2}, lambda _: user_id)
+        assert [str(item.task_id) for item in page.items] == [changed["id"], run2["id"]]
+        assert page.next_offset == 2
+        last = invoke_list_tasks({**args, "offset": page.next_offset}, lambda _: user_id)
+        assert last.next_offset is None
+        (item,) = last.items
+        assert str(item.task_id) == run1["id"]
+        assert str(item.dataset_version_id) == env["test_ver_id"]
+        assert str(item.latest_attempt_id) == rerun["latest_attempt"]["id"]
+        diagnosis = InspectAttemptResult.model_validate(INSPECT.invoke({
+            "workspace_id": ws_id, "task_id": str(item.task_id), "attempt_id": str(item.latest_attempt_id),
+        }, lambda _: user_id))
+        assert diagnosis.task_id == diagnosis.run_id == item.task_id
+        assert diagnosis.attempt_number == 2
+        window = {**args, "created_from": item.created_at.isoformat(),
+                  "created_before": page.items[-1].created_at.isoformat()}
+        assert invoke_list_tasks(window, lambda _: user_id).items == [item]
+        assert not invoke_list_tasks({**args, "query": "%"}, lambda _: user_id).items
+        assert not invoke_list_tasks({**args, "status": "failed"}, lambda _: user_id).items
+        with pytest.raises(AccessError):
+            invoke_list_tasks({**args, "workspace_id": str(UUID(int=0))}, lambda _: user_id)
+
+        asyncio.run(_exercise_catalog(user_id, ws_id, run1["id"], run2["id"], changed["id"], attempt1_id))
+        summary_request = InspectAttemptInput(workspace_id=UUID(ws_id), task_id=item.task_id)
+        _verify_large_report(user_id, summary_request)
+        trace = TraceVersionInput(workspace_id=UUID(ws_id), version_id=UUID(env["test_ver_id"]))
+        modules = f"/api/workspaces/{ws_id}/members/{user_id}/modules"
+        client.put(modules, json={"modules": ["datasets", "projects"]}, headers=admin_h).raise_for_status()
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            lineage = trace_version(db, user_id=user_id, request=trace)
+            assert lineage.sources and len(lineage.sources) == 2
+            assert {str(row.accepted_revision_id) for row in lineage.sources} == {
+                row["accepted_revision_id"] for row in rep1["predictions"]
+            }
+            with pytest.raises(AccessError):
+                summarize_report(db, user_id=user_id, request=summary_request)
+        client.put(modules, json={"modules": ["evaluations"]}, headers=admin_h).raise_for_status()
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            assert summarize_report(db, user_id=user_id, request=summary_request).dataset_version_id is None
+            with pytest.raises(AccessError):
+                trace_version(db, user_id=user_id, request=trace)
+        redacted = invoke_list_tasks(args, lambda _: user_id)
+        assert len(redacted.items) == 3 and all(row.dataset_version_id is None for row in redacted.items)
+        client.put(modules, json={"modules": ["datasets"]}, headers=admin_h).raise_for_status()
+        with pytest.raises(AccessError):
+            invoke_list_tasks(args, lambda _: user_id)
+
+    _verify_task_migration_roundtrip()
+
+
+def invoke_list_tasks(arguments: Arguments, resolve_user: ResolveUser) -> ListWorkflowTasksResult:
+    return ListWorkflowTasksResult.model_validate(LIST_WORKFLOW_TASKS.invoke(arguments, resolve_user))
+
+
+def _verify_task_migration_roundtrip() -> None:
+    """Exercise both migration directions against committed, multi-attempt test data."""
+    tables = ("workflow_tasks", "evaluation_tasks", "workflow_attempts", "evaluation_metrics",
+              "evaluation_predictions", "background_jobs", "outbox_events")
+
+    type TableSnapshots = dict[str, str]
+
+    def snapshot(conn: Connection) -> TableSnapshots:
+        return {
+            table: conn.execute(text(f"SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY id)::text, '') FROM {table} t")).scalar_one()
+            for table in tables
+        }
+
+    # PostgreSQL transactional DDL: closing the connection rolls the rehearsal back.
+    with get_engine(TEST_DATABASE_URL).connect() as conn:
+        before = snapshot(conn)
+        assert all(before.values())
+        with Operations.context(MigrationContext.configure(conn)):
+            d102_workflow_tasks.downgrade()
+            assert conn.scalar(text("SELECT max(attempt_number) FROM evaluation_attempts")) == 2
+            d102_workflow_tasks.upgrade()
+        assert snapshot(conn) == before
+
+
+def test_general_task_isolated_from_evaluations_and_downgrade() -> None:
+    with TestClient(app) as client:
+        env = _setup_asr_eval_fixture(client)
+        workspace_id = UUID(env["ws_id"])
+        user_id = UUID(env["alice_id"])
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            runner = Runner(workspace_id=workspace_id, name="Processing", created_by=user_id)
+            db.add(runner)
+            db.flush()
+            version = RunnerVersion(
+                runner_id=runner.id, workspace_id=workspace_id, version=1, template_id=UUID(env["asr_tpl_id"]),
+                namespace="test", workflow_template_name="process", spec_digest="test",
+            )
+            db.add(version)
+            db.flush()
+            task = WorkflowTask(workspace_id=workspace_id, requested_by=user_id, runner_version_id=version.id)
+            db.add(task)
+            db.flush()
+            attempt = WorkflowAttempt(
+                task_id=task.id, workspace_id=workspace_id, attempt_number=1, status="running",
+                argo_namespace="test", argo_workflow_name="process-1", run_manifest_storage_key="input.json",
+                output_prefix="process/",
+            )
+            db.add(attempt)
+            db.flush()
+            task.latest_attempt_id = attempt.id
+            db.commit()
+            assert task.type == WorkflowTaskType.GENERAL
+            assert not invoke_list_tasks(
+                {"workspace_id": str(workspace_id), "type": "evaluation"}, lambda _: user_id,
+            ).items
+            assert attempt.run_id == task.id
+            assert db.get(EvaluationTask, task.id) is None
+            assert reconcile_active_evaluations(db) == 0
+            assert submit_evaluation_attempt(db, attempt.id) is None
+            assert attempt.status == "running"
+            task_id = task.id
+
+        url = f"/api/workspaces/{workspace_id}/evaluations"
+        assert client.get(url, headers=env["alice_h"]).json() == []
+        assert client.get(f"{url}/{task_id}", headers=env["alice_h"]).status_code == 404
+        assert client.post(f"{url}/{task_id}/rerun", headers=env["alice_h"]).status_code == 404
+
+        with get_engine(TEST_DATABASE_URL).connect() as conn:
+            with pytest.raises(DBAPIError, match="Cannot downgrade"):
+                with Operations.context(MigrationContext.configure(conn)):
+                    d102_workflow_tasks.downgrade()
+            conn.rollback()
+            assert conn.scalar(text("SELECT type FROM workflow_tasks WHERE id = :id"), {"id": task_id}) == "general"
+            with pytest.raises(IntegrityError):
+                conn.execute(text("UPDATE workflow_tasks SET type = 'unknown' WHERE id = :id"), {"id": task_id})
+
+
+def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     with TestClient(app) as client:
         env = _setup_asr_eval_fixture(client)
         ws_id, admin_h, alice_h = env["ws_id"], env["admin_h"], env["alice_h"]
@@ -595,12 +803,38 @@ def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel() -> None
         ).json()
         assert asyncio.run(dispatch_pending_outbox_task()) == 1
         rep_missing = client.get(f"/api/workspaces/{ws_id}/evaluations/{run_missing['id']}/report", headers=alice_h).json()
+        assert rep_missing["run"]["type"] == "evaluation"
         assert rep_missing["run"]["status"] == "failed"
         assert rep_missing["attempt"]["error_code"] == "evaluations.outputs_invalid"
         assert any(
             al["code"] == "eval.alert.missing_prediction" and al["sample_key"] == "utt-002"
             for al in rep_missing["attempt"]["alerts"]
         )
+        request = InspectAttemptInput(workspace_id=UUID(ws_id), run_id=UUID(run_missing["id"]))
+        alice_id = UUID(env["alice_id"])
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            evidence = inspect_attempt(db, user_id=alice_id, request=request)
+            failed = summarize_report(db, user_id=alice_id, request=request)
+            assert failed.coverage is None and failed.predicted_count is None and not failed.metrics
+            assert evidence.missing_sample_keys == ["utt-002"]
+            assert str(evidence.attempt_id) == rep_missing["attempt"]["id"]
+            assert not (db.dirty or db.new or db.deleted)
+        issuer = LocalIssuer(tmp_path / "oauth.json", monkeypatch, {"member": alice_id, "owner": env["admin_id"]})
+        member = issuer.headers("member", scope="profile cedar.read", user_id=str(env["admin_id"]))
+        (oauth_result,) = asyncio.run(_call_inspect_http(request, member, settings=issuer.settings))
+        assert InspectAttemptResult.model_validate(oauth_result.structuredContent) == evidence
+        (http_result,) = asyncio.run(_call_inspect_http(request, alice_h))
+        assert not http_result.isError
+        assert InspectAttemptResult.model_validate(http_result.structuredContent) == evidence
+        reply = asyncio.run(_call_inspect_stdio(alice_h, request))
+        assert not reply.isError
+        assert reply.structuredContent and reply.structuredContent["type"] == rep_missing["run"]["type"]
+        assert InspectAttemptResult.model_validate(reply.structuredContent) == evidence
+        assert "predictions_download_url" not in str(reply.content)
+        wrong_workspace = InspectAttemptInput(workspace_id=UUID(int=0), run_id=request.run_id)
+        denied = asyncio.run(_call_inspect_stdio(alice_h, wrong_workspace))
+        assert denied.isError and "Authentication required" in str(denied.content)
+        assert denied.structuredContent is None
         sim.drop_prediction_keys.clear()
 
         # Held running workflow -> cancel + scheduled reconcile
@@ -633,12 +867,29 @@ def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel() -> None
             },
             headers=alice_h,
         ).json()
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            pair = CompareRunsInput(
+                workspace_id=UUID(ws_id), baseline_task_id=request.task_id, candidate_task_id=UUID(run_queued["id"]),
+            )
+            comparison = compare_runs(db, user_id=alice_id, request=pair)
+            assert not comparison.comparable and comparison.metrics == []
+            assert "both attempts must have succeeded" in comparison.differences
+            other_run = InspectAttemptInput(
+                workspace_id=UUID(ws_id), run_id=UUID(run_queued["id"]), attempt_id=evidence.attempt_id
+            )
+            with pytest.raises(EvaluationError):
+                inspect_attempt(db, user_id=alice_id, request=other_run)
+            with pytest.raises(EvaluationError):
+                summarize_report(db, user_id=alice_id, request=other_run)
         client.delete(
             f"/api/workspaces/{ws_id}/dataset-folders/{env['folder_id']}/members/{env['alice_id']}",
             headers=admin_h,
         )
         assert asyncio.run(dispatch_pending_outbox_task()) == 1
         # Zero new Argo workflows submitted!
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            with pytest.raises(DatasetError):
+                compare_runs(db, user_id=alice_id, request=pair)
         assert sim.submit_call_count == prev_submits
 
         # Admin inspects queued run -> failed cleanly with evaluations.access_revoked
@@ -646,7 +897,31 @@ def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel() -> None
         assert admin_view["status"] == "failed"
         assert admin_view["latest_attempt"]["error_code"] == "evaluations.access_revoked"
 
+        assert not invoke_list_tasks({"workspace_id": ws_id, "type": "evaluation"}, lambda _: alice_id).items
         # A3: Alice can no longer list runs or view ANY historical report / re-issue download URLs (404)
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            with pytest.raises(DatasetError):
+                summarize_report(db, user_id=alice_id, request=request)
+            with pytest.raises(DatasetError):
+                trace_version(db, user_id=alice_id, request=TraceVersionInput(
+                    workspace_id=UUID(ws_id), version_id=UUID(env["test_ver_id"]),
+                ))
+            with pytest.raises(DatasetError):
+                inspect_attempt(db, user_id=alice_id, request=request)
+        oauth_denied, oauth_admin = asyncio.run(_call_inspect_http(
+            request, member, issuer.headers("owner"), settings=issuer.settings,
+        ))
+        assert oauth_denied.isError and oauth_denied.structuredContent is None
+        assert "utt-002" not in str(oauth_denied.content)
+        assert InspectAttemptResult.model_validate(oauth_admin.structuredContent) == evidence
+        http_denied, http_admin = asyncio.run(_call_inspect_http(request, alice_h, admin_h))
+        assert not http_admin.isError
+        assert InspectAttemptResult.model_validate(http_admin.structuredContent) == evidence
+        assert http_denied.isError and http_denied.structuredContent is None
+        assert "utt-002" not in str(http_denied.content)
+        denied = asyncio.run(_call_inspect_stdio(alice_h, request))
+        assert denied.isError and denied.structuredContent is None
+        assert "utt-002" not in str(denied.content)
         assert client.get(f"/api/workspaces/{ws_id}/evaluations", headers=alice_h).json() == []
         assert client.get(f"/api/workspaces/{ws_id}/evaluations/{run_missing['id']}/report", headers=alice_h).status_code == 404
 
@@ -895,3 +1170,142 @@ def test_publication_waits_for_a_concurrent_first_draft_save() -> None:
                 assert publishing.result().status_code == 409
         finally:
             event.remove(engine, "before_cursor_execute", hold_draft_transaction)
+
+
+async def _exercise_catalog(user: UUID, ws: str, first: str, second: str, changed: str, old: str) -> None:
+    server = create_server(lambda _: user, tools=READ_ONLY_TOOLS)
+    async with create_connected_server_and_client_session(server) as client:
+        assert {tool.name for tool in (await client.list_tools()).tools} == {
+            "list_workspaces", "list_workflow_tasks", "inspect_attempt", "summarize_report",
+            "trace_version", "compare_runs",
+        }
+        workspaces = (await client.call_tool("list_workspaces", {})).structuredContent
+        assert workspaces and [w["workspace_id"] for w in workspaces["items"]] == [ws]
+        tasks = (await client.call_tool("list_workflow_tasks", {"workspace_id": ws, "type": "evaluation"})).structuredContent
+        assert tasks and tasks["items"][-1]["task_id"] == first
+        args = {"workspace_id": ws, "task_id": first, "attempt_id": old}
+        diagnosis = (await client.call_tool("inspect_attempt", args)).structuredContent
+        assert diagnosis and diagnosis["attempt_number"] == 1
+        report = (await client.call_tool("summarize_report", args)).structuredContent
+        assert report and report["attempt_id"] == old and report["coverage"] == 1
+        assert report["metrics"][0]["value"] == 0 and report["anomaly_count"] == 0
+        assert "payload" not in str(report) and "download" not in str(report)
+        trace = (await client.call_tool("trace_version", {
+            "workspace_id": ws, "version_id": report["dataset_version_id"],
+        })).structuredContent
+        assert trace and trace["member_count"] == 2 and trace["sources"] is None
+        ids = {"workspace_id": ws, "baseline_task_id": first, "candidate_task_id": second}
+        result = (await client.call_tool("compare_runs", ids)).structuredContent
+        assert result and result["comparable"] and result["metrics"][0]["change"] == "regressed"
+        assert result["baseline_attempt_id"] == tasks["items"][-1]["latest_attempt_id"]
+        mismatch = (await client.call_tool("compare_runs", ids | {"candidate_task_id": changed})).structuredContent
+        assert mismatch and not mismatch["comparable"] and mismatch["changed_inputs"] == ["language"]
+        assert mismatch["metrics"] == []
+        for candidate in (first, str(UUID(int=0))):
+            error = await client.call_tool("compare_runs", ids | {"candidate_task_id": candidate})
+            assert error.isError and error.structuredContent is None
+
+
+def _verify_large_report(user: UUID, request: InspectAttemptInput) -> None:
+    # The session rolls back this synthetic expansion of the two-sample fixture.
+    with get_session_factory(TEST_DATABASE_URL)() as db:
+        task = db.get(EvaluationTask, request.task_id)
+        assert task and task.latest_attempt_id
+        member = db.scalar(select(VersionMember).where(VersionMember.version_id == task.dataset_version_id))
+        assert member
+        original = db.get(SourceItem, member.source_item_id)
+        assert original
+        sources = [
+            SourceItem(workspace_id=request.workspace_id, batch_id=original.batch_id, stable_sample_key=f"extra-{i:04}",
+                       template_version_id=member.template_version_id, input_artifact_digest=member.input_artifact_digest)
+            for i in range(998)
+        ]
+        db.add_all(sources)
+        db.flush()
+        revisions = [AnnotationRevision(workspace_id=request.workspace_id, source_item_id=row.id,
+                                        template_version_id=row.template_version_id) for row in sources]
+        db.add_all(revisions)
+        db.flush()
+        for source, revision in zip(sources, revisions, strict=True):
+            db.add(VersionMember(
+                version_id=task.dataset_version_id, source_item_id=source.id, stable_sample_key=source.stable_sample_key,
+                accepted_revision_id=revision.id, template_version_id=source.template_version_id,
+                input_artifact_digest=source.input_artifact_digest, sample_digest=member.sample_digest,
+            ))
+            db.add(EvaluationPrediction(
+                workspace_id=request.workspace_id, run_id=task.id, attempt_id=task.latest_attempt_id,
+                source_item_id=source.id, stable_sample_key=source.stable_sample_key,
+                accepted_revision_id=revision.id, is_empty_prediction=True, reference_payload={"private": "redact"},
+            ))
+        db.flush()
+        report = summarize_report(db, user_id=user, request=request)
+        assert report.expected_count == 1000 and report.predicted_count == 2 and report.coverage == 0.002
+        assert report.anomaly_count == 998 and len(report.anomaly_keys) == 10
+        assert "private" not in report.model_dump_json()
+
+        original_version = db.get(DatasetVersion, task.dataset_version_id)
+        assert original_version
+        empty = DatasetVersion(
+            workspace_id=request.workspace_id, dataset_id=original_version.dataset_id,
+            version_number=999, purpose=original_version.purpose, template_id=original_version.template_id,
+            manifest_digest="0" * 64,
+        )
+        db.add(empty)
+        db.flush()
+        task.dataset_version_id = empty.id
+        db.flush()
+        empty_report = summarize_report(db, user_id=user, request=request)
+        assert empty_report.expected_count == 0 and empty_report.coverage is None
+
+
+def test_workspace_discovery_pagination_and_membership_revocation() -> None:
+    with TestClient(app) as client:
+        env = _setup_asr_eval_fixture(client)
+        user = UUID(env["alice_id"])
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            assert not list_workspaces(db, user_id=UUID(int=0), request=PageInput()).items
+            duplicate = Workspace(slug="duplicate", name="ASR Eval")
+            db.add(duplicate)
+            db.flush()
+            grant = WorkspaceMember(user_id=user, workspace_id=duplicate.id)
+            db.add(grant)
+            db.flush()
+            first = list_workspaces(db, user_id=user, request=PageInput(limit=1))
+            assert first.next_offset == 1
+            second = list_workspaces(db, user_id=user, request=PageInput(limit=1, offset=first.next_offset))
+            assert second.next_offset is None
+            assert {row.slug for row in first.items + second.items} == {"duplicate", "asr-eval"}
+            db.delete(grant)
+            db.flush()
+            assert [w.slug for w in list_workspaces(db, user_id=user, request=PageInput()).items] == ["asr-eval"]
+
+
+def test_mcp_http_rechecks_cli_session_after_logout() -> None:
+    application = create_app(replace(get_settings(), mcp=MCPSettings(http_enabled=True)))
+    with TestClient(application, base_url="http://127.0.0.1", client=("127.0.0.1", 1234)) as client:
+        env = _setup_asr_eval_fixture(client)
+        headers = {**env["alice_h"], "Accept": "application/json, text/event-stream"}
+        message = {"method": "tools/list", "id": 1, "jsonrpc": "2.0"}
+        assert client.post("/mcp", headers=headers, json=message).status_code == 200
+        assert client.post("/api/auth/logout", headers=env["alice_h"]).status_code == 204
+        denied = client.post("/mcp", headers=headers, json=message)
+        assert denied.status_code == 401 and "inspect_attempt" not in denied.text
+
+
+def test_oauth_rechecks_local_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with TestClient(app) as client:
+        env = _setup_asr_eval_fixture(client)
+    uid = UUID(env["alice_id"])
+    issuer = LocalIssuer(tmp_path / "oauth.json", monkeypatch, {"member": uid, "missing": UUID(int=1)})
+    application = create_app(replace(get_settings(), mcp=issuer.settings))
+    with TestClient(application, base_url=BASE, client=LOCAL) as client:
+        headers = issuer.headers("member")
+        assert client.post("/mcp", headers=headers, json=LIST).status_code == 200
+        assert client.post("/mcp", headers=env["alice_h"], json=LIST).status_code == 401
+        assert client.post("/mcp", headers=issuer.headers("missing"), json=LIST).status_code == 403
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            user = db.get(User, uid)
+            assert user
+            user.is_active = False
+            db.commit()
+        assert client.post("/mcp", headers=headers, json=LIST).status_code == 403

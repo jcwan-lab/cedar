@@ -1,9 +1,10 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import Field
 
+from apps.api.enums.runner import WorkflowTaskType
 from apps.api.db.serialization import CedarInputSchema, CedarSchema
 from apps.api.enums.evaluation import (
     EvaluationRunStatus,
@@ -151,6 +152,7 @@ class EvaluationAttemptResponse(CedarSchema):
 
 
 class EvaluationRunResponse(CedarSchema):
+    type: Literal[WorkflowTaskType.EVALUATION]
     id: UUID
     workspace_id: UUID
     dataset_version_id: UUID

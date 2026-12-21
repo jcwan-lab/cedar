@@ -8,6 +8,8 @@
 !apps/__init__.py
 !apps/api/
 !apps/api/**/*.py
+!apps/mcp/
+!apps/mcp/**/*.py
 !apps/cli/
 !apps/cli/**/*.py
 !apps/web/

@@ -3,6 +3,7 @@ import type {
   MetricDirection,
   ModelSourceType,
   RunnerVersionStatus,
+  WORKFLOW_TASK_TYPES,
 } from "../enums";
 
 export interface RunnerVersionSummary {
@@ -104,6 +105,7 @@ export interface EvaluationAttempt {
 }
 
 export interface EvaluationRunSummary {
+  type: typeof WORKFLOW_TASK_TYPES.EVALUATION;
   id: string;
   workspace_id: string;
   dataset_version_id: string;

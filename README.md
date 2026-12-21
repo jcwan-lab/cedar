@@ -24,7 +24,7 @@
 | **A** | **Annotation** | Define what to label and how to render it via low-code templates, then dispatch annotation and review tasks |
 | **R** | **Revisions** | Retain every submission and its provenance so any evaluation result traces back to the exact annotation revision |
 
-> **Current Stage**: **Release 1.0.1 (End-to-End Local Runnable & Verified)** — See [Development Progress & Current Capabilities](#-development-progress--current-capabilities) below, [Releases (`releases/`)](releases/README.md) ([v1.0.1](releases/1.0.1.md)), [Local Development](dev/README.md), and [Release 1.0.1 Plan](harness/plan/release_1.0.1/README.md).
+> **Current branch** — [1.0.2 development preview](release.md) · [Development plan](harness/plan/release_1.0.2/README.md) · [Stable release 1.0.1](releases/1.0.1.md) · [Local development](dev/README.md)
 >
 > **Disclaimer**: This repository is an independent personal project and has **not** been battle-tested in commercial or production environments. Please evaluate and use it at your own discretion.
 
@@ -32,7 +32,13 @@
 
 ## 📊 Development Progress & Current Capabilities
 
-In CEDAR 1.0.1, an eligible reviewer must accept each edited reference answer before it can enter a new dataset version. Frozen samples, exports, and evaluation inputs use the answer accepted for that version. This release also adds annotation autosave and retry, paginated sample lists, historical template rendering, and per-sample evaluation comparisons. [1.0.1 release notes](release.md)
+**1.0.2 development preview** — [CEDAR MCP](apps/mcp/README.md) supports stdio and an optional local Streamable HTTP endpoint at `/mcp`. HTTP is disabled by default. Local HTTP accepts either CLI sessions or OAuth access tokens, selected at startup. The OAuth resource server has passed isolated tests. Only `inspect_attempt` is exposed. All [six read-only tools](harness/plan/release_1.0.2/tools.md) passed local integration tests. Remote OAuth access is pending. [MCP architecture](harness/architecture/mcp.md)
+
+[Built-in OAuth](harness/architecture/oauth.md) now supports confidential client pre-registration and local authorization requests with the MCP SDK Provider. After migration `d103_oauth` and a Web build, users can sign in to CEDAR and approve or deny read access locally. Clients can exchange a code with S256 PKCE, verify signed JWT access tokens against the local JWKS and rotate refresh tokens. Built-in tokens cannot call MCP tools yet.
+
+[Workflow tasks and attempts](harness/architecture/runner.md) preserve existing evaluation IDs and history. This development version requires migration `d102_workflow_tasks` before starting the updated services. General tasks support storage only.
+
+In CEDAR 1.0.1, an eligible reviewer must accept each edited reference answer before it can enter a new dataset version. Frozen samples, exports, and evaluation inputs use the answer accepted for that version. This release also adds annotation autosave and retry, paginated sample lists, historical template rendering, and per-sample evaluation comparisons. [1.0.1 release notes](releases/1.0.1.md)
 
 ### ✅ Ready to Use Today (Verified End-to-End)
 
@@ -136,7 +142,7 @@ Docker Compose orchestrates **API**, **Web**, **Worker**, and **Scheduler** (wit
 | --- | --- |
 | [Releases](releases/README.md) · [v1.0.1](releases/1.0.1.md) | Versioned release notes archive (`releases/<x.y.z>.md`), verification records, and upgrade notes |
 | [Local Development](dev/README.md) · [Deployment](deploy/README.md) | Hot-reload source setup, service integration, and Compose config |
-| [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) | Backend service, browser UI, and command-line client |
+| [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) · [MCP](apps/mcp/README.md) | Backend, browser UI, command-line client and MCP server |
 | [Worker & Scheduler](apps/api/workers/README.md) | Background jobs, scheduled dispatch, and pipeline verification |
 | [Shared Contracts](packages/contracts/README.md) | Cross-process exchange schemas and reference fixtures |
 | [Architecture](harness/plan/release_1.0.0/architecture.md) · [Agent Guide](AGENTS.md) | Module responsibilities, engineering conventions, and verification |

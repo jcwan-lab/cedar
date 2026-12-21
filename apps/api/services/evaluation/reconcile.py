@@ -13,12 +13,11 @@ from apps.api.core.errors import CedarError
 from apps.api.core.storage import get_object_storage
 from apps.api.db.models.datasets import Dataset, DatasetVersion, VersionMember
 from apps.api.db.models.dialogue import GraphRevision
+from apps.api.db.models.runner import RunnerVersion, WorkflowAttempt
 from apps.api.db.models.evaluation import (
-    EvaluationAttempt,
     EvaluationMetric,
     EvaluationPrediction,
-    EvaluationRun,
-    RunnerVersion,
+    EvaluationTask,
 )
 from apps.api.db.models.templates import TemplateVersion
 from apps.api.db.models.workflow import AnnotationRevision
@@ -36,12 +35,12 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def submit_evaluation_attempt(db: Session, attempt_id: UUID) -> EvaluationAttempt | None:
+def submit_evaluation_attempt(db: Session, attempt_id: UUID) -> WorkflowAttempt | None:
     """Worker submission step: A3 re-auth -> spec drift guard -> E3 deterministic Argo lookup/create."""
-    attempt = db.scalar(select(EvaluationAttempt).where(EvaluationAttempt.id == attempt_id).with_for_update())
+    attempt = db.scalar(select(WorkflowAttempt).where(WorkflowAttempt.id == attempt_id).with_for_update())
     if attempt is None:
         return None
-    run = db.get(EvaluationRun, attempt.run_id)
+    run = db.get(EvaluationTask, attempt.task_id)
     if run is None:
         return None
 
@@ -143,8 +142,8 @@ def submit_evaluation_attempt(db: Session, attempt_id: UUID) -> EvaluationAttemp
 
 def _collect_and_validate_outputs(
     db: Session,
-    run: EvaluationRun,
-    attempt: EvaluationAttempt,
+    run: EvaluationTask,
+    attempt: WorkflowAttempt,
 ) -> None:
     """Validate outputs_manifest.json, metrics.json, predictions.jsonl -> persist E4 alerts or E5 results."""
     storage = get_object_storage()
@@ -263,12 +262,12 @@ def _collect_and_validate_outputs(
         run.updated_at = now
 
 
-def reconcile_evaluation_attempt(db: Session, attempt_id: UUID) -> EvaluationAttempt | None:
+def reconcile_evaluation_attempt(db: Session, attempt_id: UUID) -> WorkflowAttempt | None:
     """Idempotent Argo reconciliation tolerant of duplicates, out-of-order updates, and TTL workflow cleanup."""
-    attempt = db.scalar(select(EvaluationAttempt).where(EvaluationAttempt.id == attempt_id).with_for_update())
+    attempt = db.scalar(select(WorkflowAttempt).where(WorkflowAttempt.id == attempt_id).with_for_update())
     if attempt is None:
         return None
-    run = db.get(EvaluationRun, attempt.run_id)
+    run = db.get(EvaluationTask, attempt.task_id)
     if run is None:
         return None
 
@@ -332,9 +331,10 @@ def reconcile_active_evaluations(db: Session, limit: int = 50) -> int:
     """Reconcile all non-terminal submitted evaluation attempts (called by Taskiq Scheduler)."""
     active_ids = list(
         db.scalars(
-            select(EvaluationAttempt.id)
+            select(WorkflowAttempt.id)
+            .join(EvaluationTask, EvaluationTask.id == WorkflowAttempt.task_id)
             .where(
-                EvaluationAttempt.status.in_(
+                WorkflowAttempt.status.in_(
                     [
                         EvaluationRunStatus.SUBMITTED.value,
                         EvaluationRunStatus.RUNNING.value,
@@ -343,7 +343,7 @@ def reconcile_active_evaluations(db: Session, limit: int = 50) -> int:
                     ]
                 )
             )
-            .order_by(EvaluationAttempt.created_at.asc())
+            .order_by(WorkflowAttempt.created_at.asc())
             .limit(limit)
         ).all()
     )

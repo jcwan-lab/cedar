@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from functools import lru_cache
 import os
@@ -54,6 +54,25 @@ class DatabaseSettings:
             url=os.environ.get("CEDAR_DATABASE_URL") or DEFAULT_DATABASE_URL,
             echo=bool(_env_bool("CEDAR_DB_ECHO", False)),
             pool_pre_ping=True,
+        )
+
+
+@dataclass(frozen=True)
+class MCPSettings:
+    http_enabled: bool = False
+    oauth_config: str | None = None
+    builtin_issuer: str | None = None
+    session_token: str = field(default="", repr=False)
+    signing_key_file: str | None = None
+
+    @classmethod
+    def from_env(cls) -> "MCPSettings":
+        return cls(
+            http_enabled=bool(_env_bool("CEDAR_MCP_HTTP_ENABLED", False)),
+            oauth_config=os.environ.get("CEDAR_MCP_OAUTH_CONFIG") or None,
+            builtin_issuer=os.environ.get("CEDAR_OAUTH_ISSUER") or None,
+            signing_key_file=os.environ.get("CEDAR_OAUTH_SIGNING_KEY_FILE") or None,
+            session_token=os.environ.get("CEDAR_MCP_SESSION_TOKEN", "").strip(),
         )
 
 
@@ -151,6 +170,7 @@ class AppSettings:
     storage: StorageSettings
     broker: BrokerSettings
     argo: ArgoSettings
+    mcp: MCPSettings = field(default_factory=MCPSettings)
 
     @classmethod
     def from_env(cls) -> "AppSettings":
@@ -161,6 +181,7 @@ class AppSettings:
             storage=StorageSettings.from_env(),
             broker=BrokerSettings.from_env(),
             argo=ArgoSettings.from_env(),
+            mcp=MCPSettings.from_env(),
         )
 
 

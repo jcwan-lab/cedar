@@ -8,16 +8,19 @@ Web 和 CLI 都通过 HTTP 调用 API；后端采用分层清晰的模块化单�
 | --- | --- |
 | API 应用装配、分模块配置、存储、Argo 与总路由 | [main.py](../../apps/api/main.py) · [core/settings.py](../../apps/api/core/settings.py) · [core/storage.py](../../apps/api/core/storage.py) · [core/argo.py](../../apps/api/core/argo.py) · [routers/router.py](../../apps/api/routers/router.py) |
 | 后端管理与数据迁移命令 | [cmd/__main__.py](../../apps/api/cmd/__main__.py) · [cmd/bootstrap.py](../../apps/api/cmd/bootstrap.py) · [cmd/db.py](../../apps/api/cmd/db.py) |
-| 数据库模型、序列化与迁移 | [db/models/](../../apps/api/db/models/__init__.py) · [db/serialization.py](../../apps/api/db/serialization.py) · [alembic.ini](../../alembic.ini) |
+| 数据库模型、序列化与迁移 | [任务表与迁移](runner.md#迁移与回退) · [db/models/](../../apps/api/db/models/__init__.py) · [db/serialization.py](../../apps/api/db/serialization.py) · [alembic.ini](../../alembic.ini) |
 | 异步作业与周期任务（Taskiq） | [services/jobs/](../../apps/api/services/jobs/__init__.py) · [workers/broker.py](../../apps/api/workers/broker.py) · [workers/async_tasks/](../../apps/api/workers/async_tasks/__init__.py) · [workers/scheduled/](../../apps/api/workers/scheduled/__init__.py) · [workers/runtime.py](../../apps/api/workers/runtime.py) |
 | 枚举与 HTTP Pydantic 契约 | [enums/](../../apps/api/enums/__init__.py) · [schemas/access.py](../../apps/api/schemas/access.py) |
 | 业务逻辑与事务 | [services/access.py](../../apps/api/services/access.py) · [services/templates.py](../../apps/api/services/templates.py) · [services/workflow/](../../apps/api/services/workflow/__init__.py) · [services/dialogue.py](../../apps/api/services/dialogue.py) · [services/datasets/](../../apps/api/services/datasets/__init__.py) · [services/evaluation/](../../apps/api/services/evaluation/__init__.py) · [services/jobs/](../../apps/api/services/jobs/__init__.py) |
 | HTTP 路由控制器（分域子目录） | [routers/system/](../../apps/api/routers/system/__init__.py) · [routers/access/](../../apps/api/routers/access/__init__.py) · [routers/templates/](../../apps/api/routers/templates/__init__.py) · [routers/projects/](../../apps/api/routers/projects/__init__.py) · [routers/dialogue/](../../apps/api/routers/dialogue/__init__.py) · [routers/datasets/](../../apps/api/routers/datasets/__init__.py) · [routers/evaluations/](../../apps/api/routers/evaluations/__init__.py) · [routers/storage/](../../apps/api/routers/storage/__init__.py) · [routers/jobs/](../../apps/api/routers/jobs/__init__.py) |
 | 浏览器前端结构与 TS 枚举/类型 | [app/App.tsx](../../apps/web/src/app/App.tsx) · [core/enums/](../../apps/web/src/core/enums/index.ts) · [core/types/](../../apps/web/src/core/types/access.ts) · [vite.config.ts](../../apps/web/vite.config.ts) |
 | 命令行入口与子命令 | [cli/__main__.py](../../apps/cli/__main__.py) · [cli/client.py](../../apps/cli/client.py) · [CLI 说明](../../apps/cli/README.md) |
+| Runner、任务类型与多次执行 | [Runner 与任务类型](runner.md) |
+| OAuth 客户端预注册、授权流程与迁移 | [从一次授权理解五张表](oauth.md) |
+| MCP 工具发现、会话认证与调用 | [MCP 架构与调用流程](mcp.md) · [运行说明](../../apps/mcp/README.md) · [server.py](../../apps/mcp/server.py) · [评估诊断](../../apps/api/services/agent_tools/inspect_attempt.py) |
 | 跨进程共享数据格式 | [packages/contracts](../../packages/contracts/README.md) |
 
-## 三端目录结构与依赖边界
+## 应用目录结构与依赖边界
 
 ### 1. `apps/api`（后端分层架构）
 
@@ -59,6 +62,10 @@ apps/cli/
 ```
 
 **约束**：仅使用 Python 标准库；成功结果向 `stdout` 输出结构化 JSON，错误走 `stderr` 并返回非 0 退出码；部署站点通过 `zipapp` 将整个 `apps/cli/` 打包为单文件 `cedar-cli.pyz` 分发。
+
+### 4. `apps/mcp`（stdio 和本机 Streamable HTTP）
+
+Host 管理客户端，可启动 `python -m apps.mcp` 子进程，或直连 FastAPI 按需挂载的 `/mcp`。服务端通过 `apps/api/services` 复用会话认证、业务权限和评估查询。API 服务层不依赖 MCP。内置助手可以直接调用共享工具，只有连接其他 MCP Server 时才需要自己的 Client。
 
 ---
 

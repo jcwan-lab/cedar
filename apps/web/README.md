@@ -4,6 +4,8 @@
 
 通过首页导航进入 `/cli` 可下载命令行客户端并查看命令参考。开发服务器与生产构建均从仓库的 CLI 源文件生成下载内容。
 
+[OAuth 授权页](src/features/auth/ConsentPage.tsx)由内置签发方同源加载。先构建 Web，再按[本机授权流程](../../harness/architecture/oauth.md)启动 API，从客户端发起连接。直接在 Vite 地址打开页面无法获得请求绑定。
+
 ## 本地开发
 
 先按 [API 说明](../api/README.md)在本机 8000 端口启动后端，再从仓库根目录执行：

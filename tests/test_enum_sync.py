@@ -21,6 +21,8 @@ from apps.api.enums.evaluation import (
     ModelSourceType,
     RunnerVersionStatus,
 )
+from apps.api.enums.oauth import ConsentDecision
+from apps.api.enums.runner import WorkflowTaskType
 from apps.api.enums.jobs import BackgroundJobStatus, JobErrorCode, JobEventLevel, OutboxStatus
 from apps.api.enums.templates import (
     TemplateErrorCode,
@@ -62,6 +64,8 @@ def _extract_ts_array_values(source: str, const_name: str) -> set[str]:
 
 
 def test_access_enums_stay_in_sync_between_api_and_web() -> None:
+    oauth = WEB_ACCESS_ENUMS.with_name("oauth.ts").read_text(encoding="utf-8")
+    assert _extract_ts_object_values(oauth, "CONSENT_DECISIONS") == {item.value for item in ConsentDecision}
     ts_source = WEB_ACCESS_ENUMS.read_text(encoding="utf-8")
 
     assert _extract_ts_array_values(ts_source, "MODULE_KEYS") == {m.value for m in ModuleKey}
@@ -108,6 +112,11 @@ def test_dataset_enums_stay_in_sync_between_api_and_web() -> None:
     assert _extract_ts_object_values(ts_source, "EXPORT_STATUSES") == {v.value for v in ExportStatus}
     assert _extract_ts_object_values(ts_source, "PROJECT_EXPORT_MODES") == {v.value for v in ProjectExportMode}
     assert _extract_ts_object_values(ts_source, "DATASET_ERROR_CODES") == {v.value for v in DatasetErrorCode}
+
+
+def test_workflow_task_types_stay_in_sync_between_api_and_web() -> None:
+    source = (WEB_EVALUATION_ENUMS.parent / "runner.ts").read_text(encoding="utf-8")
+    assert _extract_ts_object_values(source, "WORKFLOW_TASK_TYPES") == {item.value for item in WorkflowTaskType}
 
 
 def test_evaluation_enums_stay_in_sync_between_api_and_web() -> None:

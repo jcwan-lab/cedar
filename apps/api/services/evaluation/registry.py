@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 from apps.api.core.argo import get_argo_client
 from apps.api.core.errors import EvaluationError, TemplateError
 from apps.api.core.settings import get_settings
-from apps.api.db.models.evaluation import Model, ModelVersion, Runner, RunnerVersion
+from apps.api.db.models.evaluation import Model, ModelVersion
+from apps.api.db.models.runner import Runner, RunnerVersion
 from apps.api.db.models.templates import Template
 from apps.api.enums.evaluation import (
     EvaluationErrorCode,

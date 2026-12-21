@@ -6,6 +6,7 @@ COPY pyproject.toml uv.lock alembic.ini ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY apps/__init__.py apps/__init__.py
 COPY apps/api apps/api
+COPY apps/mcp apps/mcp
 COPY apps/cli apps/cli
 COPY packages packages
 ENV PATH="/app/.venv/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

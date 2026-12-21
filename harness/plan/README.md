@@ -1,6 +1,8 @@
 # 从哪里查版本计划？
 
-当前开发计划为 [1.0.1](release_1.0.1/README.md)。[1.0.0 计划](release_1.0.0/README.md)保留首个正式版本的领域设计与验收条件。
+下一版 [1.0.2 · CEDAR Agent](release_1.0.2/README.md) 正在开发，先在 ChatGPT 中验证一次指定评估执行的只读诊断，再扩展工具并评估内置助手。下一步从[学习与开发清单](release_1.0.2/checklist.md)开始。
+
+已发布版本可查 [1.0.1 的验收记录](release_1.0.1/README.md) 和 [1.0.0 的领域设计与验收条件](release_1.0.0/README.md)。
 
 ## 怎样维护计划
 

@@ -1,5 +1,7 @@
 from enum import StrEnum
 
+from apps.api.enums.runner import WorkflowTaskStatus
+
 
 class RunnerVersionStatus(StrEnum):
     DRAFT = "draft"
@@ -12,15 +14,16 @@ class ModelSourceType(StrEnum):
     DYNAMIC_ENDPOINT = "dynamic_endpoint"
 
 
+# Preserve the evaluation API import and schema name.
 class EvaluationRunStatus(StrEnum):
-    QUEUED = "queued"
-    SUBMITTED = "submitted"
-    RUNNING = "running"
-    COLLECTING = "collecting"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    CANCELLING = "cancelling"
-    CANCELLED = "cancelled"
+    QUEUED = WorkflowTaskStatus.QUEUED.value
+    SUBMITTED = WorkflowTaskStatus.SUBMITTED.value
+    RUNNING = WorkflowTaskStatus.RUNNING.value
+    COLLECTING = WorkflowTaskStatus.COLLECTING.value
+    SUCCEEDED = WorkflowTaskStatus.SUCCEEDED.value
+    FAILED = WorkflowTaskStatus.FAILED.value
+    CANCELLING = WorkflowTaskStatus.CANCELLING.value
+    CANCELLED = WorkflowTaskStatus.CANCELLED.value
 
 
 class MetricDirection(StrEnum):

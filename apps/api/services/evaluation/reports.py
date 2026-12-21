@@ -1,5 +1,6 @@
 """Evaluation run queries, structured report drill-down (E5), comparability check, and live A3 folder re-auth."""
 
+from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
 
@@ -9,14 +10,15 @@ from sqlalchemy.orm import Session
 from apps.api.core.errors import EvaluationError
 from apps.api.core.storage import get_object_storage
 from apps.api.db.models.datasets import Dataset, DatasetVersion
+from apps.api.db.models.runner import WorkflowAttempt
 from apps.api.db.models.evaluation import (
-    EvaluationAttempt,
     EvaluationMetric,
     EvaluationPrediction,
-    EvaluationRun,
+    EvaluationTask,
 )
 from apps.api.enums.evaluation import EvaluationErrorCode, MetricDirection
 from apps.api.schemas.evaluation import (
+    EvaluationAttemptResponse,
     EvaluationCompareResponse,
     EvaluationMetricResponse,
     EvaluationPredictionResponse,
@@ -46,31 +48,32 @@ def list_evaluation_runs(
         return []
     runs = list(
         db.scalars(
-            select(EvaluationRun)
-            .join(DatasetVersion, DatasetVersion.id == EvaluationRun.dataset_version_id)
+            select(EvaluationTask)
+            .join(DatasetVersion, DatasetVersion.id == EvaluationTask.dataset_version_id)
             .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
             .where(
-                EvaluationRun.workspace_id == workspace_id,
+                EvaluationTask.workspace_id == workspace_id,
                 Dataset.folder_id.in_(visible_folders),
             )
-            .order_by(EvaluationRun.created_at.desc())
+            .order_by(EvaluationTask.created_at.desc())
         ).all()
     )
     return [to_run_response(db, r) for r in runs]
 
 
-def _load_authorized_run(
+def load_authorized_run(
     db: Session,
     *,
     workspace_id: UUID,
     user_id: UUID,
     run_id: UUID,
-) -> EvaluationRun:
+) -> EvaluationTask:
     row = db.execute(
-        select(EvaluationRun, DatasetVersion, Dataset)
-        .join(DatasetVersion, DatasetVersion.id == EvaluationRun.dataset_version_id)
+        select(EvaluationTask, DatasetVersion, Dataset)
+        .join(DatasetVersion, DatasetVersion.id == EvaluationTask.dataset_version_id)
         .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
-        .where(EvaluationRun.id == run_id, EvaluationRun.workspace_id == workspace_id)
+        .where(EvaluationTask.id == run_id, EvaluationTask.workspace_id == workspace_id,
+               Dataset.workspace_id == workspace_id, DatasetVersion.workspace_id == workspace_id)
     ).one_or_none()
     if row is None:
         raise EvaluationError(404, EvaluationErrorCode.RUN_NOT_FOUND, "Evaluation run not found")
@@ -87,8 +90,33 @@ def get_evaluation_run(
     user_id: UUID,
     run_id: UUID,
 ) -> EvaluationRunResponse:
-    run = _load_authorized_run(db, workspace_id=workspace_id, user_id=user_id, run_id=run_id)
+    run = load_authorized_run(db, workspace_id=workspace_id, user_id=user_id, run_id=run_id)
     return to_run_response(db, run)
+
+
+def select_attempt(db: Session, run: EvaluationTask, attempt_id: UUID | None) -> WorkflowAttempt:
+    target_attempt_id = attempt_id or run.latest_attempt_id
+    attempt = db.scalar(
+        select(WorkflowAttempt).where(
+            WorkflowAttempt.id == target_attempt_id,
+            WorkflowAttempt.task_id == run.id,
+        )
+    )
+    if attempt is None:
+        raise EvaluationError(404, EvaluationErrorCode.ATTEMPT_NOT_FOUND, "Evaluation attempt not found")
+    return attempt
+
+
+def get_authorized_attempt(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    run_id: UUID,
+    attempt_id: UUID | None = None,
+) -> EvaluationAttemptResponse:
+    run = load_authorized_run(db, workspace_id=workspace_id, user_id=user_id, run_id=run_id)
+    return to_attempt_response(select_attempt(db, run, attempt_id))
 
 
 def get_evaluation_report(
@@ -99,16 +127,8 @@ def get_evaluation_report(
     run_id: UUID,
     attempt_id: UUID | None = None,
 ) -> EvaluationReportResponse:
-    run = _load_authorized_run(db, workspace_id=workspace_id, user_id=user_id, run_id=run_id)
-    target_attempt_id = attempt_id or run.latest_attempt_id
-    attempt = db.scalar(
-        select(EvaluationAttempt).where(
-            EvaluationAttempt.id == target_attempt_id,
-            EvaluationAttempt.run_id == run.id,
-        )
-    )
-    if attempt is None:
-        raise EvaluationError(404, EvaluationErrorCode.ATTEMPT_NOT_FOUND, "Evaluation attempt not found")
+    run = load_authorized_run(db, workspace_id=workspace_id, user_id=user_id, run_id=run_id)
+    attempt = select_attempt(db, run, attempt_id)
 
     metrics = list(
         db.scalars(
@@ -164,6 +184,40 @@ def get_evaluation_report(
     )
 
 
+@dataclass(frozen=True)
+class ComparisonChecks:
+    differences: list[str]
+    changed_inputs: list[str]
+
+
+def check_comparability(
+    left: EvaluationTask | EvaluationRunResponse,
+    right: EvaluationTask | EvaluationRunResponse,
+    left_metrics: list[EvaluationMetricResponse],
+    right_metrics: list[EvaluationMetricResponse],
+) -> ComparisonChecks:
+    diffs: list[str] = []
+    if left.request_snapshot.get("manifest_digest") != right.request_snapshot.get("manifest_digest"):
+        diffs.append("manifest_digest differs (different test dataset version or content)")
+    if left.request_snapshot.get("runner_spec_digest") != right.request_snapshot.get("runner_spec_digest"):
+        diffs.append("runner_spec_digest differs (different runner version or preprocessing)")
+    changed_inputs = sorted(
+        key for key in left.inputs.keys() | right.inputs.keys()
+        if key not in left.inputs or key not in right.inputs
+        or canonical_json_sha256(left.inputs[key]) != canonical_json_sha256(right.inputs[key])
+    )
+    if changed_inputs:
+        diffs.append("runner_inputs differ")
+    if {m.metric_key for m in left_metrics} != {m.metric_key for m in right_metrics}:
+        diffs.append("metric_keys differ")
+    elif {(m.metric_key, m.direction, m.unit, m.calculator_version) for m in left_metrics} != {
+        (m.metric_key, m.direction, m.unit, m.calculator_version) for m in right_metrics
+    }:
+        diffs.append("metric definitions differ")
+
+    return ComparisonChecks(diffs, changed_inputs)
+
+
 def compare_evaluation_runs(
     db: Session,
     *,
@@ -175,29 +229,11 @@ def compare_evaluation_runs(
     left = get_evaluation_report(db, workspace_id=workspace_id, user_id=user_id, run_id=left_run_id)
     right = get_evaluation_report(db, workspace_id=workspace_id, user_id=user_id, run_id=right_run_id)
 
-    diffs: list[str] = []
-    if left.run.request_snapshot.get("manifest_digest") != right.run.request_snapshot.get("manifest_digest"):
-        diffs.append("manifest_digest differs (different test dataset version or content)")
-    if left.run.request_snapshot.get("runner_spec_digest") != right.run.request_snapshot.get("runner_spec_digest"):
-        diffs.append("runner_spec_digest differs (different runner version or preprocessing)")
-    changed_inputs = sorted(
-        key for key in left.run.inputs.keys() | right.run.inputs.keys()
-        if key not in left.run.inputs or key not in right.run.inputs
-        or canonical_json_sha256(left.run.inputs[key]) != canonical_json_sha256(right.run.inputs[key])
-    )
-    if changed_inputs:
-        diffs.append("runner_inputs differ")
-    if {m.metric_key for m in left.metrics} != {m.metric_key for m in right.metrics}:
-        diffs.append("metric_keys differ")
-    elif {(m.metric_key, m.direction, m.unit, m.calculator_version) for m in left.metrics} != {
-        (m.metric_key, m.direction, m.unit, m.calculator_version) for m in right.metrics
-    }:
-        diffs.append("metric definitions differ")
-
+    checks = check_comparability(left.run, right.run, left.metrics, right.metrics)
     return EvaluationCompareResponse(
-        comparable=len(diffs) == 0,
-        differences=diffs,
-        changed_inputs=changed_inputs,
+        comparable=not checks.differences,
+        differences=checks.differences,
+        changed_inputs=checks.changed_inputs,
         left=left,
         right=right,
     )

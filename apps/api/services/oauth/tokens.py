@@ -20,6 +20,7 @@ from apps.api.db.models import (
     User,
 )
 from apps.api.schemas.oauth import READ_SCOPE
+from apps.api.services.oauth.grants import revoke_locked
 from apps.api.services.oauth.signing import TokenSigner
 
 ACCESS_TTL = timedelta(minutes=15)
@@ -187,12 +188,7 @@ def rotate_refresh(
         return None
     if old.rotated_at is not None:
         # Commit revocation before returning invalid_grant to the client.
-        grant.revoked_at = now
-        db.execute(
-            update(OAuthRefreshToken)
-            .where(OAuthRefreshToken.grant_id == grant.id, OAuthRefreshToken.revoked_at.is_(None))
-            .values(revoked_at=now)
-        )
+        revoke_locked(db, grant)
         return None
     if old.revoked_at or old.expires_at <= now or int(grant.expires_at.timestamp()) <= int(now.timestamp()):
         return None

@@ -26,6 +26,7 @@ export interface WorkspaceSummary {
 }
 
 export interface AuthSessionResponse {
+  oauth_grants_url?: string | null;
   user: UserProfile;
   client_type: ClientType;
   active_workspace_id: string | null;

@@ -28,11 +28,12 @@
 - 跟读[内置授权请求](../../architecture/oauth.md)和[测试](../../../tests/test_oauth_provider.py)。先看有效请求如何进入 pending，再比较未知客户端、错误回调和错误资源分别在哪里被拒绝。思考为什么拿到客户端密钥还不能读取评估数据。
 - 跟读[授权页](../../../apps/web/src/features/auth/ConsentPage.tsx)和[决定事务](../../../apps/api/services/oauth/consent.py)。区分浏览器绑定、Web 会话、CSRF 和客户端 state 各自保护的对象。用并发测试确认同一次申请只能产生一个结果。
 - 在[兑换测试](../../../tests/test_oauth_tokens.py)中跟踪 `code → R1 → R2`。比较授权码复用和刷新令牌复用的结果，解释为什么检测到刷新重放时要先提交撤销，再向客户端返回错误。
+- 先在[管理页](../../../apps/web/src/features/auth/GrantsPage.tsx)撤销一份授权，再比较[授权撤销](../../../tests/test_oauth_grants.py)和[目录撤权](../../../tests/test_evaluations.py)的结果。前者在 HTTP 入口拒绝身份，后者在工具层限制数据。
 - [传输协议](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 与 [授权规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)。重点看 Streamable HTTP、Origin、授权服务发现与令牌受众。接入时核对实际 SDK 和客户端协商的协议版本。
 
 - [OpenAI 接入自定义 MCP Server](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)。确认工作区权限、测试地址和认证方式，再创建私有连接。
 
-**练习**　用同一执行 ID 分别调用本地函数、Inspector 和 ChatGPT。对比三份结果里的样本键和错误码。切换到无权账号，再观察服务端在哪一步拒绝请求。
+**练习**　用同一执行 ID 分别调用本地函数、Inspector 和[自选 MCP Host](remote-mcp.md)（例如 ChatGPT）。对比三份结果里的样本键和错误码。切换到无权账号，再观察服务端在哪一步拒绝请求。
 
 ## 第二层 · 自己构建 Agent
 

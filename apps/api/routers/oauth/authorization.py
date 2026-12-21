@@ -2,6 +2,7 @@
 
 from mcp.server.auth.handlers.authorize import AuthorizationHandler
 from mcp.server.auth.handlers.metadata import MetadataHandler
+from mcp.server.auth.handlers.revoke import RevocationHandler
 from mcp.server.auth.handlers.token import TokenHandler
 from mcp.server.transport_security import RequestBodyLimitMiddleware
 from pydantic import AnyHttpUrl
@@ -12,6 +13,7 @@ from starlette.routing import Route, request_response
 
 from apps.api.core.local_http import local_rejection
 from apps.api.routers.oauth.consent import COOKIE, PRIVATE, ConsentRoutes
+from apps.api.routers.oauth.grants import GrantRoutes
 from apps.api.schemas.oauth import READ_SCOPE, CodeBinding, LocalIssuer, checked_url
 from apps.api.services.oauth.clients import REQUEST_TTL
 from apps.api.services.oauth.provider import (
@@ -36,6 +38,8 @@ class AuthorizationRoutes:
                 issuer=AnyHttpUrl(issuer.origin),
                 authorization_endpoint=AnyHttpUrl(issuer.origin + "/authorize"),
                 token_endpoint=AnyHttpUrl(issuer.origin + "/token"),
+                revocation_endpoint=AnyHttpUrl(issuer.origin + "/revoke"),
+                revocation_endpoint_auth_methods_supported=["client_secret_post"],
                 grant_types_supported=["authorization_code", "refresh_token"],
                 token_endpoint_auth_methods_supported=["client_secret_post"],
                 scopes_supported=[READ_SCOPE],
@@ -51,6 +55,10 @@ class AuthorizationRoutes:
             Route("/authorize", self.authorize, methods=["GET"]),
             *ConsentRoutes(self.issuer, self.sessions).routes(),
             Route("/token", token, methods=["POST"]),
+            Route(
+                "/revoke", RequestBodyLimitMiddleware(request_response(self.revoke), 32768), methods=["POST"]
+            ),
+            *GrantRoutes(self.issuer, self.sessions).routes(),
         ]
 
     async def jwks(self, request: Request) -> Response:
@@ -118,3 +126,16 @@ class AuthorizationRoutes:
         elif form.get("grant_type") != "refresh_token":
             return JSONResponse({"error": "unsupported_grant_type"}, status_code=400, headers=PRIVATE)
         return await TokenHandler(provider, CedarClientAuthenticator(provider)).handle(request)
+
+    async def revoke(self, request: Request) -> Response:
+        if rejection := local_rejection(request, self.issuer.resource):
+            return rejection
+        if request.headers.get("content-type", "").split(";")[0] != "application/x-www-form-urlencoded":
+            return invalid_request()
+        form = await request.form()
+        if not form.get("token") or len(form.multi_items()) != len(form):
+            return invalid_request()
+        provider = CedarOAuthProvider(self.issuer, self.sessions, self.signer)
+        response = await RevocationHandler(provider, CedarClientAuthenticator(provider)).handle(request)
+        response.headers.update(PRIVATE)
+        return response

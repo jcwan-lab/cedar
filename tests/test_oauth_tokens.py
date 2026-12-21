@@ -1,13 +1,10 @@
 """Verify the complete local Web authorization, SDK token and refresh flow."""
 
-import base64
-import hashlib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 import jwt
@@ -15,15 +12,15 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
+from mcp_oauth_support import ACCEPT, LIST
 from oauth_support import (
     CALLBACK,
     METADATA,
     ORIGIN,
+    authorize,
     browser,
     login,
-    params,
     register,
-    web_headers,
 )
 from oauth_support import (
     registered_client as registered_client,
@@ -66,21 +63,8 @@ class Flow:
 def flow(client_id: str, account: tuple[str, str], tmp_path: Path) -> Iterator[Flow]:
     with browser() as client:
         uid = login(client, account)
-        verifier = generate_token()
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-        path = client.get("/authorize", params=params(client_id) | {"code_challenge": challenge}).headers[
-            "location"
-        ]
-        decision = client.post(
-            path + "/decision", headers=web_headers(client), json={"user_id": uid, "decision": "allow"}
-        )
-        code = parse_qs(urlsplit(decision.json()["redirect_uri"]).query)["code"][0]
-        credentials = dict(
-            client_id=client_id, client_secret=(tmp_path / "secret").read_text(), resource=RESOURCE
-        )
-        exchange = credentials | dict(
-            grant_type="authorization_code", code=code, code_verifier=verifier, redirect_uri=CALLBACK
-        )
+        exchange = authorize(client, client_id, uid, tmp_path)
+        credentials = {key: exchange[key] for key in ("client_id", "client_secret", "resource")}
         yield Flow(client, uid, credentials, exchange)
 
 
@@ -101,7 +85,9 @@ def test_signed_token_and_rotation(flow: Flow, client_id: str) -> None:
     )
     assert claims["sub"] == flow.uid and claims["client_id"] == client_id and claims["scope"] == "cedar.read"
     assert claims["exp"] - claims["iat"] == 900 and claims["jti"]
-    assert flow.client.post("/mcp", headers={"Authorization": "Bearer " + token}).status_code == 401
+    bearer = ACCEPT | {"Authorization": "Bearer " + token}
+    tools = flow.client.post("/mcp", headers=bearer, json=LIST)
+    assert tools.status_code == 200 and "inspect_attempt" in tools.text
     assert flow.client.post("/token", data=flow.exchange).json()["error"] == "invalid_grant"
     r1 = pair["refresh_token"]
     refresh = flow.refresh(r1)
@@ -121,6 +107,7 @@ def test_signed_token_and_rotation(flow: Flow, client_id: str) -> None:
         )
     third = flow.client.post("/token", data=flow.refresh(second["refresh_token"])).json()
     assert flow.client.post("/token", data=refresh).json()["error"] == "invalid_grant"
+    assert flow.client.post("/mcp", headers=bearer, json=LIST).status_code == 401
     assert (
         flow.client.post("/token", data=flow.refresh(third["refresh_token"])).json()["error"] == "invalid_grant"
     )

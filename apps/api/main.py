@@ -47,19 +47,17 @@ def create_app(settings: AppSettings | None = None) -> FastAPI:
     if cfg.mcp.builtin_issuer and (not cfg.mcp.http_enabled or cfg.mcp.oauth_config):
         raise ValueError("CEDAR_OAUTH_ISSUER requires MCP HTTP and excludes CEDAR_MCP_OAUTH_CONFIG")
     if cfg.mcp.http_enabled:
-        from pydantic import AnyHttpUrl
-
         from apps.api.db.session import get_session_factory
         from apps.api.routers.oauth.authorization import AuthorizationRoutes
         from apps.api.schemas.oauth import LocalIssuer
-        from apps.mcp.auth.oauth import OAuthConfig, OAuthDiscovery, OAuthResource
+        from apps.mcp.auth.oauth import BuiltinResource, OAuthConfig, OAuthDiscovery, OAuthResource
         from apps.mcp.transports.http import MCPHttpEndpoint
 
         oauth: OAuthDiscovery | None = None
         if cfg.mcp.builtin_issuer:
             issuer = LocalIssuer(origin=cfg.mcp.builtin_issuer)
-            oauth = OAuthDiscovery(AnyHttpUrl(issuer.resource), AnyHttpUrl(issuer.origin))
             routes = AuthorizationRoutes(issuer, get_session_factory(cfg.database.url), cfg.mcp.signing_key_file)
+            oauth = BuiltinResource(routes.signer.verifier, routes.sessions)
             application.router.routes.extend(routes.routes())
         elif cfg.mcp.oauth_config:
             oauth = OAuthResource(OAuthConfig.load(cfg.mcp.oauth_config))

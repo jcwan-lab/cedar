@@ -26,6 +26,13 @@ from apps.api.services.access import (
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _with_grants_link(request: Request, session: AuthSessionResponse) -> AuthSessionResponse:
+    issuer = request.app.state.settings.mcp.builtin_issuer
+    if issuer and session.client_type == ClientType.WEB:
+        session.oauth_grants_url = issuer + "/oauth/grants"
+    return session
+
+
 def _should_use_secure_cookie(request: Request) -> bool:
     override = get_settings().auth.cookie_secure
     if override is not None:
@@ -71,15 +78,16 @@ def post_login(
                 max_age=max_age,
                 path="/",
             )
-    return issued.response
+    return _with_grants_link(request, issued.response)
 
 
 @router.get("/session", response_model=AuthSessionResponse)
 def get_auth_session(
+    request: Request,
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> AuthSessionResponse:
-    return get_session_summary(db, auth)
+    return _with_grants_link(request, get_session_summary(db, auth))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -98,11 +106,12 @@ def post_logout(
 
 @router.post("/active-workspace", response_model=AuthSessionResponse)
 def post_switch_workspace(
+    request: Request,
     payload: SwitchWorkspaceRequest,
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> AuthSessionResponse:
-    return switch_active_workspace(db, auth, payload.workspace_id)
+    return _with_grants_link(request, switch_active_workspace(db, auth, payload.workspace_id))
 
 
 @router.post("/redeem-token", response_model=UserProfile)

@@ -37,7 +37,9 @@ from apps.api.db.models.evaluation import EvaluationPrediction
 from apps.api.db.models.workflow import SourceItem, AnnotationRevision
 from apps.api.services.agent_tools.discovery import list_workspaces, trace_version
 from apps.api.db.models.access import User, Workspace, WorkspaceMember
-from mcp_oauth_support import BASE, LIST, LOCAL, LocalIssuer
+import oauth_support
+from oauth_support import registered_client as registered_client
+from mcp_oauth_support import ACCEPT, BASE, LIST, LOCAL, LocalIssuer
 from apps.api.services.agent_tools.reports import compare_runs, summarize_report
 from apps.mcp.server import create_server
 from apps.mcp.tools import READ_ONLY_TOOLS
@@ -104,6 +106,7 @@ ASR_WORKFLOW_TEMPLATE_SPEC: dict[str, Any] = {
 def clean_eval_db(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> Generator[None, None, None]:
+    monkeypatch.setenv("CEDAR_TEST_DATABASE_URL", TEST_DATABASE_URL)
     monkeypatch.setenv("CEDAR_DATABASE_URL", TEST_DATABASE_URL)
     monkeypatch.setenv("CEDAR_CONFIG_DIR", str(tmp_path / "cli_cfg"))
     monkeypatch.setenv("CEDAR_LOCAL_STORAGE_ROOT", str(tmp_path / "storage"))
@@ -178,6 +181,9 @@ def _login_cli(client: TestClient, username: str, password: str) -> dict[str, st
     return {"Authorization": f"Bearer {res.json()['access_token']}"}
 
 
+ALICE_TEST_PASSWORD = "AlicePass123!"
+
+
 def _setup_asr_eval_fixture(client: TestClient) -> dict[str, Any]:
     session = get_session_factory(TEST_DATABASE_URL)()
     try:
@@ -196,7 +202,7 @@ def _setup_asr_eval_fixture(client: TestClient) -> dict[str, Any]:
 
     alice = client.post(
         "/api/admin/users",
-        json={"username": "alice", "password": "AlicePass123!"},
+        json={"username": "alice", "password": ALICE_TEST_PASSWORD},
         headers=admin_h,
     ).json()
     client.put(
@@ -209,7 +215,7 @@ def _setup_asr_eval_fixture(client: TestClient) -> dict[str, Any]:
         json={"modules": ["datasets", "evaluations"]},
         headers=admin_h,
     )
-    alice_h = _login_cli(client, "alice", "AlicePass123!")
+    alice_h = _login_cli(client, "alice", ALICE_TEST_PASSWORD)
 
     # Publish ASR template + another unrelated template
     asr_tpl = client.post(
@@ -763,9 +769,9 @@ def test_general_task_isolated_from_evaluations_and_downgrade() -> None:
 
 
 def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client_id: str,
 ) -> None:
-    with TestClient(app) as client:
+    with TestClient(app) as client, oauth_support.browser() as builtin:
         env = _setup_asr_eval_fixture(client)
         ws_id, admin_h, alice_h = env["ws_id"], env["admin_h"], env["alice_h"]
 
@@ -821,6 +827,15 @@ def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel(
             assert not (db.dirty or db.new or db.deleted)
         issuer = LocalIssuer(tmp_path / "oauth.json", monkeypatch, {"member": alice_id, "owner": env["admin_id"]})
         member = issuer.headers("member", scope="profile cedar.read", user_id=str(env["admin_id"]))
+        uid = oauth_support.login(builtin, ("alice", ALICE_TEST_PASSWORD))
+        form = oauth_support.authorize(builtin, client_id, uid, tmp_path)
+        token = builtin.post("/token", data=form).json()["access_token"]
+        headers = ACCEPT | {"Authorization": "Bearer " + token}
+        call = {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
+            "name": "inspect_attempt", "arguments": request.model_dump(mode="json", exclude_none=True),
+        }}
+        result = builtin.post("/mcp", headers=headers, json=call)
+        assert result.status_code == 200 and "utt-002" in result.text
         (oauth_result,) = asyncio.run(_call_inspect_http(request, member, settings=issuer.settings))
         assert InspectAttemptResult.model_validate(oauth_result.structuredContent) == evidence
         (http_result,) = asyncio.run(_call_inspect_http(request, alice_h))
@@ -908,6 +923,9 @@ def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel(
                 ))
             with pytest.raises(DatasetError):
                 inspect_attempt(db, user_id=alice_id, request=request)
+        removed = builtin.post("/mcp", headers=headers, json=call)
+        assert removed.status_code == 200 and "utt-002" not in removed.text
+        assert "resource unavailable" in removed.text
         oauth_denied, oauth_admin = asyncio.run(_call_inspect_http(
             request, member, issuer.headers("owner"), settings=issuer.settings,
         ))

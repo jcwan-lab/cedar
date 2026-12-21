@@ -1,9 +1,12 @@
 """Run against an isolated PostgreSQL database migrated to d103_oauth."""
 
+import base64
+import hashlib
 import os
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -16,6 +19,7 @@ from apps.api.core.settings import MCPSettings, clear_settings_cache, get_settin
 from apps.api.db.models import (
     OAuthAuthorizationRequest,
     OAuthClient,
+    OAuthGrant,
     User,
 )
 from apps.api.db.session import get_session_factory
@@ -63,6 +67,7 @@ def registered_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
             db.execute(
                 delete(OAuthAuthorizationRequest).where(OAuthAuthorizationRequest.client_id == identifier)
             )
+            db.execute(delete(OAuthGrant).where(OAuthGrant.client_id.in_([identifier, identifier + "-other"])))
             db.execute(
                 delete(OAuthClient).where(OAuthClient.client_id.in_([identifier, identifier + "-other"]))
             )
@@ -104,3 +109,22 @@ def login(client: TestClient, account: tuple[str, str]) -> str:
 
 def web_headers(client: TestClient) -> dict[str, str]:
     return {"Origin": ORIGIN, "X-CSRF-Token": client.cookies["cedar_csrf"]}
+
+
+def authorize(client: TestClient, client_id: str, uid: str, tmp_path: Path) -> dict[str, str]:
+    verifier = generate_token()
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    path = client.get("/authorize", params=params(client_id) | {"code_challenge": challenge}).headers[
+        "location"
+    ]
+    decision = client.post(
+        path + "/decision", headers=web_headers(client), json={"user_id": uid, "decision": "allow"}
+    )
+    code = parse_qs(urlsplit(decision.json()["redirect_uri"]).query)["code"][0]
+    credentials = dict(
+        client_id=client_id, client_secret=(tmp_path / "secret").read_text(), resource=ORIGIN + "/mcp"
+    )
+    exchange = credentials | dict(
+        grant_type="authorization_code", code=code, code_verifier=verifier, redirect_uri=CALLBACK
+    )
+    return exchange

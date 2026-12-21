@@ -25,7 +25,7 @@ from starlette.requests import Request
 
 from apps.api.core.security import generate_token
 from apps.api.schemas.oauth import READ_SCOPE, LocalIssuer
-from apps.api.services.oauth import tokens
+from apps.api.services.oauth import grants, tokens
 from apps.api.services.oauth.clients import active_client, begin_request
 from apps.api.services.oauth.signing import TokenSigner
 
@@ -153,12 +153,19 @@ class CedarOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
             raise TokenError("invalid_scope")
         return await self._issue(client, refresh_token)
 
-    # Built-in MCP access and user-driven revocation are a separate stage.
+    def _access(self, raw: str) -> AccessToken | None:
+        with self.sessions() as db:
+            return grants.load_access(db, self.signer.verifier, raw)
+
     async def load_access_token(self, token: str) -> AccessToken | None:
-        return None
+        return await run_in_threadpool(self._access, token)
+
+    def _revoke(self, token: AccessToken | RefreshToken) -> None:
+        with self.sessions.begin() as db:
+            grants.revoke_credential(db, self.signer.verifier, token)
 
     async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
-        raise TokenError("unsupported_grant_type")
+        await run_in_threadpool(self._revoke, token)
 
 
 class CedarClientAuthenticator(ClientAuthenticator):

@@ -31,6 +31,14 @@ PAGE_HEADERS = {
 }
 
 
+def web_page() -> Response:
+    if not (DIST / "index.html").is_file() or not (DIST / "assets").is_dir():
+        return Response(
+            "Build CEDAR Web and restart the API to continue.", status_code=503, headers=PAGE_HEADERS
+        )
+    return FileResponse(DIST / "index.html", headers=PAGE_HEADERS)
+
+
 class ConsentRoutes:
     def __init__(self, issuer: LocalIssuer, sessions: sessionmaker[Session]) -> None:
         self.issuer = issuer
@@ -75,11 +83,7 @@ class ConsentRoutes:
                 headers=PAGE_HEADERS,
             )
         if "text/html" in request.headers.get("accept", ""):
-            if not (DIST / "index.html").is_file() or not (DIST / "assets").is_dir():
-                return Response(
-                    "Build CEDAR Web and restart the API to continue.", status_code=503, headers=PAGE_HEADERS
-                )
-            return FileResponse(DIST / "index.html", headers=PAGE_HEADERS)
+            return web_page()
         return JSONResponse(pending.model_dump(mode="json"), headers=PRIVATE)
 
     def details(self, request: Request) -> Response:

@@ -1,6 +1,6 @@
 # CEDAR 内置 OAuth 授权服务
 
-**本机已能从 Web 登录走到令牌兑换与刷新。** 内置签发方的令牌尚不能调用 MCP 工具。原有环境数据库未同步，本阶段没有新增迁移。需要用现成令牌调用工具时，请使用[外部 OAuth 模式](mcp.md)。
+**内置 OAuth 已可在本机调用 MCP，并按每次授权单独撤销。** 本阶段沿用 `d103_oauth`，未改动已有环境数据库。外部签发方与内置模式互斥，详见 [MCP 架构](mcp.md)。
 
 ## 在本机验证一次预注册
 
@@ -69,13 +69,35 @@ CEDAR_MCP_HTTP_ENABLED=true CEDAR_OAUTH_ISSUER=http://127.0.0.1:8000 \
 
 [签名服务](../../apps/api/services/oauth/signing.py)用 RS256 签发 `typ=at+jwt` 的访问令牌。通过授权服务元数据的 `jwks_uri` 获取 `/oauth/jwks` 公钥。只信任配置的签发方，按 kid 选取公钥，限定 RS256，校验签名、类型、时间、签发方和受众。签发方使用元数据里的完整 issuer（包括末尾斜杠），aud 为申请的 MCP 地址。
 
-访问令牌最长 15 分钟。刷新令牌随 Grant 到期，轮换不会延长原有的 30 天。访问令牌同样不能超过授权期限。令牌包含用户 sub、client_id、scope、grant_id 和唯一 jti。撤销不会改变已签发 JWT 的签名。第五阶段将接入 MCP 并逐次检查 Grant 和用户状态，此前内置模式的 `/mcp` 仍返回 401。
+访问令牌最长 15 分钟。刷新令牌随 Grant 到期，轮换不会延长原有的 30 天。访问令牌同样不能超过授权期限。令牌包含用户 sub、client_id、scope、grant_id 和唯一 jti。撤销不会改变已签发 JWT 的签名。MCP 每次请求查询 Grant，因此无需等待 JWT 过期即可阻止后续访问。
 
 默认只在本机单进程开发时使用启动生成的临时 RSA 密钥，重启会更换公钥。需要稳定签名时，将 `CEDAR_OAUTH_SIGNING_KEY_FILE` 指向仓库外、仅服务账号可读的未加密 RSA 私钥 PEM 文件（至少 2048 位）。多进程需共享同一密钥。指定文件不可用时启动失败。当前只发布一把公钥，未实现多密钥过渡。
 
+## 管理和撤销一次授权
+
+例如 Alice 先后两次授权同一个工具客户端。她只想断开第一次连接，可按授权时间和编号核对记录。撤销第一份 Grant 后，第二份仍可用。退出 Web 登录不会自动撤销任何一份授权。
+
+1. 内置模式下打开 Web 侧栏「已授权应用」，或直接访问签发方的 `/oauth/grants`。未登录时先完成 Web 登录。页面和 API 都在签发方同源地址提供。
+2. [管理页](../../apps/web/src/features/auth/GrantsPage.tsx)调用 `GET /oauth/grants/list?offset=0`。每页至多 20 条，只显示本人在当前 MCP 资源下未过期、未撤销的授权。已停用客户端仍可清理。列表不含密钥或令牌。
+3. 选择「撤销」再确认。[管理路由](../../apps/api/routers/oauth/grants.py)处理 `DELETE /oauth/grants/{grant_id}`，校验同源、Web 会话与 CSRF。撤销本人授权返回 204，重复操作同样返回 204。其他用户或资源的授权返回 404。
+
+### 客户端主动断开
+
+客户端通过授权服务元数据的 `revocation_endpoint` 发现 `POST /revoke`，使用 URL 编码的表单提交 `client_id`、`client_secret`、`token`。可附加 `token_type_hint`，取值为 `access_token` 或 `refresh_token`。凭据只在客户端与授权服务之间传递。
+
+[SDK 路由](../../apps/api/routers/oauth/authorization.py)要求机密客户端认证。凭据错误返回 401。认证成功后，对有效、未知、已撤销或不属于该客户端的令牌均返回空的 200，避免透露令牌状态。只有找到属于当前客户端的令牌才会撤销对应授权。参见 [RFC 7009 §2.2](https://www.rfc-editor.org/rfc/rfc7009.html#section-2.2)。
+
+Web 撤销、客户端撤销和刷新重放都复用 [revoke_locked](../../apps/api/services/oauth/grants.py)。它与刷新、兑换使用同一行锁，在一个事务中标记 Grant 和关联的全部刷新令牌。已提交的撤销阻止新的请求和兑换，不会中断已通过鉴权的在途调用。
+
+### MCP 每次请求如何确认身份
+
+客户端每次向 `/mcp` 提交 Bearer 访问令牌。[本机验证器](../../apps/api/services/oauth/signing.py)使用同一进程的公钥检查 RS256、kid、类型、签发方、受众、有效期和必需声明。[授权查询](../../apps/api/services/oauth/grants.py)按 grant_id、sub、client_id、resource、scope 匹配未过期且未撤销的记录，并要求用户和应用处于启用状态。只有用户 UUID 被传给工具。
+
+使用错误凭据、过期令牌或已撤销授权时返回 401，数据库暂不可用时返回 503。认证通过后，`inspect_attempt` 仍检查工作区、模块和目录权限。只取消目录访问时，请求可以成功抵达工具，但结果不再包含样本证据。
+
 ## 从 Alice 的一次授权理解五张表
 
-假设 Alice 想让 ChatGPT 读取她可以访问的评估。下面演示计划中的流程。
+假设 Alice 想让 ChatGPT 读取她可以访问的评估。下面用这个场景说明数据关系。
 
 1. 管理员先登记 ChatGPT 的应用标识、客户端密钥摘要和允许的回调地址，生成一个 **Client**。同一个 Client 可以服务多名用户。
 2. Alice 点击连接，系统建立一个短期 **AuthorizationRequest**，记录回调地址、申请的资源与权限、浏览器绑定摘要和 PKCE 挑战值。此时她可能尚未登录。
@@ -91,7 +113,7 @@ Alice ─── Web Session         浏览器登录
         └── R1 ← R2 ← R3      箭头指向上一枚刷新令牌
 ```
 
-退出浏览器只结束 Web Session。计划中的撤销授权操作会标记 G1，后续访问和刷新都要检查 G1。账号停用、工作区撤权和目录权限仍由 CEDAR 按请求复核。
+退出登录只结束 Web Session。撤销授权会标记 G1，后续访问和刷新都要检查 G1。账号停用、工作区撤权和目录权限仍由 CEDAR 按请求复核。
 
 ## 代码与数据库约束
 
@@ -120,7 +142,7 @@ Alice ─── Web Session         浏览器登录
 ```sh
 uv run --locked alembic upgrade head
 uv run --locked alembic check
-uv run --locked pytest -q tests/test_oauth_models.py tests/test_oauth_provider.py tests/test_oauth_tokens.py
+uv run --locked pytest -q tests/test_oauth_models.py tests/test_oauth_provider.py tests/test_oauth_tokens.py tests/test_oauth_grants.py
 ```
 
 预期无待生成迁移，模型、Provider 与令牌测试全部通过。已有 OAuth 客户端时回退会主动中止，保留授权数据。共享环境变更前由维护者评审。

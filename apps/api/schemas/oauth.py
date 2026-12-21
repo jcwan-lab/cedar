@@ -107,3 +107,24 @@ class CodeBinding(CedarInputSchema):
     model_config = ConfigDict(str_strip_whitespace=False)
     redirect_uri: str = Field(min_length=1, max_length=2048)
     code_verifier: str = Field(pattern=r"^[A-Za-z0-9._~-]{43,128}$", repr=False)
+
+
+class GrantSummary(CedarSchema):
+    id: UUID
+    client_id: str
+    client_name: str
+    resource: str
+    scope: Literal["cedar.read"]
+    created_at: datetime
+    expires_at: datetime
+    client_enabled: bool
+
+
+class GrantList(CedarSchema):
+    user_id: UUID
+    items: list[GrantSummary]
+    next_offset: int | None
+
+
+class GrantQuery(CedarInputSchema):
+    offset: int = Field(default=0, ge=0, le=2147483647)

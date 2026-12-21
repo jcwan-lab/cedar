@@ -1,6 +1,6 @@
 # MCP 服务端架构
 
-CEDAR 通过 stdio 或本机 Streamable HTTP 提供 `inspect_attempt`。两种传输共享工具注册和业务查询。HTTP 默认关闭，仅开放本机回环地址。启动时选择 CLI 会话或外部 OAuth 令牌。单独启用[内置签发方](oauth.md)可联调预注册、Web 授权、PKCE 兑换、JWT 签名验证与刷新轮换。内置模式尚未开放工具访问。启动命令见[运行说明](../../apps/mcp/README.md)。
+CEDAR 通过 stdio 或本机 Streamable HTTP 提供 `inspect_attempt`。两种传输共享工具注册和业务查询。HTTP 默认关闭，仅开放本机回环地址。启动时选择 CLI 会话、外部 OAuth 或[内置 OAuth](oauth.md)。三种模式互斥。启动命令见[运行说明](../../apps/mcp/README.md)。
 
 ## 跟一次 HTTP 诊断读代码
 
@@ -17,7 +17,13 @@ HTTP 入口只允许本机直连。不要通过反向代理转发。下一阶段
 
 ## OAuth 如何确定用户
 
-本节描述已实现的外部令牌验证。CEDAR 自己签发令牌的设计和进度见[内置 OAuth 授权服务](oauth.md)。
+### 内置签发方
+
+[Bootstrap](../../apps/api/main.py)把本机公钥验证器传给 [BuiltinResource](../../apps/mcp/auth/oauth.py)。每次 POST 验证访问令牌，再通过[授权查询](../../apps/api/services/oauth/grants.py)核对 Grant、应用和用户。仅把通过检查的用户 UUID 传给工具，工具无法读取原始令牌。
+
+撤销后，新请求在 MCP 入口收到 401。若只收回目录权限，身份仍可验证，调用诊断工具会返回脱敏错误。详情见[授权管理与撤销](oauth.md)和[业务权限回归](../../tests/test_evaluations.py)。
+
+### 外部签发方
 
 例如 Alice 把 CEDAR 添加到支持 OAuth 的 Host。以下前三步中的登录与签发由外部服务负责。
 
@@ -64,7 +70,7 @@ apps/mcp/transports/stdio.py
 
 [只读适配器](../../apps/mcp/registry.py)用 `read_tool` 将输入模型、输出模型和业务函数绑定。每次调用先校验参数，再解析身份。工作区和版本使用[资源查询](../../apps/api/services/agent_tools/discovery.py)，报告和对比使用[指标查询](../../apps/api/services/agent_tools/reports.py)。后者与 REST 共用可比性判断，避免生成下载链接或加载预测正文。
 
-[工作流模块](../../apps/mcp/tools/workflows.py)已定义 `WORKFLOW_TOOLS`，首次 ChatGPT 诊断验收通过后再加入 `ENABLED_TOOLS`。[任务查询](../../apps/api/services/agent_tools/list_workflow_tasks.py)按任务类型限定读取范围。当前只允许评估任务，每个任务返回最新执行 ID。通用任务尚无读取权限规则，输入层拒绝 `general`。
+[工作流模块](../../apps/mcp/tools/workflows.py)已定义 `WORKFLOW_TOOLS`，首次外部 Agent 远程诊断验收通过后再加入 `ENABLED_TOOLS`。[任务查询](../../apps/api/services/agent_tools/list_workflow_tasks.py)按任务类型限定读取范围。当前只允许评估任务，每个任务返回最新执行 ID。通用任务尚无读取权限规则，输入层拒绝 `general`。
 
 - 在已有模块增加工具时，将定义和调用函数封装成 `RegisteredTool`，加入该模块的工具元组。
 - 新增业务模块时，在 `tools/__init__.py` 显式导入并展开该模块的元组。两种情况都无需修改 `server.py`。

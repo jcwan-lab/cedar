@@ -3,13 +3,13 @@
 from hashlib import sha256
 from pathlib import Path
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from mcp.shared.auth import OAuthMetadata
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, StrictInt, ValidationError
 
 from apps.api.db.models import OAuthGrant
 from apps.api.db.serialization import CedarSchema
@@ -33,6 +33,44 @@ class PublicKeys(CedarSchema):
     keys: list[PublicKey]
 
 
+class AccessClaims(CedarSchema):
+    sub: UUID
+    grant_id: UUID
+    client_id: str
+    scope: Literal["cedar.read"]
+    jti: UUID
+    iat: StrictInt
+    exp: StrictInt
+
+
+class AccessVerifier:
+    """Uses the same local public key as JWKS, without HTTP or private key access."""
+
+    def __init__(self, public: rsa.RSAPublicKey, kid: str, issuer: str, resource: str) -> None:
+        self.public = public
+        self.kid = kid
+        self.issuer = issuer
+        self.resource = resource
+
+    def verify(self, token: str) -> AccessClaims | None:
+        try:
+            header = jwt.get_unverified_header(token)
+            if header.get("kid") != self.kid or header.get("typ") != "at+jwt":
+                return None
+            payload = jwt.decode(
+                token,
+                self.public,
+                algorithms=["RS256"],
+                issuer=self.issuer,
+                audience=self.resource,
+                options={"strict_aud": True, "require": ["iss", "aud", "iat", "exp", "sub", "jti"]},
+            )
+            claims = AccessClaims.model_validate(payload)
+        except (jwt.PyJWTError, ValidationError, ValueError, TypeError, OverflowError):
+            return None
+        return claims if claims.exp > claims.iat else None
+
+
 class TokenSigner:
     def __init__(self, issuer: LocalIssuer, filename: str | None) -> None:
         self.issuer = str(AnyHttpUrl(issuer.origin))
@@ -47,6 +85,7 @@ class TokenSigner:
         public = key.public_key()
         der = public.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
         self.kid = sha256(der).hexdigest()
+        self.verifier = AccessVerifier(public, self.kid, self.issuer, issuer.resource)
         jwk = jwt.algorithms.RSAAlgorithm.to_jwk(public, as_dict=True)
         self.jwks = PublicKeys(keys=[PublicKey(kid=self.kid, n=jwk["n"], e=jwk["e"])])
 

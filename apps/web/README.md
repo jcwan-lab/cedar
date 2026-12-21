@@ -6,6 +6,8 @@
 
 [OAuth 授权页](src/features/auth/ConsentPage.tsx)由内置签发方同源加载。先构建 Web，再按[本机授权流程](../../harness/architecture/oauth.md)启动 API，从客户端发起连接。直接在 Vite 地址打开页面无法获得请求绑定。
 
+用户从侧栏「已授权应用」进入[授权管理页](src/features/auth/GrantsPage.tsx)。该入口只在启用内置签发方时显示。按账号、应用名、授权编号与授权时间核对记录，确认撤销后，其他连接不变。
+
 ## 本地开发
 
 先按 [API 说明](../api/README.md)在本机 8000 端口启动后端，再从仓库根目录执行：

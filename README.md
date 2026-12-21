@@ -34,7 +34,7 @@
 
 **1.0.2 development preview** — [CEDAR MCP](apps/mcp/README.md) supports stdio and an optional local Streamable HTTP endpoint at `/mcp`. HTTP is disabled by default. Local HTTP accepts either CLI sessions or OAuth access tokens, selected at startup. The OAuth resource server has passed isolated tests. Only `inspect_attempt` is exposed. All [six read-only tools](harness/plan/release_1.0.2/tools.md) passed local integration tests. Remote OAuth access is pending. [MCP architecture](harness/architecture/mcp.md)
 
-[Built-in OAuth](harness/architecture/oauth.md) now supports confidential client pre-registration and local authorization requests with the MCP SDK Provider. After migration `d103_oauth` and a Web build, users can sign in to CEDAR and approve or deny read access locally. Clients can exchange a code with S256 PKCE, verify signed JWT access tokens against the local JWKS and rotate refresh tokens. Built-in tokens cannot call MCP tools yet.
+[Built-in OAuth](harness/architecture/oauth.md) now supports confidential client pre-registration and local authorization requests with the MCP SDK Provider. After migration `d103_oauth` and a Web build, users can sign in to CEDAR and approve or deny read access locally. Clients can exchange a code with S256 PKCE, verify signed JWT access tokens against the local JWKS and rotate refresh tokens. Local MCP requests now verify the token and its grant on every call. Users can revoke individual connections in **Connected apps**, and clients can use `/revoke`.
 
 [Workflow tasks and attempts](harness/architecture/runner.md) preserve existing evaluation IDs and history. This development version requires migration `d102_workflow_tasks` before starting the updated services. General tasks support storage only.
 

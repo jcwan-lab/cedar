@@ -22,3 +22,20 @@ export interface ConsentSubmission {
 export interface ConsentResult {
   redirect_uri: string;
 }
+
+export interface GrantSummary {
+  id: string;
+  client_id: string;
+  client_name: string;
+  resource: string;
+  scope: "cedar.read";
+  created_at: string;
+  expires_at: string;
+  client_enabled: boolean;
+}
+
+export interface GrantList {
+  user_id: string;
+  items: GrantSummary[];
+  next_offset: number | null;
+}

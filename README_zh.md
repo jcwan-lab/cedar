@@ -34,7 +34,7 @@
 
 **1.0.2 开发预览**　[CEDAR MCP](apps/mcp/README.md) 支持 stdio 和本机 Streamable HTTP。FastAPI 的 `/mcp` 默认关闭，启用时可选 CLI 会话或 OAuth 访问令牌认证。OAuth 资源服务器已通过本机隔离测试。[六个只读工具](harness/plan/release_1.0.2/tools.md)已通过本地集成测试，当前只开放 `inspect_attempt`。远程 OAuth 尚未接入。[MCP 架构与调用流程](harness/architecture/mcp.md)
 
-[内置 OAuth 授权服务](harness/architecture/oauth.md)已支持机密客户端预注册。应用迁移 `d103_oauth` 并构建 Web 后，可在本机复用 CEDAR 登录，允许或拒绝只读访问。客户端可通过 S256 PKCE 兑换授权码、验证 JWT 签名和轮换刷新令牌。内置令牌尚不能调用 MCP 工具。
+[内置 OAuth 授权服务](harness/architecture/oauth.md)已支持机密客户端预注册。应用迁移 `d103_oauth` 并构建 Web 后，可在本机复用 CEDAR 登录，允许或拒绝只读访问。客户端可通过 S256 PKCE 兑换授权码、验证 JWT 签名和轮换刷新令牌。本机 MCP 已支持内置令牌，每次请求都复核授权与用户状态。用户可在「已授权应用」逐条撤销，客户端可调用 `/revoke`。
 
 [工作流任务与执行历史](harness/architecture/runner.md)已拆分存储，保留原评估 ID 和历史结果。开发版启动前需完成 `d102_workflow_tasks` 迁移。通用任务 `general` 目前仅支持存储。
 

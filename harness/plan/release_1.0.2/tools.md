@@ -1,6 +1,6 @@
 # CEDAR MCP 工具清单
 
-**1.0.2 首批 6 个只读工具已通过本地集成测试，目前只有 `inspect_attempt` 可通过 stdio 调用。** 首次 ChatGPT 会话只验收这一个工具。远程 HTTP 和授权尚未接入，其余五项只在测试中注册。
+**1.0.2 首批 6 个只读工具已通过本地集成测试，目前只有 `inspect_attempt` 可通过 stdio 和本机 Streamable HTTP 调用。** 首次外部 Agent 远程会话只验收这一个工具。远程 HTTPS 与授权联调待验收，其余五项只在测试中注册。
 
 [服务端注册清单](../../../apps/mcp/tools/__init__.py)决定实际开放范围。[MCP 架构](../../architecture/mcp.md)说明新增工具的步骤。[API 逐项映射](#api-逐项映射)覆盖 126 个 HTTP 操作和 2 个 WebSocket 入口。
 
@@ -69,7 +69,7 @@
 ### 实现与验收清单
 
 - [x] **本地执行诊断**　[诊断服务](../../../apps/api/services/agent_tools/inspect_attempt.py)复用 [get_authorized_attempt](../../../apps/api/services/evaluation/reports.py)。省略执行 ID 时取最新一次。只有明确的缺预测告警才能定位样本。失败但无对应样本键时，`insufficient_evidence` 为真。不会读取原始日志、完整预测或触发重跑。
-- [ ] **远程执行诊断**　按[接入清单](checklist.md#04-chatgpt-接入)验证 ChatGPT 实际调用、历史执行、缺参追问、拒绝访问和撤权。通过前不追加注册。
+- [ ] **远程执行诊断**　按[接入清单](checklist.md#04-外部-agent-接入)验证外部 Agent 实际调用、历史执行、缺参追问、拒绝访问和撤权。通过前不追加注册。
 - [x] **工作区发现**　从[用户会话](../../../apps/api/services/access.py)提取本人可见范围。验证无工作区、同名工作区和撤权，不返回管理员用户列表或会话明细。
 - [x] **工作流任务查询**　[查询服务](../../../apps/api/services/agent_tools/list_workflow_tasks.py)先按模块、工作区和目录过滤，再分页。无数据集模块权限时，版本 ID 返回 `null`。已覆盖跨页、空结果、撤权和时间边界。
 - [ ] **其余工具注册**　首次远程诊断通过后，依次开放工作区、工作流、摘要、版本追溯和比较，验收同名澄清和指定执行诊断。

@@ -2,10 +2,10 @@
 
 本分支用于开发和验收，尚未正式发布。当前稳定版为 [1.0.1](releases/1.0.1.md)。
 
-本次拆分工作流任务和执行记录，加入本机 MCP 执行诊断、Web 授权、PKCE 兑换与刷新令牌轮换。内置令牌尚不能调用 MCP，真实 ChatGPT 联调仍待完成。
+本次拆分工作流任务和执行记录，加入本机 MCP 执行诊断、Web 授权、PKCE 兑换与刷新令牌轮换。本机 MCP 已接入内置令牌，支持授权管理、撤销和逐请求复核。真实 ChatGPT 联调仍待完成。
 
 从 1.0.1 升级开发环境时，先同步依赖，在隔离数据库验证 `d102_workflow_tasks` 和 `d103_oauth` 两项迁移。授权页面依赖 Web 构建产物。共享环境变更前需维护者评审。
 
-本地隔离 PostgreSQL 全量测试 144 项通过，Alembic 无模型差异，Web 类型检查和构建通过。
+本地隔离 PostgreSQL 全量测试 154 项通过，Alembic 无模型差异，Web 类型检查和构建通过。
 
 [完整预览说明](releases/1.0.2.md) · [版本索引](releases/README.md) · [验收清单](harness/plan/release_1.0.2/checklist.md)

@@ -19,12 +19,16 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.requests import Request
 from starlette.responses import Response
 
 from apps.api.db.session import get_session_factory
 from apps.api.schemas.oauth import READ_SCOPE
 from apps.api.services.access import is_active_user
+from apps.api.services.oauth.grants import load_access
+from apps.api.services.oauth.signing import AccessVerifier
 
 # A trailing slash is significant in issuer identifiers.
 IssuerURL = Annotated[AnyHttpUrl, UrlConstraints(allowed_schemes=["https"], preserve_empty_path=True)]
@@ -105,8 +109,10 @@ class OAuthDiscovery:
 
     async def metadata(self, request: Request) -> Response:
         metadata = ProtectedResourceMetadata(
-            resource=self.resource, authorization_servers=[self.issuer],
-            scopes_supported=[READ_SCOPE], resource_name="CEDAR MCP",
+            resource=self.resource,
+            authorization_servers=[self.issuer],
+            scopes_supported=[READ_SCOPE],
+            resource_name="CEDAR MCP",
         )
         return await ProtectedResourceMetadataHandler(metadata).handle(request)
 
@@ -120,6 +126,34 @@ class OAuthDiscovery:
         )
 
 
+def _bearer(request: Request) -> str:
+    headers = request.headers.getlist("authorization")
+    if len(headers) != 1:
+        raise PermissionError
+    scheme, _, token = headers[0].partition(" ")
+    if scheme.lower() != "bearer" or not token or len(token) > 16384:
+        raise PermissionError
+    return token
+
+
+class BuiltinResource(OAuthDiscovery):
+    def __init__(self, verifier: AccessVerifier, sessions: sessionmaker[Session]) -> None:
+        super().__init__(AnyHttpUrl(verifier.resource), AnyHttpUrl(verifier.issuer))
+        self.verifier = verifier
+        self.sessions = sessions
+
+    def authenticate(self, request: Request) -> UUID:
+        raw = _bearer(request)
+        try:
+            with self.sessions() as db:
+                access = load_access(db, self.verifier, raw)
+        except SQLAlchemyError:
+            raise OAuthUnavailable from None
+        if not access or not access.subject:
+            raise PermissionError
+        return UUID(access.subject)
+
+
 class OAuthResource(OAuthDiscovery):
     def __init__(self, config: OAuthConfig) -> None:
         super().__init__(config.resource, config.issuer)
@@ -128,24 +162,23 @@ class OAuthResource(OAuthDiscovery):
         self._keys = jwt.PyJWKClient(str(config.jwks_uri), timeout=5, lifespan=300)
 
     def authenticate(self, request: Request) -> UUID:
-        headers = request.headers.getlist("authorization")
-        if len(headers) != 1:
-            raise PermissionError
-        scheme, _, token = headers[0].partition(" ")
-        if scheme.lower() != "bearer" or not token or len(token) > 16384:
-            raise PermissionError
-
+        token = _bearer(request)
         try:
             # Unverified fields only select a key in the configured issuer's JWKS.
             header = _Header.model_validate(jwt.get_unverified_header(token))
             key = self._keys.get_signing_key(header.kid)
             if key.algorithm_name != "RS256":
                 raise PermissionError
-            claims = _Claims.model_validate(jwt.decode(
-                token, key, algorithms=["RS256"], issuer=str(self.config.issuer),
-                audience=str(self.config.resource),
-                options={"require": ["iss", "aud", "sub", "exp", "iat"], "strict_aud": True},
-            ))
+            claims = _Claims.model_validate(
+                jwt.decode(
+                    token,
+                    key,
+                    algorithms=["RS256"],
+                    issuer=str(self.config.issuer),
+                    audience=str(self.config.resource),
+                    options={"require": ["iss", "aud", "sub", "exp", "iat"], "strict_aud": True},
+                )
+            )
         except (PyJWKClientConnectionError, PyJWKSetError):
             raise OAuthUnavailable from None
         except (jwt.PyJWTError, ValidationError, ValueError, TypeError):

@@ -10,8 +10,8 @@
 
 1. **本地实验**。用 [Python SDK](https://github.com/modelcontextprotocol/python-sdk) 注册 `inspect_attempt`。本地 stdio 从进程环境读取 CLI 会话，每次调用复核身份并通过 API Service 查询评估，标准输出留给协议，日志写到标准错误。用 Inspector 验证初始化、`tools/list`、`tools/call`，保留成功与非法参数各一份脱敏记录。
 2. **本机传输已实现。** [FastAPI 应用](../../../apps/api/main.py)按开关挂载 [Streamable HTTP](../../../apps/mcp/transports/http.py)，默认关闭。仅接受回环地址直连，每次请求按配置校验 CLI 会话或 OAuth 访问令牌。远程入口仍待 OAuth 验收，届时再验证 HTTPS、代理路径、来源策略和超时。
-3. **授权**。按 [MCP 授权规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) 已在本机提供[资源元数据和访问令牌验证](../../../apps/mcp/auth/oauth.py)。采用单一签发方下的显式用户绑定。[内置签发方](../../architecture/oauth.md)已接入 MCP SDK Provider，支持机密客户端预注册、本机 Web 登录和授权决定。允许时签发短期授权码，拒绝时返回 `access_denied`。内置 `/token` 支持 S256 验证、一次兑换、RS256 签发和刷新轮换。内置令牌接入 MCP 时还需验证签发方、受众、有效期与权限范围，并复核授权和用户。禁止把令牌交给模型或直接转发给下游。缺失或无效凭据返回 401，权限不足时按资源可见性拒绝。远程身份集成未通过前不开放远程入口。
-4. **客户端验收**。在 ChatGPT 中用两个账号检查同一执行。获准用户能引用告警，另一用户在跨工作区、撤权以及直接构造工具调用时均无法取得受限数据。记录客户端和 SDK 版本。首次会话只注册 `inspect_attempt`，手动请求确认或提交重跑也应被拒绝。保留脱敏证据后再逐项开放其他只读工具。
+3. **授权**。按 [MCP 授权规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) 已在本机提供[资源元数据和访问令牌验证](../../../apps/mcp/auth/oauth.py)。采用单一签发方下的显式用户绑定。[内置签发方](../../architecture/oauth.md)已接入 MCP SDK Provider，支持机密客户端预注册、本机 Web 登录和授权决定。允许时签发短期授权码，拒绝时返回 `access_denied`。内置 `/token` 支持 S256 验证、一次兑换、RS256 签发和刷新轮换。MCP 已逐请求校验内置令牌、授权、应用与用户。用户可在 Web 撤销，客户端可调用 `/revoke`。禁止把令牌交给模型或直接转发给下游。缺失或无效凭据返回 401，权限不足时按资源可见性拒绝。远程身份集成未通过前不开放远程入口。
+4. **客户端验收**。按[远程联调步骤](remote-mcp.md)在所选 Host 中用两个账号检查同一执行。获准用户能引用告警，另一用户在跨工作区、撤权以及直接构造工具调用时均无法取得受限数据。记录客户端和 SDK 版本。首次会话只注册 `inspect_attempt`，手动请求确认或提交重跑也应被拒绝。保留脱敏证据后再逐项开放其他只读工具。
 
 ## 第二层 · 一次内置诊断怎样走完？
 

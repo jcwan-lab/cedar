@@ -53,7 +53,7 @@
 
 ## 工作流数据模型
 
-[WorkflowTask、WorkflowAttempt 和评估扩展](../../architecture/runner.md)已实现。**已有环境 DB 模型还未同步**，实际迁移后在[同步记录](../../architecture/runner.md#已有环境同步记录)填写。API 与 MCP 继续使用原评估 ID。通用任务执行引擎不在本次改动范围。
+[WorkflowTask、WorkflowAttempt 和评估扩展](../../architecture/runner.md)已实现。本机开发库与测试库已完成同步，见[同步记录](../../architecture/runner.md#已有环境同步记录)；其他共享与远程环境仍待同步。API 与 MCP 继续使用原评估 ID。通用任务执行引擎不在本次改动范围。
 
 ## 进度与交接
 
@@ -75,5 +75,6 @@
 | 本地验证 | 内置 OAuth 第 03 阶段，待维护者评审 | 隔离 PostgreSQL 全量 129 项通过，Alembic 无差异，Web 构建通过。本机 Chrome 桌面登录允许、移动视口复用会话拒绝均通过，回调由测试拦截。下一步验证 PKCE 与令牌兑换。 |
 | 本地验证 | 内置 OAuth 第 04 阶段，待维护者评审 | 隔离 PostgreSQL 全量 144 项通过，Alembic 无差异。Chrome、Uvicorn 与临时客户端走通登录、S256 兑换、轮换及重放撤销。已验签并验证并发与回滚。尚未接入真实 ChatGPT，下一步接通内置令牌与 MCP。 |
 | 本地验证 | 内置 OAuth 第 05 阶段，待维护者评审 | 隔离 PostgreSQL 全量 154 项通过，Web 构建和 Alembic 检查通过。Chrome、Uvicorn 与本机临时客户端完成授权、轮换、工具发现、取消和确认撤销。验证旧令牌失效、跨用户隔离及诊断目录撤权。真实 ChatGPT 和远程 HTTPS 待验收。 |
+| 2026-12-22 | 本机开发库迁移与本地 MCP Host 联调通过 | 本机开发库 `cedar` 与测试库 `cedar_test` 从 `c3e4a8d9f201` 升级至 `d103_oauth`（含 `d101`、`d102_workflow_tasks`、`d103_oauth`），`alembic check` 均无差异；`cedar` 迁移前已全量备份，4 项任务、5 次执行、5 条指标、9 条预测、7 条后台作业与 7 条 Outbox 事件逐字段一致，多执行历史报告及 `inspect_attempt` 均正常。本机预注册 `local-host` 并启用 `CEDAR_MCP_HTTP_ENABLED=true`、`CEDAR_OAUTH_ISSUER=http://127.0.0.1:8000`，使用 MCP Python SDK `streamable_http_client` 走通未认证 401、OAuth 发现与 JWKS、Web 授权确认、S256 PKCE 兑换与 RS256 验签、`tools/list`（仅 `inspect_attempt`）、指定历史第 1 次与最新第 2 次执行（含 `run_id` 兼容）调用、刷新令牌轮换及 Web 撤销后 `/mcp` 返回 401、`/token` 返回 `invalid_grant`。离线测试 35 通过、`cedar_test` 集成测试 59 通过、Web 构建通过。下一步推进第 06 阶段（远程 HTTPS 边界与外部 Agent 真实对话验收）。 |
 
 每阶段补充提交、验证命令、通过与失败数量、未验证项及下一步。完成用户可见里程碑后同步更新中英文项目 README。版本发布时再按[发布约定](../../../releases/README.md)记录实际交付范围。

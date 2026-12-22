@@ -1,6 +1,6 @@
 # CEDAR 内置 OAuth 授权服务
 
-**内置 OAuth 已可在本机调用 MCP，并按每次授权单独撤销。** 本阶段沿用 `d103_oauth`，未改动已有环境数据库。外部签发方与内置模式互斥，详见 [MCP 架构](mcp.md)。
+**内置 OAuth 已可在本机调用 MCP，并按每次授权单独撤销。** 本阶段沿用 `d103_oauth`，本机开发与测试库已完成同步，其他共享/远程环境未改动。外部签发方与内置模式互斥，详见 [MCP 架构](mcp.md)。
 
 ## 在本机验证一次预注册
 
@@ -149,4 +149,6 @@ uv run --locked pytest -q tests/test_oauth_models.py tests/test_oauth_provider.p
 
 | 已有环境同步记录 | 数据库版本 | 验证结果 |
 | --- | --- | --- |
-| 待同步 | | |
+| 本机开发库（`cedar`） | `d103_oauth` | `alembic check` 无差异，既有评估任务与执行数据逐字段一致；`local-host` 本地 MCP SDK Host 完整 OAuth 授权、调用、轮换与撤销联调通过 |
+| 本机测试库（`cedar_test`） | `d103_oauth` | `alembic check` 无差异，OAuth 与评估集成测试 59 项全部通过 |
+| 其他共享/远程环境（待同步） | | |

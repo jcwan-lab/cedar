@@ -6,6 +6,6 @@
 
 从 1.0.1 升级开发环境时，先同步依赖，在隔离数据库验证 `d102_workflow_tasks` 和 `d103_oauth` 两项迁移。授权页面依赖 Web 构建产物。共享环境变更前需维护者评审。
 
-本地隔离 PostgreSQL 全量测试 154 项通过，Alembic 无模型差异，Web 类型检查和构建通过。
+本地隔离 PostgreSQL 全量测试 154 项通过，Alembic 无模型差异，Web 类型检查和构建通过。本机开发库已完成 `c3e4a8d9f201 → d103_oauth` 升级核对，并通过本地 MCP SDK Host 跑通 OAuth 授权、令牌轮换、`inspect_attempt` 调用与撤销验证。
 
 [完整预览说明](releases/1.0.2.md) · [版本索引](releases/README.md) · [验收清单](harness/plan/release_1.0.2/checklist.md)

@@ -2,6 +2,10 @@
 
 按当前问题选一个入口。跨模块改动，先找调用双方，再查契约和验证方法。
 
+## MCP 联调范围
+
+CEDAR MCP 只在本机联调。仅用 stdio 或回环地址，不开放局域网或公网，不建立公网隧道，不配置云端直连。以[本机验收计划](harness/plan/release_1.0.2/remote-mcp.md)为准。
+
 ## 写 Markdown 时，先考虑读者
 
 **文档写给接手这项工作的人，需要降低文档的信息密度**
@@ -25,7 +29,7 @@
 
 - **[工程约定](harness/rules/engineering.md)**：写代码与评审的统一规范，涵盖 Python/TS 枚举与严格类型边界（`CedarInputSchema` / `CedarSchema`）、`routers → services → db` 单向分层、跨模块改动要求与产品语言规范。
 - **[RZ 分级](harness/boundaries/README.md)**：动手前评估改动风险等级（RZ-0 至 RZ-3）与对应人工检查点，明确哪些变更需要维护者评审（RZ-2）或事前方案与执行授权（RZ-3）。
-- **[开发脚本](dev/README.md)**：本地源码开发入口，说明首次依赖准备、用 `./dev/start.sh` 启动 API/Web 热重载，以及加 `--with-jobs` 联调 RabbitMQ Worker 与 Scheduler。
+- **[开发脚本](dev/README.md)**：本地源码开发入口，后端回归优先使用 `./dev/test.sh` 创建和清理隔离 PostgreSQL 实例。另见首次依赖准备、用 `./dev/start.sh` 启动 API/Web 热重载，以及加 `--with-jobs` 联调 RabbitMQ Worker 与 Scheduler。
 - **[验证指南](harness/workflows/verification.md)**：按改动层（文档路由、API、Web、CLI、跨服务）选择本地验证命令与必走联调路径，并说明交付时需附带的验证证据。
 - **[项目技能](.agents/skills/README.md)**：查找仓库内可复用的多步操作技能（`<技能名>/SKILL.md` 及其配套脚本与示例）。
 - **[自动检查](harness/hooks/README.md)**：确认哪些检查由 CI 或工具自动触发（如定期运行的文档路由与健康接口巡检工作流），以及如何本地复跑和登记新的 Hook。

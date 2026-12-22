@@ -270,6 +270,30 @@ def test_web_consent(
                 assert "access_token" not in result
 
 
+@pytest.mark.parametrize("decision", ["allow", "deny"])
+def test_consent_rechecks_registered_callback_on_submit(
+    client_id: str, account: tuple[str, str], decision: str
+) -> None:
+    with browser() as client:
+        uid = login(client, account)
+        path = client.get("/authorize", params=params(client_id)).headers["location"]
+        details = client.get(path + "/details").json()
+        with get_session_factory().begin() as db:
+            db.execute(
+                update(OAuthClient)
+                .where(OAuthClient.client_id == client_id)
+                .values(redirect_uris=[CALLBACK + "/new"])
+            )
+        response = client.post(
+            path + "/decision", json={"user_id": uid, "decision": decision}, headers=web_headers(client)
+        )
+        assert response.status_code == 404 and not response.content and "location" not in response.headers
+        with get_session_factory()() as db:
+            row = db.get(OAuthAuthorizationRequest, UUID(details["request_id"]))
+            assert row and row.decided_at is None and row.grant_id is None
+            assert db.scalar(select(OAuthGrant).filter_by(client_id=client_id)) is None
+
+
 def test_consent_rejects_invalid_decisions(client_id: str, account: tuple[str, str]) -> None:
     with browser() as client:
         uid = login(client, account)

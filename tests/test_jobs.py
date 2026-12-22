@@ -12,7 +12,7 @@ from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
 from apps.api.db.session import get_engine, get_session_factory
 from apps.api.enums.jobs import BackgroundJobStatus
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.api.services.jobs import (
     claim_job,
@@ -148,7 +148,7 @@ def test_lease_expiry_reconciliation_and_workspace_scoped_api() -> None:
     finally:
         session.close()
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         token = client.post(
             "/api/auth/login",
             json={"username": "admin", "password": "AdminPass123!", "client_type": "cli"},

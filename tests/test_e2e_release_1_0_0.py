@@ -17,7 +17,7 @@ from apps.api.core.argo import get_local_argo_simulator
 from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.api.workers.scheduled.maintenance import dispatch_pending_outbox_task
 from packages.contracts.templates import BUILTIN_DIALOGUE_TEMPLATE_ID, BUILTIN_DIALOGUE_VERSION_V1_ID
@@ -101,7 +101,7 @@ def test_release_1_0_0_e2e_four_customer_service_dialogues_and_asr_walkthrough()
     ]
     tool_graph = exchange_rows[1]["annotation"]["graph"]
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         session = get_session_factory(TEST_DATABASE_URL)()
         try:
             admin = bootstrap_platform_admin(session, "admin", "AdminPass123!")

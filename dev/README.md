@@ -48,7 +48,37 @@ CEDAR_SCHEDULER_PROBE=1
 
 ## 测试与构建
 
+运行后端测试前，先执行 `uv sync --locked` 并安装本机 PostgreSQL 服务端工具。已验证 PostgreSQL 16，无需手动启动数据库。使用普通用户运行，直接执行脚本即可。
+
 ```sh
-uv run pytest
+./dev/test.sh
+```
+
+脚本在私有临时目录创建 PostgreSQL 实例，仅通过 Unix 套接字访问。脚本对主测试库执行 Alembic 迁移与模型一致性检查，再复制空库用于双库隔离验证。两个库都随临时实例清理。测试数据由各用例创建。脚本忽略继承的 `CEDAR_*` 和 PostgreSQL 连接设置，不读取 `.env.local`。
+
+部分测试会清空数据表。日常回归优先使用该脚本，避免直接对开发库执行 pytest。
+
+### 只运行部分测试
+
+```sh
+./dev/test.sh tests/test_evaluations.py -k test_e4
+./dev/test.sh tests/test_mcp_database_isolation.py tests/test_versions.py
+```
+
+第二条命令验证双库隔离和版本一致性，预期 5 项通过。直接运行 pytest 时，缺少第二个隔离库地址 `CEDAR_TEST_OTHER_DATABASE_URL` 会跳过双库用例。
+
+参数原样传给 pytest。测试结束后查看终端摘要和清理提示。通过时退出码为 0，失败时保留 pytest 退出码。按 Ctrl+C 也会尝试停止和清理本次实例。若无法确认数据库已停止，脚本保留目录并报错，请先核对该实例状态。
+
+### 找不到 PostgreSQL 工具
+
+脚本优先检查 Homebrew 的 PostgreSQL 16，再检查 `pg_config` 和 PATH。也可以用 `PG_BIN` 指定包含 `postgres`、`initdb`、`pg_ctl` 和 `createdb` 的目录。
+
+```sh
+PG_BIN=/opt/homebrew/opt/postgresql@16/bin ./dev/test.sh
+```
+
+### 构建 Web
+
+```sh
 npm --prefix apps/web run build
 ```

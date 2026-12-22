@@ -17,7 +17,7 @@ from sqlalchemy import text
 from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 
 TEST_DATABASE_URL = os.environ.get(
@@ -215,7 +215,7 @@ def _seed_project_with_items(client: TestClient) -> dict[str, Any]:
 
 
 def test_async_project_export_download_migrate_failure_and_unified_timeline() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _seed_project_with_items(client)
         ws_id = env["ws_id"]
         proj_id = env["proj_id"]

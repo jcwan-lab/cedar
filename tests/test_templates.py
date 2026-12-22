@@ -15,7 +15,7 @@ from sqlalchemy import text
 from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.cli import __main__ as cli
 from packages.contracts.templates import (
@@ -79,7 +79,7 @@ def _setup_workspace_and_headers(client: TestClient) -> tuple[str, dict[str, str
 
 
 def test_same_name_templates_isolated_and_v2_does_not_mutate_v1_batch() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         ws_id, headers = _setup_workspace_and_headers(client)
 
         valid_payload = {
@@ -189,7 +189,7 @@ def test_same_name_templates_isolated_and_v2_does_not_mutate_v1_batch() -> None:
 
 
 def test_prepublish_checks_and_builtin_dialogue_registration() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         ws_id, headers = _setup_workspace_and_headers(client)
 
         # Built-in Dialogue template is registered under fixed template_id
@@ -283,7 +283,7 @@ def test_ui_and_api_report_identical_field_paths_for_invalid_sample() -> None:
     invalid_input = {"audio_url": "a", "meta": {"locale": "fr"}}
     invalid_annotation = {"transcript": "", "segments": [{"text": ""}]}
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         ws_id, headers = _setup_workspace_and_headers(client)
         tpl = client.post(
             f"/api/workspaces/{ws_id}/templates",
@@ -332,7 +332,7 @@ def test_ui_and_api_report_identical_field_paths_for_invalid_sample() -> None:
 def test_cli_template_list_publish_and_validate(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         ws_id, headers = _setup_workspace_and_headers(client)
         tpl = client.post(
             f"/api/workspaces/{ws_id}/templates",

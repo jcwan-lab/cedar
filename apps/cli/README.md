@@ -39,7 +39,7 @@
 
 | 类型 | 命令 | 说明 |
 | --- | --- | --- |
-| 读取 | `python3 cedar-cli.pyz --version` | 输出客户端版本号（`cedar 1.0.1`） |
+| 读取 | `python3 cedar-cli.pyz --version` | 输出客户端版本号（`cedar 1.0.2`） |
 | 读取 | `python3 cedar-cli.pyz health --api-url http://127.0.0.1:8000` | 检查后端健康状态，返回 `{"status": "ok"}` |
 | 发起 | `python3 cedar-cli.pyz login --api-url http://127.0.0.1:8000 --username admin` | 登录并保存 CLI Bearer 会话到 `session.json` |
 | 读取 | `python3 cedar-cli.pyz whoami` | 查看当前用户与激活工作区 |

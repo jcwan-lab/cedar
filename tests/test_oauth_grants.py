@@ -241,3 +241,32 @@ def test_builtin_claims_must_match_current_grant(
             assert tools(client, raw) == 401
         for header in [{"typ": "JWT", "kid": key["kid"]}, {"typ": "at+jwt", "kid": "obsolete"}]:
             assert tools(client, jwt.encode(claims, private, algorithm="RS256", headers=header)) == 401
+
+
+def test_local_oauth_tool_selection(
+    client_id: str, account: tuple[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from apps.api.core.settings import AppSettings
+    from apps.api.main import create_app
+
+    names = ["inspect_attempt", "list_workspaces", "list_workflow_tasks", "summarize_report",
+             "trace_version", "compare_runs"]
+    monkeypatch.setenv("CEDAR_MCP_HTTP_ENABLED", "true")
+    monkeypatch.setenv("CEDAR_OAUTH_ISSUER", ORIGIN)
+    monkeypatch.setenv("CEDAR_MCP_OAUTH_TOOLS", ", ".join(names))
+    with TestClient(create_app(AppSettings.from_env()), base_url=ORIGIN, client=("127.0.0.1", 5001),
+                    follow_redirects=False) as client:
+        assert client.post("/mcp", headers=ACCEPT, json=LIST).status_code == 401
+        form = authorize(client, client_id, login(client, account), tmp_path)
+        headers = ACCEPT | {"Authorization": "Bearer " + client.post("/token", data=form).json()["access_token"]}
+        listing = client.post("/mcp", headers=headers, json=LIST)
+        payload = json.loads(next(line[6:] for line in listing.text.splitlines() if line.startswith("data: ")))
+        assert [tool["name"] for tool in payload["result"]["tools"]] == names
+        call = LIST | {"method": "tools/call", "params": {"name": "list_workspaces", "arguments": {}}}
+        result = client.post("/mcp", headers=headers, json=call)
+        assert '"items":[]' in result.text
+        grant = client.get(GRANTS + "/list").json()["items"][0]["id"]
+        assert client.delete(GRANTS + "/" + grant, headers=web_headers(client)).status_code == 204
+        assert client.post("/mcp", headers=headers, json=call).status_code == 401

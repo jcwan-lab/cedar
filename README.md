@@ -32,11 +32,22 @@
 
 ## 📊 Development Progress & Current Capabilities
 
-**1.0.2 development preview** — [CEDAR MCP](apps/mcp/README.md) supports stdio and an optional local Streamable HTTP endpoint at `/mcp`. HTTP is disabled by default. Local HTTP accepts either CLI sessions or OAuth access tokens, selected at startup. The OAuth resource server has passed isolated tests. Only `inspect_attempt` is exposed. All [six read-only tools](harness/plan/release_1.0.2/tools.md) passed local integration tests. Remote OAuth access is pending. [MCP architecture](harness/architecture/mcp.md)
+**1.0.2 adds local MCP support.** OAuth and tool queries now use the same application database. [Isolation tests](tests/test_mcp_database_isolation.py) verify that users with the same ID in two databases see only their own workspaces. The stable release is [1.0.1](releases/1.0.1.md). [Start the server and connect a local agent (Codex CLI example, Chinese)](apps/mcp/local-agent.md).
 
-[Built-in OAuth](harness/architecture/oauth.md) now supports confidential client pre-registration and local authorization requests with the MCP SDK Provider. After migration `d103_oauth` and a Web build, users can sign in to CEDAR and approve or deny read access locally. Clients can exchange a code with S256 PKCE, verify signed JWT access tokens against the local JWKS and rotate refresh tokens. Local MCP requests now verify the token and its grant on every call. Users can revoke individual connections in **Connected apps**, and clients can use `/revoke`.
+Your own agent runs on the same computer and connects directly to CEDAR. It manages the conversation, chooses the model and calls tools. CEDAR provides authorized, read-only access. There is no built-in project agent, remote MCP access or tool for editing data or rerunning tasks.
 
-[Workflow tasks and attempts](harness/architecture/runner.md) preserve existing evaluation IDs and history. This development version requires migration `d102_workflow_tasks` before starting the updated services. General tasks support storage only.
+| Ask your agent to… | MCP tool |
+| --- | --- |
+| Find workspaces you can access | `list_workspaces` |
+| Find evaluation tasks and their latest attempts | `list_workflow_tasks` |
+| Check the latest or a specific attempt for missing predictions | `inspect_attempt` |
+| Summarize metrics and prediction coverage | `summarize_report` |
+| Trace a frozen dataset version to its parent and source revisions | `trace_version` |
+| Check comparability and metric changes for two tasks’ latest attempts | `compare_runs` |
+
+[MCP](apps/mcp/README.md) supports stdio and optional loopback Streamable HTTP at `/mcp`. HTTP is off by default. Only `inspect_attempt` is enabled by default. With [built-in OAuth](harness/architecture/oauth.md), you can enable all six tools, sign in through CEDAR and revoke access in **Connected apps**. Each request is subject to the user's existing permissions.
+
+[Workflow tasks and attempts](harness/architecture/runner.md) preserve evaluation IDs, history and REST compatibility. General tasks support storage only. Upgrade a local database through `d102_workflow_tasks` and `d103_oauth` and build the Web app before using the consent page.
 
 In CEDAR 1.0.1, an eligible reviewer must accept each edited reference answer before it can enter a new dataset version. Frozen samples, exports, and evaluation inputs use the answer accepted for that version. This release also adds annotation autosave and retry, paginated sample lists, historical template rendering, and per-sample evaluation comparisons. [1.0.1 release notes](releases/1.0.1.md)
 
@@ -119,7 +130,7 @@ To also start the background Taskiq Worker and Scheduler:
 ```bash
 ./dev/start.sh --with-jobs
 ```
-See [Local Development & Setup](dev/README.md) for prerequisites and details.
+Run `./dev/test.sh` for backend tests with a temporary local PostgreSQL instance. See [Local Development & Setup](dev/README.md) for prerequisites and details.
 
 ### Initialize Demo Data (Project Skill)
 After starting the local stack, populate every module (2 sample Projects — one completed for Dataset Lineage and one live sandbox for hands-on labeling, Templates, Datasets `v1 → v2`, a branching Argo DAG Runner, Model, and a completed Evaluation Run) using the built-in [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md) skill:

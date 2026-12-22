@@ -44,7 +44,7 @@ from apps.api.core.argo import get_local_argo_simulator
 from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.api.workers.scheduled.maintenance import dispatch_pending_outbox_task
 
@@ -132,7 +132,7 @@ def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
 
 
 def test_asr_general_label_7_step_end_to_end() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         # ---------------------------------------------------------------------
         # Bootstrap workspace & users (admin, asr_ann_1, asr_ann_2, asr_rev_1)
         # ---------------------------------------------------------------------

@@ -6,8 +6,10 @@ from typing import Any
 
 from mcp.server import Server
 from mcp.types import Tool
+from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.core.errors import CedarError
+from apps.api.core.settings import CEDAR_VERSION
 from apps.mcp.dependencies import ResolveUser
 from apps.mcp.registry import Arguments, RegisteredTool, ToolInputError, ToolRegistry
 from apps.mcp.tools import ENABLED_TOOLS
@@ -15,8 +17,13 @@ from apps.mcp.tools import ENABLED_TOOLS
 logger = logging.getLogger(__name__)
 
 
-def create_server(resolve_user: ResolveUser, *, tools: tuple[RegisteredTool, ...] = ENABLED_TOOLS) -> Server:
-    server = Server("cedar")
+def create_server(
+    resolve_user: ResolveUser,
+    *,
+    tools: tuple[RegisteredTool, ...] = ENABLED_TOOLS,
+    sessions: sessionmaker[Session] | None = None,
+) -> Server:
+    server = Server("cedar", version=CEDAR_VERSION)
     registry = ToolRegistry(*tools)
 
     @server.list_tools()
@@ -27,7 +34,7 @@ def create_server(resolve_user: ResolveUser, *, tools: tuple[RegisteredTool, ...
     async def call_tool(name: str, arguments: Arguments) -> dict[str, Any]:
         tool = registry.lookup(name)
         try:
-            result = await asyncio.to_thread(tool.invoke, arguments, resolve_user)
+            result = await asyncio.to_thread(tool.invoke, arguments, resolve_user, sessions)
             payload = result.model_dump(mode="json")
         except ToolInputError:
             raise

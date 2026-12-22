@@ -1,7 +1,6 @@
 """RS256 signing for the loopback issuer. No private material in metadata."""
 
 from hashlib import sha256
-from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -11,6 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from mcp.shared.auth import OAuthMetadata
 from pydantic import AnyHttpUrl, StrictInt, ValidationError
 
+from apps.api.core.signing_key import load_signing_key
 from apps.api.db.models import OAuthGrant
 from apps.api.db.serialization import CedarSchema
 from apps.api.schemas.oauth import LocalIssuer
@@ -75,9 +75,7 @@ class TokenSigner:
     def __init__(self, issuer: LocalIssuer, filename: str | None) -> None:
         self.issuer = str(AnyHttpUrl(issuer.origin))
         if filename:
-            key = serialization.load_pem_private_key(Path(filename).read_bytes(), password=None)
-            if not isinstance(key, rsa.RSAPrivateKey) or key.key_size < 2048:
-                raise ValueError("Expected an RSA signing key of at least 2048 bits")
+            key = load_signing_key(filename)
         else:
             # The built-in issuer is loopback-only. Single-process development default.
             key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

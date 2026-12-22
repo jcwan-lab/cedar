@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.requests import Request
 from starlette.responses import Response
 
-from apps.api.db.session import get_session_factory
+from apps.api.db.session import app_sessions
 from apps.api.schemas.oauth import READ_SCOPE
 from apps.api.services.access import is_active_user
 from apps.api.services.oauth.grants import load_access
@@ -191,7 +191,7 @@ class OAuthResource(OAuthDiscovery):
         user_id = self._bindings.get(claims.sub)
         if user_id is None:
             raise OAuthDenied
-        with get_session_factory()() as db:
+        with app_sessions(request)() as db:
             if not is_active_user(db, user_id):
                 raise OAuthDenied
         return user_id

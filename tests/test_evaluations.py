@@ -52,7 +52,7 @@ from apps.api.db.migrations.versions import d102_workflow_tasks
 from apps.api.db.models import EvaluationTask, Runner, RunnerVersion, WorkflowAttempt, WorkflowTask
 from apps.api.enums.runner import WorkflowTaskType
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app, create_app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.api.services.evaluation import reconcile_active_evaluations, submit_evaluation_attempt
 from apps.api.workers.scheduled.evaluations import reconcile_evaluations_task
@@ -359,7 +359,7 @@ def _setup_asr_eval_fixture(client: TestClient) -> dict[str, Any]:
 def test_e1_e2_e3_e5_argo_asr_evaluation_guards_idempotency_compare_and_cli(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _setup_asr_eval_fixture(client)
         ws_id, admin_h, alice_h = env["ws_id"], env["admin_h"], env["alice_h"]
 
@@ -716,7 +716,7 @@ def _verify_task_migration_roundtrip() -> None:
 
 
 def test_general_task_isolated_from_evaluations_and_downgrade() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _setup_asr_eval_fixture(client)
         workspace_id = UUID(env["ws_id"])
         user_id = UUID(env["alice_id"])
@@ -771,7 +771,7 @@ def test_general_task_isolated_from_evaluations_and_downgrade() -> None:
 def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client_id: str,
 ) -> None:
-    with TestClient(app) as client, oauth_support.browser() as builtin:
+    with TestClient(create_app()) as client, oauth_support.browser() as builtin:
         env = _setup_asr_eval_fixture(client)
         ws_id, admin_h, alice_h = env["ws_id"], env["admin_h"], env["alice_h"]
 
@@ -852,6 +852,25 @@ def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel(
         assert denied.structuredContent is None
         sim.drop_prediction_keys.clear()
 
+        # A later successful attempt must not change the diagnosis of an explicit historical ID.
+        rerun = client.post(
+            f"/api/workspaces/{ws_id}/evaluations/{request.task_id}/rerun", headers=alice_h
+        ).json()
+        assert len(rerun["attempts"]) == 2
+        assert asyncio.run(dispatch_pending_outbox_task()) == 1
+        historical = request.model_copy(update={"attempt_id": evidence.attempt_id})
+        first = asyncio.run(_call_inspect_stdio(alice_h, historical))
+        latest = asyncio.run(_call_inspect_stdio(alice_h, request))
+        assert InspectAttemptResult.model_validate(first.structuredContent) == evidence
+        current = InspectAttemptResult.model_validate(latest.structuredContent)
+        assert current.attempt_number == 2 and current.status == "succeeded"
+        assert str(current.attempt_id) == rerun["latest_attempt"]["id"]
+        assert current.missing_sample_keys == []
+        call["params"]["arguments"] = historical.model_dump(mode="json")
+        assert "utt-002" in builtin.post("/mcp", headers=headers, json=call).text
+        unchanged = client.get(f"/api/workspaces/{ws_id}/evaluations/{request.task_id}", headers=alice_h).json()
+        assert len(unchanged["attempts"]) == 2
+
         # Held running workflow -> cancel + scheduled reconcile
         sim.hold_in_phase = "Running"
         run_cancel = client.post(
@@ -927,12 +946,12 @@ def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel(
         assert removed.status_code == 200 and "utt-002" not in removed.text
         assert "resource unavailable" in removed.text
         oauth_denied, oauth_admin = asyncio.run(_call_inspect_http(
-            request, member, issuer.headers("owner"), settings=issuer.settings,
+            historical, member, issuer.headers("owner"), settings=issuer.settings,
         ))
         assert oauth_denied.isError and oauth_denied.structuredContent is None
         assert "utt-002" not in str(oauth_denied.content)
         assert InspectAttemptResult.model_validate(oauth_admin.structuredContent) == evidence
-        http_denied, http_admin = asyncio.run(_call_inspect_http(request, alice_h, admin_h))
+        http_denied, http_admin = asyncio.run(_call_inspect_http(historical, alice_h, admin_h))
         assert not http_admin.isError
         assert InspectAttemptResult.model_validate(http_admin.structuredContent) == evidence
         assert http_denied.isError and http_denied.structuredContent is None
@@ -945,7 +964,7 @@ def test_e4_missing_prediction_alert_and_a3_live_revocation_and_cancel(
 
 
 def test_websocket_live_argo_pipeline_dataset_version_list_and_trigger() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _setup_asr_eval_fixture(client)
         ws_id, admin_h, alice_h = env["ws_id"], env["admin_h"], env["alice_h"]
 
@@ -1031,7 +1050,7 @@ def test_websocket_live_argo_pipeline_dataset_version_list_and_trigger() -> None
 
 
 def test_dataset_answer_reacceptance_freezes_exports_and_evaluation_inputs() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _setup_asr_eval_fixture(client)
         admin, editor = env["admin_h"], env["alice_h"]
         base = f"/api/workspaces/{env['ws_id']}"
@@ -1154,11 +1173,11 @@ def test_dataset_answer_reacceptance_freezes_exports_and_evaluation_inputs() -> 
 
 
 def test_publication_waits_for_a_concurrent_first_draft_save() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _setup_asr_eval_fixture(client)
         dataset = f"/api/workspaces/{env['ws_id']}/datasets/{env['dataset_id']}"
         item = client.get(dataset + "/items", headers=env["admin_h"]).json()[0]
-        engine = get_engine(None)  # Same pool used by the HTTP session dependency.
+        engine = client.app.state.engine
         draft_inserted, publication_lock, allow_commit = Event(), Event(), Event()
 
         def hold_draft_transaction(
@@ -1277,7 +1296,7 @@ def _verify_large_report(user: UUID, request: InspectAttemptInput) -> None:
 
 
 def test_workspace_discovery_pagination_and_membership_revocation() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _setup_asr_eval_fixture(client)
         user = UUID(env["alice_id"])
         with get_session_factory(TEST_DATABASE_URL)() as db:
@@ -1311,7 +1330,7 @@ def test_mcp_http_rechecks_cli_session_after_logout() -> None:
 
 
 def test_oauth_rechecks_local_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _setup_asr_eval_fixture(client)
     uid = UUID(env["alice_id"])
     issuer = LocalIssuer(tmp_path / "oauth.json", monkeypatch, {"member": uid, "missing": UUID(int=1)})

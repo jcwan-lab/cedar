@@ -249,7 +249,7 @@ def test_cli_version_and_env_fallbacks(
     with pytest.raises(SystemExit) as exc:
         cli.main(["--version"])
     assert exc.value.code == 0
-    assert capsys.readouterr().out.strip() == "cedar 1.0.1"
+    assert capsys.readouterr().out.strip() == "cedar 1.0.2"
 
     def handler(
         method: str, path: str, query: dict[str, list[str]], headers: dict[str, str], body: bytes
@@ -995,7 +995,7 @@ def test_zipapp_bundle_standalone_help_version_and_exit_code(tmp_path: Path) -> 
         check=False,
     )
     assert ver.returncode == 0, ver.stderr
-    assert ver.stdout.strip() == "cedar 1.0.1"
+    assert ver.stdout.strip() == "cedar 1.0.2"
 
     top_commands = [
         "health",

@@ -3,6 +3,9 @@ from datetime import timedelta
 from functools import lru_cache
 import os
 
+from apps.api.enums.mcp import MCPHttpMode
+
+CEDAR_VERSION = "1.0.2"
 DEFAULT_DATABASE_URL = "postgresql+psycopg://cedar:cedar_dev_password@127.0.0.1:5432/cedar"
 
 
@@ -20,17 +23,20 @@ def _env_int(name: str, default: int) -> int:
     return int(raw.strip())
 
 
-def _env_csv(name: str) -> tuple[str, ...]:
+def _env_csv(name: str, *, reject_empty: bool = False) -> tuple[str, ...]:
     raw = os.environ.get(name)
     if not raw:
         return ()
-    return tuple(item.strip() for item in raw.split(",") if item.strip())
+    items = tuple(item.strip() for item in raw.split(","))
+    if reject_empty and "" in items:
+        raise ValueError(f"{name} contains an empty list entry")
+    return tuple(filter(None, items))
 
 
 @dataclass(frozen=True)
 class ServerSettings:
     title: str = "CEDAR API"
-    version: str = "1.0.1"
+    version: str = CEDAR_VERSION
     log_level: str = "INFO"
     cors_origins: tuple[str, ...] = ()
 
@@ -64,10 +70,22 @@ class MCPSettings:
     builtin_issuer: str | None = None
     session_token: str = field(default="", repr=False)
     signing_key_file: str | None = None
+    http_mode: MCPHttpMode = MCPHttpMode.LOCAL
+    oauth_tools: tuple[str, ...] = ()
+    trusted_proxies: tuple[str, ...] = ()
+    allowed_origins: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls) -> "MCPSettings":
+        try:
+            mode = MCPHttpMode(os.environ.get("CEDAR_MCP_HTTP_MODE", "local"))
+        except ValueError:
+            raise ValueError("CEDAR_MCP_HTTP_MODE must be local or remote") from None
         return cls(
+            http_mode=mode,
+            oauth_tools=_env_csv("CEDAR_MCP_OAUTH_TOOLS", reject_empty=True),
+            trusted_proxies=_env_csv("CEDAR_MCP_TRUSTED_PROXIES", reject_empty=True),
+            allowed_origins=_env_csv("CEDAR_MCP_ALLOWED_ORIGINS", reject_empty=True),
             http_enabled=bool(_env_bool("CEDAR_MCP_HTTP_ENABLED", False)),
             oauth_config=os.environ.get("CEDAR_MCP_OAUTH_CONFIG") or None,
             builtin_issuer=os.environ.get("CEDAR_OAUTH_ISSUER") or None,

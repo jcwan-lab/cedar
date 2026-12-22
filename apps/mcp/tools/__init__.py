@@ -1,4 +1,4 @@
-"""Keep the first ChatGPT acceptance session scoped to inspection."""
+"""Default tools and explicit read-only selections for local OAuth."""
 
 from apps.mcp.registry import RegisteredTool
 from apps.mcp.tools.datasets import DATASET_TOOLS
@@ -18,3 +18,12 @@ ADMIN_TOOLS: tuple[RegisteredTool, ...] = ()
 
 # Adding a tool to a category must not expose it automatically.
 ENABLED_TOOLS: tuple[RegisteredTool, ...] = (INSPECT,)
+
+
+def oauth_tools(names: tuple[str, ...]) -> tuple[RegisteredTool, ...]:
+    if not names:
+        return tuple(tool for tool in ENABLED_TOOLS if tool in READ_ONLY_TOOLS)
+    catalog = {tool.definition.name: tool for tool in READ_ONLY_TOOLS}
+    if len(set(names)) != len(names) or not set(names).issubset(catalog):
+        raise ValueError("CEDAR_MCP_OAUTH_TOOLS requires unique, known read-only tools")
+    return tuple(catalog[name] for name in names)

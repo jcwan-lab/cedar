@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from apps.api.core.deps import get_current_auth
-from apps.api.db.session import get_session_factory
+from apps.api.db.session import app_sessions
 
 http_user: ContextVar[UUID | None] = ContextVar("cedar_mcp_http_user", default=None)
 
@@ -17,7 +17,7 @@ def authenticate_local_request(request: Request) -> UUID:
     headers = request.headers.getlist("authorization")
     if len(headers) != 1 or not headers[0].strip():
         raise PermissionError
-    with get_session_factory()() as db:
+    with app_sessions(request)() as db:
         return get_current_auth(request, db).user.id
 
 

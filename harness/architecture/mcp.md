@@ -1,6 +1,26 @@
 # MCP 服务端架构
 
-CEDAR 通过 stdio 或本机 Streamable HTTP 提供 `inspect_attempt`。两种传输共享工具注册和业务查询。HTTP 默认关闭，仅开放本机回环地址。启动时选择 CLI 会话、外部 OAuth 或[内置 OAuth](oauth.md)。三种模式互斥。启动命令见[运行说明](../../apps/mcp/README.md)。
+1.0.2 只支持[用户本地 Agent 直连](../../apps/mcp/local-agent.md)。Host 管理模型、会话和 MCP Client，CEDAR 不运行项目级 Agent。
+
+CEDAR 通过 stdio 或本机 Streamable HTTP 默认提供 `inspect_attempt`，内置 OAuth 模式可显式启用六个只读工具。两种传输共享工具注册和业务查询。HTTP 默认关闭，仅开放本机回环地址。启动时选择 CLI 会话、外部 OAuth 或[内置 OAuth](oauth.md)。三种模式互斥。启动命令见[运行说明](../../apps/mcp/README.md)。
+
+## 启动时先选择 HTTP 模式
+
+[模式枚举](../../apps/api/enums/mcp.py)只控制 HTTP 接入边界。HTTP 开关决定是否挂载，认证配置决定使用哪类凭据。stdio 不经过 HTTP 入口。
+
+- 默认 `local` 继续使用 [local_rejection](../../apps/api/core/local_http.py)，不信任代理。启用内置授权时由 `LocalIssuer` 校验回环地址。
+- `remote` 目前只支持[离线检查](../../apps/mcp/README.md#远程配置离线检查)。[校验函数](../../apps/api/core/mcp_http.py)由检查命令和 `create_app` 共用。无效配置报错，有效远程配置也在注册路由前停止。该检查不证明 DNS、TLS 或代理已就绪。
+- 后续需同时覆盖 MCP、发现、授权、撤销和 Web 路由。保持远程启动限制，仅验收回环直连。详见[06A 计划](../plan/release_1.0.2/remote-mcp.md)。
+
+## 同一应用的认证和查询使用同一个数据库
+
+例如进程默认指向库 A，调用 `create_app(settings)` 指定库 B。即使 A 和 B 有相同的用户 ID，该应用也只从 B 登录、校验授权和读取工作区。切换数据库时需用新配置创建应用。
+
+- [应用入口](../../apps/api/main.py)按数据库地址、SQL 日志和连接检查选项获取引擎，将会话工厂绑定到应用。REST、WebSocket、CLI 会话认证、内置和外部 OAuth 共用这个工厂。
+- [HTTP 传输层](../../apps/mcp/transports/http.py)将工厂传给 MCP Server 和工具。每次认证和工具查询分别创建、关闭会话，线程之间不共享 SQLAlchemy Session。
+- 独立 stdio、管理命令和 Worker 使用各自的进程配置。[数据库模块](../../apps/api/db/session.py)先解析实际地址再查找连接池。
+
+运行 `./dev/test.sh tests/test_mcp_database_isolation.py` 可在两个临时 PostgreSQL 库复核上述边界。
 
 ## 跟一次 HTTP 诊断读代码
 
@@ -13,7 +33,7 @@ CEDAR 通过 stdio 或本机 Streamable HTTP 提供 `inspect_attempt`。两种�
 5. [服务端](../../apps/mcp/server.py)将发现和调用交给同一个[注册表](../../apps/mcp/registry.py)。`tools/list` 只列出已启用定义。`tools/call` 校验工具名和参数，工作线程通过 [tool_context](../../apps/mcp/dependencies.py)创建业务数据库会话并读取请求身份。
 6. [诊断服务](../../apps/api/services/agent_tools/inspect_attempt.py)检查评估模块权限，[报告查询](../../apps/api/services/evaluation/reports.py)检查工作区、目录和执行归属。工具返回结构化证据，SDK 在该 POST 的 SSE 响应中返回结果。身份无效在 HTTP 层返回 401，已认证但无权读取的数据由工具返回脱敏错误。
 
-HTTP 入口只允许本机直连。不要通过反向代理转发。下一阶段需要验证真实授权服务器、客户端授权流程和远程来源策略。
+HTTP 入口只允许本机直连。不要通过反向代理转发。下一阶段仅验证本地 Agent 调用与授权。
 
 ## OAuth 如何确定用户
 
@@ -31,7 +51,7 @@ HTTP 入口只允许本机直连。不要通过反向代理转发。下一阶段
 2. Client 根据 `authorization_servers` 发现授权服务器，在那里完成授权码与 PKCE 流程。访问令牌由 Client 保存，不交给模型。
 3. Client 在每个请求上发送 Bearer 头。[OAuthResource](../../apps/mcp/auth/oauth.py)从配置的 HTTPS JWKS 地址读取签名公钥，使用 PyJWT 校验签名、令牌类型、签发方、受众和时间。公钥集缓存 300 秒，未识别的密钥按库策略刷新。
 4. 检查 `cedar.read`，用已验证签发方下的 `sub` 找到绑定的 CEDAR UUID。即使令牌里还有 `user_id` 也不使用。每次请求通过[访问服务](../../apps/api/services/access.py)检查账号是否启用。
-5. 已认证的 UUID 进入请求上下文。OAuth 仅开放 `ENABLED_TOOLS` 和 `READ_ONLY_TOOLS` 的交集。Alice 被撤销目录权限后，原令牌仍可能有效，工具会拒绝返回该目录的证据。
+5. 已认证的 UUID 进入请求上下文。OAuth 默认开放 `ENABLED_TOOLS` 和 `READ_ONLY_TOOLS` 的交集。本机内置 OAuth 可用 `CEDAR_MCP_OAUTH_TOOLS` 显式选取 `READ_ONLY_TOOLS` 子集，发现和调用共享同一注册表。Alice 被撤销目录权限后，原令牌仍可能有效，工具会拒绝返回该目录的证据。
 
 [授权测试](../../tests/test_mcp_oauth.py)使用临时签名密钥，模拟公钥下载。[业务集成测试](../../tests/test_evaluations.py)让已撤权用户与管理员并发访问同一个执行，检验数据隔离。
 
@@ -70,7 +90,7 @@ apps/mcp/transports/stdio.py
 
 [只读适配器](../../apps/mcp/registry.py)用 `read_tool` 将输入模型、输出模型和业务函数绑定。每次调用先校验参数，再解析身份。工作区和版本使用[资源查询](../../apps/api/services/agent_tools/discovery.py)，报告和对比使用[指标查询](../../apps/api/services/agent_tools/reports.py)。后者与 REST 共用可比性判断，避免生成下载链接或加载预测正文。
 
-[工作流模块](../../apps/mcp/tools/workflows.py)已定义 `WORKFLOW_TOOLS`，首次外部 Agent 远程诊断验收通过后再加入 `ENABLED_TOOLS`。[任务查询](../../apps/api/services/agent_tools/list_workflow_tasks.py)按任务类型限定读取范围。当前只允许评估任务，每个任务返回最新执行 ID。通用任务尚无读取权限规则，输入层拒绝 `general`。
+[工作流模块](../../apps/mcp/tools/workflows.py)已定义 `WORKFLOW_TOOLS`，可由本机内置 OAuth 选用。[任务查询](../../apps/api/services/agent_tools/list_workflow_tasks.py)按任务类型限定读取范围。当前只允许评估任务，每个任务返回最新执行 ID。通用任务尚无读取权限规则，输入层拒绝 `general`。
 
 - 在已有模块增加工具时，将定义和调用函数封装成 `RegisteredTool`，加入该模块的工具元组。
 - 新增业务模块时，在 `tools/__init__.py` 显式导入并展开该模块的元组。两种情况都无需修改 `server.py`。

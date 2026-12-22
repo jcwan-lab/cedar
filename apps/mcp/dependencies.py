@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from apps.api.db.session import get_session_factory
 
@@ -17,6 +17,7 @@ class ToolContext:
 
 
 @contextmanager
-def tool_context(resolve_user: ResolveUser) -> Iterator[ToolContext]:
-    with get_session_factory()() as db:
+def tool_context(resolve_user: ResolveUser, sessions: sessionmaker[Session] | None = None) -> Iterator[ToolContext]:
+    factory = sessions if sessions is not None else get_session_factory()
+    with factory() as db:
         yield ToolContext(db, resolve_user(db))

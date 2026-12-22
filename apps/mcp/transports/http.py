@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
@@ -15,12 +16,16 @@ from apps.api.core.local_http import local_rejection
 from apps.mcp.auth.http import authenticate_local_request, http_user, resolve_http_user
 from apps.mcp.auth.oauth import InsufficientScope, OAuthDenied, OAuthDiscovery, OAuthUnavailable
 from apps.mcp.server import create_server
-from apps.mcp.tools import ENABLED_TOOLS, READ_ONLY_TOOLS
+from apps.mcp.tools import ENABLED_TOOLS, oauth_tools
 
 
 class MCPHttpEndpoint:
-    def __init__(self, oauth: OAuthDiscovery | None = None) -> None:
+    def __init__(
+        self, sessions: sessionmaker[Session], oauth: OAuthDiscovery | None = None, *, tool_names: tuple[str, ...] = ()
+    ) -> None:
+        self.sessions = sessions
         self.oauth = oauth
+        self.tools = oauth_tools(tool_names) if oauth else ENABLED_TOOLS
         self._manager: StreamableHTTPSessionManager | None = None
 
     def routes(self) -> list[Route]:
@@ -41,8 +46,8 @@ class MCPHttpEndpoint:
     async def run(self) -> AsyncIterator[None]:
         # SDK managers are single-use. Allocate one per FastAPI lifespan.
         # The only OAuth scope currently advertised is cedar.read.
-        tools = tuple(tool for tool in ENABLED_TOOLS if tool in READ_ONLY_TOOLS) if self.oauth else ENABLED_TOOLS
-        manager = StreamableHTTPSessionManager(create_server(resolve_http_user, tools=tools), stateless=True)
+        server = create_server(resolve_http_user, tools=self.tools, sessions=self.sessions)
+        manager = StreamableHTTPSessionManager(server, stateless=True)
         async with manager.run():
             self._manager = manager
             try:

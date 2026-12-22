@@ -1,6 +1,6 @@
 # 从哪里查版本计划？
 
-下一版 [1.0.2 · CEDAR Agent](release_1.0.2/README.md) 正在开发，先在 ChatGPT 中验证一次指定评估执行的只读诊断，再扩展工具并评估内置助手。下一步从[学习与开发清单](release_1.0.2/checklist.md)开始。
+下一版 [1.0.2 · 本机 MCP](release_1.0.2/README.md) 功能已开发完成，当前在本机验证 MCP 授权、只读诊断和多工具调用。进度见[开发与验收清单](release_1.0.2/checklist.md)。
 
 已发布版本可查 [1.0.1 的验收记录](release_1.0.1/README.md) 和 [1.0.0 的领域设计与验收条件](release_1.0.0/README.md)。
 

@@ -9,7 +9,7 @@ from apps.api.core.errors import AccessError
 from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 
 TEST_DATABASE_URL = os.environ.get(
@@ -58,7 +58,7 @@ def test_bootstrap_and_last_platform_admin_guard() -> None:
     finally:
         session.close()
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         login = client.post(
             "/api/auth/login",
             json={"username": "admin", "password": "AdminPass123!", "client_type": "cli"},
@@ -75,7 +75,7 @@ def test_bootstrap_and_last_platform_admin_guard() -> None:
 def test_web_cookie_csrf_and_logout_revocation() -> None:
     _bootstrap_admin()
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         # Unauthenticated returns 401
         assert client.get("/api/auth/session").status_code == 401
 
@@ -119,7 +119,7 @@ def test_web_cookie_csrf_and_logout_revocation() -> None:
 def test_workspace_switch_module_gates_and_platform_admin_isolation() -> None:
     _bootstrap_admin()
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         admin_token = client.post(
             "/api/auth/login",
             json={"username": "admin", "password": "AdminPass123!", "client_type": "cli"},
@@ -202,7 +202,7 @@ def test_workspace_switch_module_gates_and_platform_admin_isolation() -> None:
 def test_deactivation_and_password_reset_revoke_web_and_cli_sessions() -> None:
     _bootstrap_admin()
 
-    with TestClient(app) as admin_client, TestClient(app) as web_client:
+    with TestClient(create_app()) as admin_client, TestClient(create_app()) as web_client:
         admin_token = admin_client.post(
             "/api/auth/login",
             json={"username": "admin", "password": "AdminPass123!", "client_type": "cli"},
@@ -257,7 +257,7 @@ def test_deactivation_and_password_reset_revoke_web_and_cli_sessions() -> None:
 def test_login_rate_limiting() -> None:
     _bootstrap_admin()
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         for _ in range(5):
             res = client.post(
                 "/api/auth/login",
@@ -277,7 +277,7 @@ def test_login_rate_limiting() -> None:
 def test_strict_schema_rejects_unknown_fields_and_invalid_enums() -> None:
     _bootstrap_admin()
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         # Unknown field rejected by CedarInputSchema (extra="forbid")
         extra = client.post(
             "/api/auth/login",

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from apps.api.core.deps import authenticate_websocket, get_current_auth
 from apps.api.core.errors import CedarError
-from apps.api.db.session import get_db, get_session_factory
+from apps.api.db.session import app_sessions, get_db
 from apps.api.enums.jobs import BackgroundJobStatus
 from apps.api.schemas.jobs import BackgroundJobResponse
 from apps.api.services.access import AuthenticatedContext, assert_workspace_member
@@ -82,7 +82,8 @@ async def workspace_jobs_ws(
     limit: int = Query(default=50, ge=1, le=200),
 ) -> None:
     """Stream real-time workspace background jobs and unified timeline events over WebSocket."""
-    session = get_session_factory()()
+    sessions = app_sessions(websocket)
+    session = sessions()
     try:
         auth = authenticate_websocket(websocket, session)
         assert_workspace_member(session, auth.user.id, workspace_id)
@@ -114,7 +115,7 @@ async def workspace_jobs_ws(
 
         while True:
             await asyncio.sleep(0.4 if has_active else 1.5)
-            poll_session = get_session_factory()()
+            poll_session = sessions()
             try:
                 assert_workspace_member(poll_session, user_id, workspace_id)
                 jobs = list_workspace_jobs(

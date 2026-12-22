@@ -4,6 +4,21 @@ CEDAR_HTTP_PORT=
 CEDAR_LOG_LEVEL=INFO
 # 允许跨域来源（逗号分隔，生产部署按需填写，例如 https://cedar.example.com）
 CEDAR_CORS_ORIGINS=
+# 仅供本机开发，禁止通过反向代理转发 /mcp
+CEDAR_MCP_HTTP_ENABLED=false
+# local 默认仅回环直连。remote 仅供离线检查，API 将拒绝启动。
+CEDAR_MCP_HTTP_MODE=local
+# 本机内置 OAuth 可指定逗号分隔的只读工具名，留空仅开放 inspect_attempt
+CEDAR_MCP_OAUTH_TOOLS=
+# 仅 remote 填写，逗号分隔。代理使用单个 IP，来源使用精确 HTTPS 站点。
+CEDAR_MCP_TRUSTED_PROXIES=
+CEDAR_MCP_ALLOWED_ORIGINS=
+# 仅限本机联调。填写私有配置文件路径后 HTTP 只接受 OAuth 访问令牌
+CEDAR_MCP_OAUTH_CONFIG=
+# Optional local built-in issuer, mutually exclusive with CEDAR_MCP_OAUTH_CONFIG
+CEDAR_OAUTH_ISSUER=
+# Optional private RSA PEM file for stable local signing across restarts
+CEDAR_OAUTH_SIGNING_KEY_FILE=
 
 # 认证与会话安全配置
 # 生产 HTTPS 环境请设为 true；纯 HTTP 内网测试可设为 false（留空则按请求协议自动判定）

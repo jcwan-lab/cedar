@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from apps.api.core.deps import authenticate_websocket, get_current_auth
 from apps.api.core.errors import CedarError
-from apps.api.db.session import get_db, get_session_factory
+from apps.api.db.session import app_sessions, get_db
 from apps.api.enums.access import ModuleKey
 from apps.api.enums.evaluation import EvaluationRunStatus
 from apps.api.schemas.evaluation import (
@@ -130,7 +130,8 @@ async def evaluation_pipeline_ws(
     auto_trigger: bool = Query(default=False),
 ) -> None:
     """Stream real-time Argo DAG node statuses over WebSocket with A1 + A3 live folder authorization."""
-    session = get_session_factory()()
+    sessions = app_sessions(websocket)
+    session = sessions()
     try:
         auth = authenticate_websocket(websocket, session)
         assert_workspace_module_access(session, auth.user.id, workspace_id, ModuleKey.EVALUATIONS)
@@ -161,7 +162,7 @@ async def evaluation_pipeline_ws(
 
         # Optional action-button auto-trigger for queued attempts
         if auto_trigger and initial.status == EvaluationRunStatus.QUEUED:
-            step_session = get_session_factory()()
+            step_session = sessions()
             try:
                 submit_evaluation_attempt(step_session, initial.attempt_id)
                 after = build_pipeline_snapshot(
@@ -211,7 +212,7 @@ async def evaluation_pipeline_ws(
         last_fingerprint = initial.model_dump_json()
         for _ in range(120):
             await asyncio.sleep(0.25)
-            poll_session = get_session_factory()()
+            poll_session = sessions()
             try:
                 reconcile_evaluation_attempt(poll_session, initial.attempt_id)
                 snap = build_pipeline_snapshot(

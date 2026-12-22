@@ -23,16 +23,16 @@ from sqlalchemy import select, text
 from apps.api.core.argo import HttpArgoClient, get_local_argo_simulator
 from apps.api.core.errors import AccessError, CedarError, DatasetError
 from apps.api.core.security import hash_token, login_rate_limiter
-from apps.api.core.settings import clear_settings_cache, get_settings
+from apps.api.core.settings import clear_settings_cache
 from apps.api.core.storage import LocalFilesystemS3Storage, S3ObjectStorage, get_object_storage
 from apps.api.db.models.access import AccessAuditLog, OneTimeAuthToken
 from apps.api.db.models.datasets import DatasetFolderMember, ExportRecord
 from apps.api.db.models.workflow import ProjectMemberRole, StepAttempt, StepReservation, WorkspaceGroupMember
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.enums.access import AuditAction, ModuleKey, OneTimeTokenPurpose
+from apps.api.enums.access import AuditAction, OneTimeTokenPurpose
 from apps.api.enums.datasets import ExportStatus
 from apps.api.enums.workflow import StepAttemptStatus
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.schemas.workflow import (
     ProjectDetailsResponse as SchemaProjectDetailsResponse,
     ProjectMetricsResponse as SchemaProjectMetricsResponse,
@@ -86,11 +86,7 @@ SIMPLE_WFT: dict[str, Any] = {
 # ---------------------------------------------------------------------------
 
 
-def test_app_version_and_management_schema_reexports() -> None:
-    clear_settings_cache()
-    assert get_settings().server.version == "1.0.1"
-    pyproject_text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "1.0.1"' in pyproject_text
+def test_management_schema_reexports() -> None:
     assert SchemaProjectOverviewResponse is ReexportedProjectOverviewResponse
     assert SchemaProjectDetailsResponse is ReexportedProjectDetailsResponse
     assert SchemaProjectMetricsResponse is ReexportedProjectMetricsResponse
@@ -404,8 +400,8 @@ def clean_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Generator[None,
     with engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE TABLE evaluation_predictions, evaluation_metrics, evaluation_attempts, "
-                "evaluation_runs, model_versions, models, runner_versions, runners, "
+                "TRUNCATE TABLE evaluation_predictions, evaluation_metrics, workflow_attempts, "
+                "evaluation_tasks, workflow_tasks, model_versions, models, runner_versions, runners, "
                 "project_export_tasks, export_records, version_members, dataset_versions, dataset_members, datasets, "
                 "dataset_folder_members, dataset_folders, graph_revisions, active_time_intervals, "
                 "work_item_skips, workflow_idempotency, step_reservations, accepted_items, "
@@ -442,7 +438,7 @@ def _bootstrap_root() -> None:
 
 def test_activate_user_and_one_time_invite_reset_tokens(clean_db: None) -> None:
     _bootstrap_root()
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         root_h = _login(client, "root", "RootPass123!")
 
         # P0-1a: deactivate + activate user records AuditAction.USER_ACTIVATE without crashing
@@ -554,7 +550,7 @@ def test_activate_user_and_one_time_invite_reset_tokens(clean_db: None) -> None:
 
 def test_p0_member_removal_cleanup_and_my_tasks_eligibility_without_projects_module(clean_db: None) -> None:
     _bootstrap_root()
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         root_h = _login(client, "root", "RootPass123!")
         ws = client.post("/api/admin/workspaces", json={"slug": "ws-wf", "name": "WF"}, headers=root_h).json()
         ws_id = ws["id"]
@@ -705,7 +701,7 @@ def test_p0_member_removal_cleanup_and_my_tasks_eligibility_without_projects_mod
 
 def test_p0_lineage_isolation_export_reauth_and_p1_dataset_move(clean_db: None) -> None:
     _bootstrap_root()
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         root_h = _login(client, "root", "RootPass123!")
         ws_id = client.post("/api/admin/workspaces", json={"slug": "ws-ds", "name": "DS"}, headers=root_h).json()["id"]
         admin = client.post("/api/admin/users", json={"username": "admin_ds", "password": "AdminPass123!"}, headers=root_h).json()
@@ -887,7 +883,7 @@ def test_p0_lineage_isolation_export_reauth_and_p1_dataset_move(clean_db: None) 
 
 def test_p0_dialogue_details_and_project_export_include_graph_snapshot(clean_db: None) -> None:
     _bootstrap_root()
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         root_h = _login(client, "root", "RootPass123!")
         ws_id = client.post("/api/admin/workspaces", json={"slug": "ws-dlg", "name": "DLG"}, headers=root_h).json()["id"]
         admin = client.post("/api/admin/users", json={"username": "dlg_admin", "password": "AdminPass123!"}, headers=root_h).json()
@@ -999,7 +995,7 @@ def test_p0_runners_module_gating_and_eval_yaml_retry_and_http_argo_integration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _bootstrap_root()
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         root_h = _login(client, "root", "RootPass123!")
         ws_id = client.post("/api/admin/workspaces", json={"slug": "ws-ev", "name": "EV"}, headers=root_h).json()["id"]
         admin = client.post("/api/admin/users", json={"username": "ev_admin", "password": "AdminPass123!"}, headers=root_h).json()

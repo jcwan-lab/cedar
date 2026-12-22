@@ -18,7 +18,7 @@ from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
 from apps.api.db.models.workflow import SourceItem
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.cli import __main__ as cli
 from packages.contracts.datasets import compute_manifest_digest, compute_sample_digest
@@ -246,7 +246,7 @@ def _annotate_and_accept_all(
 
 
 def test_a2_folder_inheritance_isolation_cycle_and_revoke() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _bootstrap_workspace_and_users(client)
         ws_id = env["ws_id"]
         admin_h, alice_h = env["admin_headers"], env["alice_headers"]
@@ -373,7 +373,7 @@ def test_d1_d2_d3_regression_three_layer_hash_derivation_and_split_overlap() -> 
     assert m1 == m2
 
     # End-to-end DB verification for D1 (regression), D2 (immutable versions + derivation), D3 (split overlap)
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _bootstrap_workspace_and_users(client)
         ws_id, admin_id, admin_h = env["ws_id"], env["admin_id"], env["admin_headers"]
 
@@ -572,7 +572,7 @@ def test_d1_d2_d3_regression_three_layer_hash_derivation_and_split_overlap() -> 
 def test_d4_d5_csv_split_multiaudio_import_reverse_export_local_s3_and_cli(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _bootstrap_workspace_and_users(client)
         ws_id, admin_id = env["ws_id"], env["admin_id"]
         admin_h, alice_h, alice_id = env["admin_headers"], env["alice_headers"], env["alice_id"]

@@ -1,6 +1,6 @@
 [project]
 name = "cedar-platform"
-version = "1.0.1"
+version = "1.0.2"
 description = "Data curation, dataset versioning and reproducible model evaluation"
 requires-python = ">=3.12,<3.14"
 dependencies = [
@@ -8,8 +8,10 @@ dependencies = [
     "argon2-cffi>=23.1,<26",
     "fastapi>=0.115,<1",
     "httpx2>=2,<3",
+    "mcp>=1.30,<2",
     "psycopg[binary]>=3.2,<4",
-    "pydantic>=2.10,<3",
+    "pydantic>=2.12,<3",
+    "pyjwt[crypto]>=2.15.1,<3",
     "sqlalchemy>=2.0,<3",
     "taskiq>=0.12,<1",
     "taskiq-aio-pika>=0.5,<1",

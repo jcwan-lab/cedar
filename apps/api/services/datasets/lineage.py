@@ -16,10 +16,10 @@ from apps.api.db.models.datasets import (
     VersionMember,
 )
 from apps.api.db.models.dialogue import GraphRevision
+from apps.api.db.models.runner import WorkflowAttempt
 from apps.api.db.models.evaluation import (
-    EvaluationAttempt,
     EvaluationMetric,
-    EvaluationRun,
+    EvaluationTask,
 )
 from apps.api.db.models.templates import Batch, Project
 from apps.api.db.models.workflow import AnnotationRevision, SourceItem
@@ -73,6 +73,27 @@ def _trace_revision_chain(db: Session, revision_id: UUID) -> list[UUID]:
     return chain
 
 
+def load_visible_version(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    version_id: UUID,
+) -> tuple[DatasetVersion, Dataset]:
+    row = db.execute(
+        select(DatasetVersion, Dataset)
+        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+        .where(DatasetVersion.id == version_id, DatasetVersion.workspace_id == workspace_id,
+               Dataset.workspace_id == workspace_id)
+    ).one_or_none()
+    if row is None:
+        raise DatasetError(404, DatasetErrorCode.VERSION_NOT_FOUND, "Dataset version not found")
+    version, ds = row
+    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
+
+    return version, ds
+
+
 def get_dataset_version_lineage(
     db: Session,
     *,
@@ -81,16 +102,7 @@ def get_dataset_version_lineage(
     version_id: UUID,
 ) -> DatasetVersionLineageResponse:
     """Assemble complete upstream (Project/Batch/Revision), derivation (v1->v2), and downstream (Export/Eval) lineage."""
-    row = db.execute(
-        select(DatasetVersion, Dataset)
-        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
-        .where(DatasetVersion.id == version_id, DatasetVersion.workspace_id == workspace_id)
-    ).one_or_none()
-    if row is None:
-        raise DatasetError(404, DatasetErrorCode.VERSION_NOT_FOUND, "Dataset version not found")
-    version, ds = row
-    assert_folder_access(db, workspace_id, user_id, ds.folder_id)
-
+    version, ds = load_visible_version(db, workspace_id=workspace_id, user_id=user_id, version_id=version_id)
     folder_path = _build_folder_path(db, workspace_id, ds.folder_id)
 
     # 1. Dataset version derivation chain (all versions in this dataset ordered by version_number)
@@ -175,18 +187,18 @@ def get_dataset_version_lineage(
     # 4. Downstream Argo evaluation runs
     eval_runs = list(
         db.scalars(
-            select(EvaluationRun)
+            select(EvaluationTask)
             .where(
-                EvaluationRun.dataset_version_id == version.id,
-                EvaluationRun.workspace_id == workspace_id,
+                EvaluationTask.dataset_version_id == version.id,
+                EvaluationTask.workspace_id == workspace_id,
             )
-            .order_by(EvaluationRun.created_at.desc())
+            .order_by(EvaluationTask.created_at.desc())
         ).all()
     )
     downstream_evaluations: list[LineageDownstreamEvaluation] = []
     for er in eval_runs:
         snap = er.request_snapshot or {}
-        attempt = db.get(EvaluationAttempt, er.latest_attempt_id) if er.latest_attempt_id else None
+        attempt = db.get(WorkflowAttempt, er.latest_attempt_id) if er.latest_attempt_id else None
         metrics: list[dict[str, Any]] = []
         if attempt is not None:
             m_rows = list(

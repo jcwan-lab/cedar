@@ -11,7 +11,8 @@ from apps.api.core.argo import HttpArgoClient, get_argo_client
 from apps.api.core.errors import EvaluationError
 from apps.api.core.storage import get_object_storage
 from apps.api.db.models.datasets import Dataset, DatasetVersion
-from apps.api.db.models.evaluation import EvaluationAttempt, EvaluationRun, RunnerVersion
+from apps.api.db.models.runner import RunnerVersion, WorkflowAttempt
+from apps.api.db.models.evaluation import EvaluationTask
 from apps.api.enums.evaluation import EvaluationErrorCode, EvaluationRunStatus
 from apps.api.schemas.evaluation import (
     ArgoNodeLogsResponse,
@@ -82,11 +83,11 @@ def build_pipeline_snapshot(
 ) -> ArgoPipelineSnapshotResponse:
     """Build live Argo DAG snapshot for a run attempt after re-checking dataset folder access (A3)."""
     row = db.execute(
-        select(EvaluationRun, DatasetVersion, Dataset, RunnerVersion)
-        .join(DatasetVersion, DatasetVersion.id == EvaluationRun.dataset_version_id)
+        select(EvaluationTask, DatasetVersion, Dataset, RunnerVersion)
+        .join(DatasetVersion, DatasetVersion.id == EvaluationTask.dataset_version_id)
         .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
-        .join(RunnerVersion, RunnerVersion.id == EvaluationRun.runner_version_id)
-        .where(EvaluationRun.id == run_id, EvaluationRun.workspace_id == workspace_id)
+        .join(RunnerVersion, RunnerVersion.id == EvaluationTask.runner_version_id)
+        .where(EvaluationTask.id == run_id, EvaluationTask.workspace_id == workspace_id)
     ).one_or_none()
     if row is None:
         raise EvaluationError(404, EvaluationErrorCode.RUN_NOT_FOUND, "Evaluation run not found")
@@ -95,9 +96,9 @@ def build_pipeline_snapshot(
 
     target_attempt_id = attempt_id or run.latest_attempt_id
     attempt = db.scalar(
-        select(EvaluationAttempt).where(
-            EvaluationAttempt.id == target_attempt_id,
-            EvaluationAttempt.run_id == run.id,
+        select(WorkflowAttempt).where(
+            WorkflowAttempt.id == target_attempt_id,
+            WorkflowAttempt.task_id == run.id,
         )
     )
     if attempt is None:
@@ -178,17 +179,17 @@ def trigger_evaluation_run(
 ) -> EvaluationRunResponse:
     """Action button trigger: submit a queued attempt to Argo immediately or reconcile an active one."""
     row = db.execute(
-        select(EvaluationRun, DatasetVersion, Dataset)
-        .join(DatasetVersion, DatasetVersion.id == EvaluationRun.dataset_version_id)
+        select(EvaluationTask, DatasetVersion, Dataset)
+        .join(DatasetVersion, DatasetVersion.id == EvaluationTask.dataset_version_id)
         .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
-        .where(EvaluationRun.id == run_id, EvaluationRun.workspace_id == workspace_id)
+        .where(EvaluationTask.id == run_id, EvaluationTask.workspace_id == workspace_id)
     ).one_or_none()
     if row is None:
         raise EvaluationError(404, EvaluationErrorCode.RUN_NOT_FOUND, "Evaluation run not found")
     run, _ds_ver, ds = row
     assert_folder_access(db, workspace_id, user_id, ds.folder_id)
 
-    attempt = db.get(EvaluationAttempt, run.latest_attempt_id) if run.latest_attempt_id else None
+    attempt = db.get(WorkflowAttempt, run.latest_attempt_id) if run.latest_attempt_id else None
     if attempt is None:
         raise EvaluationError(404, EvaluationErrorCode.ATTEMPT_NOT_FOUND, "Evaluation attempt not found")
 
@@ -197,7 +198,7 @@ def trigger_evaluation_run(
     elif attempt.status not in TERMINAL_STATUSES:
         reconcile_evaluation_attempt(db, attempt.id)
 
-    refreshed = db.get(EvaluationRun, run.id)
+    refreshed = db.get(EvaluationTask, run.id)
     assert refreshed is not None
     return to_run_response(db, refreshed)
 
@@ -262,13 +263,13 @@ def _load_run_context(
     user_id: UUID,
     run_id: UUID,
     attempt_id: UUID | None = None,
-) -> tuple[EvaluationRun, DatasetVersion, Dataset, RunnerVersion, EvaluationAttempt]:
+) -> tuple[EvaluationTask, DatasetVersion, Dataset, RunnerVersion, WorkflowAttempt]:
     row = db.execute(
-        select(EvaluationRun, DatasetVersion, Dataset, RunnerVersion)
-        .join(DatasetVersion, DatasetVersion.id == EvaluationRun.dataset_version_id)
+        select(EvaluationTask, DatasetVersion, Dataset, RunnerVersion)
+        .join(DatasetVersion, DatasetVersion.id == EvaluationTask.dataset_version_id)
         .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
-        .join(RunnerVersion, RunnerVersion.id == EvaluationRun.runner_version_id)
-        .where(EvaluationRun.id == run_id, EvaluationRun.workspace_id == workspace_id)
+        .join(RunnerVersion, RunnerVersion.id == EvaluationTask.runner_version_id)
+        .where(EvaluationTask.id == run_id, EvaluationTask.workspace_id == workspace_id)
     ).one_or_none()
     if row is None:
         raise EvaluationError(404, EvaluationErrorCode.RUN_NOT_FOUND, "Evaluation run not found")
@@ -277,9 +278,9 @@ def _load_run_context(
 
     target_attempt_id = attempt_id or run.latest_attempt_id
     attempt = db.scalar(
-        select(EvaluationAttempt).where(
-            EvaluationAttempt.id == target_attempt_id,
-            EvaluationAttempt.run_id == run.id,
+        select(WorkflowAttempt).where(
+            WorkflowAttempt.id == target_attempt_id,
+            WorkflowAttempt.task_id == run.id,
         )
     )
     if attempt is None:
@@ -498,7 +499,7 @@ def retry_evaluation_node(
             )
 
     prev_max = db.scalar(
-        select(func.max(EvaluationAttempt.attempt_number)).where(EvaluationAttempt.run_id == run.id)
+        select(func.max(WorkflowAttempt.attempt_number)).where(WorkflowAttempt.task_id == run.id)
     ) or prev_attempt.attempt_number
     next_attempt_num = prev_max + 1
     new_attempt_id = uuid4()
@@ -509,10 +510,10 @@ def retry_evaluation_node(
     )
     output_prefix = f"workspaces/{workspace_id}/evaluations/{run.id}/attempt-{next_attempt_num}/"
 
-    new_attempt = EvaluationAttempt(
+    new_attempt = WorkflowAttempt(
         id=new_attempt_id,
         workspace_id=workspace_id,
-        run_id=run.id,
+        task_id=run.id,
         attempt_number=next_attempt_num,
         status=EvaluationRunStatus.QUEUED.value,
         argo_namespace=prev_attempt.argo_namespace,

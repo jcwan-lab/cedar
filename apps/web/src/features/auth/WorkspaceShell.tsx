@@ -9,6 +9,7 @@ import {
   Download,
   FileCode2,
   FolderKanban,
+  KeyRound,
   Loader2,
   LogOut,
   PanelLeftClose,
@@ -17,6 +18,7 @@ import {
   ShieldCheck,
   Terminal,
 } from "lucide-react";
+import { grantMessages } from "../../core/i18n/grants";
 import { CedarSelect } from "../../components/CedarSelect";
 import type { ConnectionState, Locale, ModuleKey } from "../../core/enums";
 import { MODULE_KEYS } from "../../core/enums";
@@ -418,6 +420,14 @@ export function WorkspaceShell({
                 <Separator className="my-2" />
               )}
               {activeWorkspace && <AsyncTasksSidebarButton isZh={isZh} collapsed={sidebarCollapsed} />}
+              {session.oauth_grants_url && (
+                <a href={session.oauth_grants_url} target="_blank" rel="noopener noreferrer"
+                  title={grantMessages[locale].title}
+                  className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-cedar-muted hover:bg-cedar-surface-muted ${sidebarCollapsed ? "justify-center" : ""}`}>
+                  <KeyRound className="size-4 shrink-0" aria-hidden />
+                  <span className={sidebarCollapsed ? "sr-only" : ""}>{grantMessages[locale].title}</span>
+                </a>
+              )}
               {navButton("cli", isZh ? "CLI 客户端" : "CLI Client", <Terminal className="h-4 w-4" />)}
             </div>
           </nav>

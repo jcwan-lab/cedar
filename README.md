@@ -24,7 +24,7 @@
 | **A** | **Annotation** | Define what to label and how to render it via low-code templates, then dispatch annotation and review tasks |
 | **R** | **Revisions** | Retain every submission and its provenance so any evaluation result traces back to the exact annotation revision |
 
-> **Current Stage**: **Release 1.0.1 (End-to-End Local Runnable & Verified)** — See [Development Progress & Current Capabilities](#-development-progress--current-capabilities) below, [Releases (`releases/`)](releases/README.md) ([v1.0.1](releases/1.0.1.md)), [Local Development](dev/README.md), and [Release 1.0.1 Plan](harness/plan/release_1.0.1/README.md).
+> **Current branch** — [1.0.2 development preview](release.md) · [Development plan](harness/plan/release_1.0.2/README.md) · [Stable release 1.0.1](releases/1.0.1.md) · [Local development](dev/README.md)
 >
 > **Disclaimer**: This repository is an independent personal project and has **not** been battle-tested in commercial or production environments. Please evaluate and use it at your own discretion.
 
@@ -32,7 +32,24 @@
 
 ## 📊 Development Progress & Current Capabilities
 
-In CEDAR 1.0.1, an eligible reviewer must accept each edited reference answer before it can enter a new dataset version. Frozen samples, exports, and evaluation inputs use the answer accepted for that version. This release also adds annotation autosave and retry, paginated sample lists, historical template rendering, and per-sample evaluation comparisons. [1.0.1 release notes](release.md)
+**1.0.2 adds local MCP support.** OAuth and tool queries now use the same application database. [Isolation tests](tests/test_mcp_database_isolation.py) verify that users with the same ID in two databases see only their own workspaces. The stable release is [1.0.1](releases/1.0.1.md). [Start the server and connect a local agent (Codex CLI example, Chinese)](apps/mcp/local-agent.md).
+
+Your own agent runs on the same computer and connects directly to CEDAR. It manages the conversation, chooses the model and calls tools. CEDAR provides authorized, read-only access. There is no built-in project agent, remote MCP access or tool for editing data or rerunning tasks.
+
+| Ask your agent to… | MCP tool |
+| --- | --- |
+| Find workspaces you can access | `list_workspaces` |
+| Find evaluation tasks and their latest attempts | `list_workflow_tasks` |
+| Check the latest or a specific attempt for missing predictions | `inspect_attempt` |
+| Summarize metrics and prediction coverage | `summarize_report` |
+| Trace a frozen dataset version to its parent and source revisions | `trace_version` |
+| Check comparability and metric changes for two tasks’ latest attempts | `compare_runs` |
+
+[MCP](apps/mcp/README.md) supports stdio and optional loopback Streamable HTTP at `/mcp`. HTTP is off by default. Only `inspect_attempt` is enabled by default. With [built-in OAuth](harness/architecture/oauth.md), you can enable all six tools, sign in through CEDAR and revoke access in **Connected apps**. Each request is subject to the user's existing permissions.
+
+[Workflow tasks and attempts](harness/architecture/runner.md) preserve evaluation IDs, history and REST compatibility. General tasks support storage only. Upgrade a local database through `d102_workflow_tasks` and `d103_oauth` and build the Web app before using the consent page.
+
+In CEDAR 1.0.1, an eligible reviewer must accept each edited reference answer before it can enter a new dataset version. Frozen samples, exports, and evaluation inputs use the answer accepted for that version. This release also adds annotation autosave and retry, paginated sample lists, historical template rendering, and per-sample evaluation comparisons. [1.0.1 release notes](releases/1.0.1.md)
 
 ### ✅ Ready to Use Today (Verified End-to-End)
 
@@ -113,7 +130,7 @@ To also start the background Taskiq Worker and Scheduler:
 ```bash
 ./dev/start.sh --with-jobs
 ```
-See [Local Development & Setup](dev/README.md) for prerequisites and details.
+Run `./dev/test.sh` for backend tests with a temporary local PostgreSQL instance. See [Local Development & Setup](dev/README.md) for prerequisites and details.
 
 ### Initialize Demo Data (Project Skill)
 After starting the local stack, populate every module (2 sample Projects — one completed for Dataset Lineage and one live sandbox for hands-on labeling, Templates, Datasets `v1 → v2`, a branching Argo DAG Runner, Model, and a completed Evaluation Run) using the built-in [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md) skill:
@@ -136,7 +153,7 @@ Docker Compose orchestrates **API**, **Web**, **Worker**, and **Scheduler** (wit
 | --- | --- |
 | [Releases](releases/README.md) · [v1.0.1](releases/1.0.1.md) | Versioned release notes archive (`releases/<x.y.z>.md`), verification records, and upgrade notes |
 | [Local Development](dev/README.md) · [Deployment](deploy/README.md) | Hot-reload source setup, service integration, and Compose config |
-| [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) | Backend service, browser UI, and command-line client |
+| [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) · [MCP](apps/mcp/README.md) | Backend, browser UI, command-line client and MCP server |
 | [Worker & Scheduler](apps/api/workers/README.md) | Background jobs, scheduled dispatch, and pipeline verification |
 | [Shared Contracts](packages/contracts/README.md) | Cross-process exchange schemas and reference fixtures |
 | [Architecture](harness/plan/release_1.0.0/architecture.md) · [Agent Guide](AGENTS.md) | Module responsibilities, engineering conventions, and verification |

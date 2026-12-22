@@ -5,7 +5,7 @@
 | 改了哪里 | 先运行 |
 | --- | --- |
 | Agent 入口、规则、版本索引 | `uv run pytest tests/test_agent_links.py` |
-| API | `uv run pytest` |
+| API | [隔离 PostgreSQL 测试](../../dev/README.md#测试与构建) `./dev/test.sh` |
 | Web | `npm --prefix apps/web run build` |
 | CLI | `uv run python -m apps.cli --help` |
 

@@ -2,6 +2,10 @@
 
 [main.py](main.py) 创建 FastAPI 应用并定义 HTTP 路由。Web 和 CLI 都通过 HTTP 访问此服务。
 
+可选的[本机 MCP 入口](../mcp/README.md)与 API 共用进程。默认关闭，启用后使用独立 ASGI 路由 `/mcp`，不加入 REST OpenAPI。
+
+本机内置授权服务通过 `python -m apps.api.cmd register-oauth-client` 预注册应用。启用内置签发方后，Web 会话响应中的 `oauth_grants_url` 指向个人授权管理页。详见[注册、启动和验证步骤](../../harness/architecture/oauth.md)。
+
 ## 启动与检查
 
 从仓库根目录执行：

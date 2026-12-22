@@ -42,7 +42,7 @@ case "${1-}" in
         ;;
     api)
         run_backend uvicorn apps.api.main:app --host 127.0.0.1 --port 8000 --reload \
-            --reload-dir apps/api --reload-dir packages
+            --reload-dir apps/api --reload-dir apps/mcp --reload-dir packages
         ;;
     web)
         exec npm --prefix apps/web run dev -- --host 127.0.0.1 --port 5173 --strictPort

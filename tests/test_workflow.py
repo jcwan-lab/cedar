@@ -22,7 +22,7 @@ from apps.api.enums.workflow import (
     StepKind,
     WorkItemLifecycle,
 )
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.api.services.drafts import DraftKey, close_draft, load_draft, save_draft
 from apps.api.services.workflow import (
@@ -148,7 +148,7 @@ def _bootstrap_env(client: TestClient) -> dict[str, object]:
 
 
 def test_d0_shared_draft_service_isolation_conflict_and_rollback() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _bootstrap_env(client)
     ws_id = UUID(str(env["ws_id"]))
     actor = UUID(str(env["admin_id"]))
@@ -192,7 +192,7 @@ def test_d0_shared_draft_service_isolation_conflict_and_rollback() -> None:
 
 
 def test_w1_w2_w3_concurrent_claim_return_rework_single_accepted_and_cancel() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _bootstrap_env(client)
         ws_id = str(env["ws_id"])
         admin_h = env["admin_h"]
@@ -407,7 +407,7 @@ def test_w1_w2_w3_concurrent_claim_return_rework_single_accepted_and_cancel() ->
 
 
 def test_w4_group_assignment_dedup_self_review_guard_and_leave_group_recovery() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _bootstrap_env(client)
         ws_id = str(env["ws_id"])
         admin_h = env["admin_h"]
@@ -514,7 +514,7 @@ def test_w4_group_assignment_dedup_self_review_guard_and_leave_group_recovery() 
 
 
 def test_w5_batch_reserve_5_complete_2_release_3_and_expiry() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _bootstrap_env(client)
         ws_id = str(env["ws_id"])
         admin_h = env["admin_h"]
@@ -608,7 +608,7 @@ def test_w5_batch_reserve_5_complete_2_release_3_and_expiry() -> None:
 
 
 def test_w6_controllable_clock_active_time_heartbeat_audio_confirm_and_handover() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _bootstrap_env(client)
         ws_id = UUID(str(env["ws_id"]))
         admin_h = env["admin_h"]

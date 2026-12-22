@@ -25,11 +25,18 @@ from apps.api.db.models.evaluation import (
     EvaluationMetric,
     EvaluationPrediction,
     EvaluationRun,
+    EvaluationTask,
     Model,
     ModelVersion,
-    Runner,
-    RunnerVersion,
 )
+from apps.api.db.models.oauth import (
+    OAuthAuthorizationCode,
+    OAuthAuthorizationRequest,
+    OAuthClient,
+    OAuthGrant,
+    OAuthRefreshToken,
+)
+from apps.api.db.models.runner import Runner, RunnerVersion, WorkflowAttempt, WorkflowTask
 from apps.api.db.models.jobs import BackgroundJob, BackgroundJobEvent, OutboxEvent
 from apps.api.db.models.templates import Batch, Project, Template, TemplateVersion
 from apps.api.db.models.workflow import (
@@ -72,10 +79,18 @@ __all__ = [
     "EvaluationMetric",
     "EvaluationPrediction",
     "EvaluationRun",
+    "EvaluationTask",
+    "WorkflowAttempt",
+    "WorkflowTask",
     "ExportRecord",
     "GraphRevision",
     "Model",
     "ModelVersion",
+    "OAuthAuthorizationCode",
+    "OAuthAuthorizationRequest",
+    "OAuthClient",
+    "OAuthGrant",
+    "OAuthRefreshToken",
     "OneTimeAuthToken",
     "OutboxEvent",
     "Project",

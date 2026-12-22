@@ -24,7 +24,7 @@
 | **A** | **Annotation · 标注** | 用低代码模板定义标什么、怎样呈现，再按项目分派标注和审核 |
 | **R** | **Revisions · 修订** | 保留每次提交及其来源，让一条评估结果能追到当时采用的标注 |
 
-> **当前阶段**：**Release 1.0.1（本地全链路可运行且已通过端到端验证）** — 详见下方[开发进度与当前能力](#-开发进度与当前能力)、[发版记录目录 (`releases/`)](releases/README.md)（[v1.0.1](releases/1.0.1.md)）、[本地源码开发](dev/README.md)与[版本计划](harness/plan/release_1.0.1/README.md)。
+> **当前分支**　[1.0.2 开发预览](release.md) · [开发计划](harness/plan/release_1.0.2/README.md) · [稳定版 1.0.1](releases/1.0.1.md) · [本地源码开发](dev/README.md)
 >
 > **免责声明**：本仓库为个人独立创作项目，**尚未经历过商业项目或大规模生产环境验证**，请大家结合自身需求评估后酌情使用。
 
@@ -32,7 +32,24 @@
 
 ## 📊 开发进度与当前能力
 
-在 CEDAR 1.0.1 中，修改过的参考答案须由另一名具备资格的验收人通过，才能进入新数据集版本。冻结样本、导出和评估输入都读取该版本验收的答案。此版本还支持标注自动暂存与重试、样本分页浏览、按原模板查看历史样本，以及逐样本评估对比。[1.0.1 发布说明](release.md)
+**1.0.2 构建 MCP 服务基座。** OAuth 和工具查询已统一使用当前应用指定的数据库。[双库隔离测试](tests/test_mcp_database_isolation.py)已验证，即使两库的用户 ID 相同，也只能看到本库的工作区。 当前稳定版为 [1.0.1](releases/1.0.1.md)。[启动服务并接入本地 Agent（以 Codex CLI 为例）](apps/mcp/local-agent.md)。
+
+只支持用户自己的 Agent 在同一台电脑上直连 CEDAR。对话、模型选择和工具调用由本地 Agent 负责，CEDAR 按用户权限提供只读查询。当前不提供项目级 Agent，不支持远程 MCP 接入，也不能通过 MCP 修改数据或重跑任务。
+
+| 可以请 Agent 做什么 | MCP 工具 |
+| --- | --- |
+| 列出我能访问的工作区 | `list_workspaces` |
+| 查找评估任务及其最近一次执行 | `list_workflow_tasks` |
+| 检查最新或指定历史执行是否缺少预测结果 | `inspect_attempt` |
+| 汇总评估指标和预测覆盖率 | `summarize_report` |
+| 追溯冻结数据集版本的父版本与来源修订 | `trace_version` |
+| 判断两个任务的最新执行是否可比，查看指标变化 | `compare_runs` |
+
+[MCP 服务](apps/mcp/README.md)支持 stdio 和本机 Streamable HTTP。HTTP 入口 `/mcp` 默认关闭，工具默认仅启用 `inspect_attempt`。使用[内置 OAuth](harness/architecture/oauth.md)可配置全部六个工具。用户通过 CEDAR 登录确认授权，可随时在「已授权应用」撤销。每次访问仍受本人业务权限限制。
+
+[工作流任务与执行记录](harness/architecture/runner.md)已拆分，保留原评估 ID、历史结果和 REST 接口。通用任务目前仅支持存储。升级本机开发库需依次完成 `d102_workflow_tasks` 和 `d103_oauth` 迁移，使用授权页前还需构建 Web。
+
+在 CEDAR 1.0.1 中，修改过的参考答案须由另一名具备资格的验收人通过，才能进入新数据集版本。冻结样本、导出和评估输入都读取该版本验收的答案。此版本还支持标注自动暂存与重试、样本分页浏览、按原模板查看历史样本，以及逐样本评估对比。[1.0.1 发布说明](releases/1.0.1.md)
 
 ### ✅ 当前已可用能力（已完成端到端验证）
 
@@ -113,7 +130,7 @@ CEDAR 使用 **Runner** 封装一份可复用、有版本的评估方案。维�
 ```bash
 ./dev/start.sh --with-jobs
 ```
-完整环境准备与联调说明见[首次安装与本地联调](dev/README.md)。
+运行 `./dev/test.sh` 可在独立的本机临时 PostgreSQL 实例中执行后端测试。完整环境准备与联调说明见[首次安装与本地联调](dev/README.md)。
 
 ### 一键初始化全模块演示数据（项目内置 Skill）
 本地服务启动后，可直接运行内置技能 [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md)（或让你的本地 Agent 执行该 Skill），为所有模块初始化可立即浏览与交互的示例数据（含 2 个标注项目：1 个已完结用于数据集版本与血缘溯源、1 个进行中沙盒用于直接试听标注/审核/验收，以及模板、数据集 `v1 → v2`、分流 Argo DAG Runner、模型和已完成的评估报告）：
@@ -136,7 +153,7 @@ CEDAR 使用 **Runner** 封装一份可复用、有版本的评估方案。维�
 | --- | --- |
 | [发版记录](releases/README.md) · [v1.0.1](releases/1.0.1.md) | 按版本号归档的正式发版说明目录（`releases/<x.y.z>.md`）、核心能力清单与验证证据 |
 | [本地开发](dev/README.md) · [正式部署](deploy/README.md) | 源码热重载、服务联调与 Compose 配置 |
-| [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) | 服务端、浏览器界面和命令行入口 |
+| [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) · [MCP](apps/mcp/README.md) | 服务端、浏览器界面、命令行入口和 MCP 服务端 |
 | [Worker 与 Scheduler](apps/api/workers/README.md) | 后台任务、定时投递与链路验证 |
 | [共享契约](packages/contracts/README.md) | 跨进程交换格式与参考样例 |
 | [架构设计](harness/plan/release_1.0.0/architecture.md) · [开发指南](AGENTS.md) | 模块职责、工程约定和验证方式 |

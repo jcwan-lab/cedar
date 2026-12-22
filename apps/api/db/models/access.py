@@ -92,6 +92,7 @@ class OneTimeAuthToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "one_time_auth_tokens"
     __table_args__ = (
         CheckConstraint(f"purpose IN ({_TOKEN_PURPOSE_SQL_LIST})", name="ck_one_time_auth_tokens_purpose"),
+        UniqueConstraint("token_hash"),
         Index("ix_one_time_auth_tokens_user_purpose", "user_id", "purpose", "used_at"),
     )
 

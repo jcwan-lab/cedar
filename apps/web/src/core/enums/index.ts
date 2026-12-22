@@ -4,4 +4,6 @@ export * from "./templates";
 export * from "./jobs";
 export * from "./workflow";
 export * from "./datasets";
+export * from "./runner";
 export * from "./evaluation";
+export * from "./oauth";

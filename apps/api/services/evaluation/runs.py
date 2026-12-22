@@ -1,4 +1,4 @@
-"""EvaluationRun creation, pre-submit guards (E2), atomic Outbox enqueue, rerun, and cancellation."""
+"""EvaluationTask creation, pre-submit guards (E2), atomic Outbox enqueue, rerun, and cancellation."""
 
 from datetime import datetime, timezone
 import json
@@ -13,13 +13,11 @@ from apps.api.core.errors import DatasetError, EvaluationError
 from apps.api.core.storage import get_object_storage
 from apps.api.db.models.datasets import Dataset, DatasetVersion, VersionMember
 from apps.api.db.models.dialogue import GraphRevision
+from apps.api.db.models.runner import Runner, RunnerVersion, WorkflowAttempt
 from apps.api.db.models.evaluation import (
-    EvaluationAttempt,
-    EvaluationRun,
+    EvaluationTask,
     Model,
     ModelVersion,
-    Runner,
-    RunnerVersion,
 )
 from apps.api.db.models.templates import Batch, TemplateVersion
 from apps.api.db.models.workflow import AnnotationRevision, SourceItem
@@ -47,10 +45,10 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def to_attempt_response(attempt: EvaluationAttempt) -> EvaluationAttemptResponse:
+def to_attempt_response(attempt: WorkflowAttempt) -> EvaluationAttemptResponse:
     return EvaluationAttemptResponse(
         id=attempt.id,
-        run_id=attempt.run_id,
+        run_id=attempt.task_id,
         attempt_number=attempt.attempt_number,
         status=EvaluationRunStatus(attempt.status),
         argo_namespace=attempt.argo_namespace,
@@ -68,17 +66,18 @@ def to_attempt_response(attempt: EvaluationAttempt) -> EvaluationAttemptResponse
     )
 
 
-def to_run_response(db: Session, run: EvaluationRun) -> EvaluationRunResponse:
+def to_run_response(db: Session, run: EvaluationTask) -> EvaluationRunResponse:
     attempts = list(
         db.scalars(
-            select(EvaluationAttempt)
-            .where(EvaluationAttempt.run_id == run.id)
-            .order_by(EvaluationAttempt.attempt_number.asc())
+            select(WorkflowAttempt)
+            .where(WorkflowAttempt.task_id == run.id)
+            .order_by(WorkflowAttempt.attempt_number.asc())
         ).all()
     )
     attempt_dtos = [to_attempt_response(a) for a in attempts]
     latest = attempt_dtos[-1] if attempt_dtos else None
     return EvaluationRunResponse(
+        type=run.type,
         id=run.id,
         workspace_id=run.workspace_id,
         dataset_version_id=run.dataset_version_id,
@@ -312,7 +311,7 @@ def create_evaluation_run(
         "requested_at": now.isoformat(),
     }
 
-    run = EvaluationRun(
+    run = EvaluationTask(
         id=run_id,
         workspace_id=workspace_id,
         dataset_version_id=ds_version.id,
@@ -327,10 +326,10 @@ def create_evaluation_run(
         updated_at=now,
     )
     wf_name = build_deterministic_workflow_name(attempt_id, 1)
-    attempt = EvaluationAttempt(
+    attempt = WorkflowAttempt(
         id=attempt_id,
         workspace_id=workspace_id,
-        run_id=run_id,
+        task_id=run_id,
         attempt_number=1,
         status=EvaluationRunStatus.QUEUED.value,
         argo_namespace=runner_ver.namespace,
@@ -367,13 +366,13 @@ def rerun_evaluation(
     actor_user_id: UUID,
     run_id: UUID,
 ) -> EvaluationRunResponse:
-    """Create a new EvaluationAttempt on an existing run while keeping prior attempt history & results intact."""
+    """Create a new WorkflowAttempt on an existing run while keeping prior attempt history & results intact."""
     row = db.execute(
-        select(EvaluationRun, DatasetVersion, Dataset, RunnerVersion)
-        .join(DatasetVersion, DatasetVersion.id == EvaluationRun.dataset_version_id)
+        select(EvaluationTask, DatasetVersion, Dataset, RunnerVersion)
+        .join(DatasetVersion, DatasetVersion.id == EvaluationTask.dataset_version_id)
         .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
-        .join(RunnerVersion, RunnerVersion.id == EvaluationRun.runner_version_id)
-        .where(EvaluationRun.id == run_id, EvaluationRun.workspace_id == workspace_id)
+        .join(RunnerVersion, RunnerVersion.id == EvaluationTask.runner_version_id)
+        .where(EvaluationTask.id == run_id, EvaluationTask.workspace_id == workspace_id)
     ).one_or_none()
     if row is None:
         raise EvaluationError(404, EvaluationErrorCode.RUN_NOT_FOUND, "Evaluation run not found")
@@ -381,16 +380,16 @@ def rerun_evaluation(
     assert_folder_access(db, workspace_id, actor_user_id, ds.folder_id)
 
     prev_max = db.scalar(
-        select(func.max(EvaluationAttempt.attempt_number)).where(EvaluationAttempt.run_id == run.id)
+        select(func.max(WorkflowAttempt.attempt_number)).where(WorkflowAttempt.task_id == run.id)
     ) or 0
     next_num = prev_max + 1
     attempt_id = uuid4()
     wf_name = build_deterministic_workflow_name(attempt_id, next_num)
 
-    attempt = EvaluationAttempt(
+    attempt = WorkflowAttempt(
         id=attempt_id,
         workspace_id=workspace_id,
-        run_id=run.id,
+        task_id=run.id,
         attempt_number=next_num,
         status=EvaluationRunStatus.QUEUED.value,
         argo_namespace=runner_ver.namespace,
@@ -429,17 +428,17 @@ def cancel_evaluation_run(
 ) -> EvaluationRunResponse:
     """Request cancellation of the latest attempt; completion-vs-cancel race resolves to actual Argo terminal state."""
     row = db.execute(
-        select(EvaluationRun, DatasetVersion, Dataset)
-        .join(DatasetVersion, DatasetVersion.id == EvaluationRun.dataset_version_id)
+        select(EvaluationTask, DatasetVersion, Dataset)
+        .join(DatasetVersion, DatasetVersion.id == EvaluationTask.dataset_version_id)
         .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
-        .where(EvaluationRun.id == run_id, EvaluationRun.workspace_id == workspace_id)
+        .where(EvaluationTask.id == run_id, EvaluationTask.workspace_id == workspace_id)
     ).one_or_none()
     if row is None:
         raise EvaluationError(404, EvaluationErrorCode.RUN_NOT_FOUND, "Evaluation run not found")
     run, _ds_ver, ds = row
     assert_folder_access(db, workspace_id, actor_user_id, ds.folder_id)
 
-    attempt = db.get(EvaluationAttempt, run.latest_attempt_id) if run.latest_attempt_id else None
+    attempt = db.get(WorkflowAttempt, run.latest_attempt_id) if run.latest_attempt_id else None
     if attempt is None:
         raise EvaluationError(404, EvaluationErrorCode.ATTEMPT_NOT_FOUND, "Evaluation attempt not found")
 

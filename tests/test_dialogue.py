@@ -16,7 +16,7 @@ from apps.api.core.settings import clear_settings_cache
 from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.workflow import SourceItem
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.cli import __main__ as cli
 from packages.contracts.dialogue import compute_graph_digest
@@ -117,7 +117,7 @@ def _setup_dialogue_project(client: TestClient) -> dict[str, Any]:
 def test_g1_g2_g3_golden_branch_roundtrip_diff_and_corrupt_rollback() -> None:
     golden_graph = json.loads(GOLDEN_BRANCHES.read_text(encoding="utf-8"))
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _setup_dialogue_project(client)
         ws_id, headers = env["ws_id"], env["headers"]
         batch1_id, step1_id = env["make_batch"]("Batch 1")
@@ -259,7 +259,7 @@ def test_g4_g5_dual_export_tool_dialogue_revision_isolation_and_cli(
         if line.strip()
     ]
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         env = _setup_dialogue_project(client)
         ws_id, headers = env["ws_id"], env["headers"]
         batch_id, step_id = env["make_batch"]("Exchange Batch")

@@ -30,6 +30,7 @@ class UserProfile(CedarSchema):
 
 
 class AuthSessionResponse(CedarSchema):
+    oauth_grants_url: str | None = None
     user: UserProfile
     client_type: ClientType
     active_workspace_id: UUID | None

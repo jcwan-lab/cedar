@@ -13,7 +13,7 @@ from sqlalchemy import text
 from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.cli import __main__ as cli
 
@@ -54,7 +54,7 @@ def test_cli_login_workspace_switch_and_logout_roundtrip(
     finally:
         session.close()
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         # Prepare two workspaces and add admin to both
         admin_token = client.post(
             "/api/auth/login",

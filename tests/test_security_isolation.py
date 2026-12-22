@@ -2,7 +2,6 @@
 
 import asyncio
 from collections.abc import Generator
-import json
 import os
 from pathlib import Path
 from typing import Any
@@ -15,7 +14,7 @@ from apps.api.core.argo import get_local_argo_simulator
 from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
 from apps.api.db.session import get_engine, get_session_factory
-from apps.api.main import app
+from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.api.workers.scheduled.maintenance import dispatch_pending_outbox_task
 
@@ -53,8 +52,8 @@ def clean_sec_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Generator[N
     with engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE TABLE evaluation_predictions, evaluation_metrics, evaluation_attempts, "
-                "evaluation_runs, model_versions, models, runner_versions, runners, "
+                "TRUNCATE TABLE evaluation_predictions, evaluation_metrics, workflow_attempts, "
+                "evaluation_tasks, workflow_tasks, model_versions, models, runner_versions, runners, "
                 "export_records, version_members, dataset_versions, dataset_members, datasets, "
                 "dataset_folder_members, dataset_folders, graph_revisions, active_time_intervals, "
                 "work_item_skips, workflow_idempotency, step_reservations, accepted_items, "
@@ -80,7 +79,7 @@ def _login(client: TestClient, username: str, password: str) -> dict[str, str]:
 
 
 def test_p1_cross_workspace_id_isolation_across_all_domains_storage_and_ws() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         session = get_session_factory(TEST_DATABASE_URL)()
         try:
             bootstrap_platform_admin(session, "root", "RootPass123!")

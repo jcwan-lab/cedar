@@ -14,7 +14,7 @@
 
 ---
 
-**CEDAR** is an open-source, low-code platform for general-purpose data annotation, dataset versioning, and model evaluation. Teams can configure annotation templates, publish reviewed results into traceable dataset versions, and run customizable model evaluation pipelines via **Argo Workflows**.
+**CEDAR** is an open-source platform for AI data annotation, data governance, and model evaluation. Teams use low-code templates to annotate and review samples, publish accepted data as versioned datasets, and run evaluations with **Argo Workflows**. Each result can be traced back to the dataset version and annotation revisions used in that run.
 
 | Letter | Meaning | Platform Capability |
 | --- | --- | --- |
@@ -24,17 +24,21 @@
 | **A** | **Annotation** | Define what to label and how to render it via low-code templates, then dispatch annotation and review tasks |
 | **R** | **Revisions** | Retain every submission and its provenance so any evaluation result traces back to the exact annotation revision |
 
-> **Stable release** — [CEDAR 1.0.2](release.md) · [Development plan](harness/plan/release_1.0.2/README.md) · [Local development](dev/README.md)
+> **Maintenance mode** · [CEDAR v1.0.2](release.md) · [Version history](harness/plan/release_1.0.2/README.md) · [Local development](dev/README.md)
 >
-> **Disclaimer**: This repository is an independent personal project and has **not** been battle-tested in commercial or production environments. Please evaluate and use it at your own discretion.
+> **Deployment note** — CEDAR has not been validated for commercial use or large-scale production deployments. Evaluate its suitability for your environment before adoption.
 
 ---
 
 ## 📊 Development Progress & Current Capabilities
 
-**1.0.2 adds local MCP support.** OAuth and tool queries now use the same application database. [Isolation tests](tests/test_mcp_database_isolation.py) verify that users with the same ID in two databases see only their own workspaces. [Start the server and connect a local agent (Codex CLI example, Chinese)](apps/mcp/local-agent.md).
+**v1.0.2 marks the end of this phase of feature development.** The project is now in maintenance mode. Feature development is paused. Maintenance will focus on bug fixes and security issues as needed, with no fixed release schedule.
 
-Your own agent runs on the same computer and connects directly to CEDAR. It manages the conversation, chooses the model and calls tools. CEDAR provides authorized, read-only access. There is no built-in project agent, remote MCP access or tool for editing data or rerunning tasks.
+### Connecting your local agent
+
+CEDAR exposes six read-only tools through the Model Context Protocol (MCP) to an agent of your choice running on the same computer. Your agent manages the model, conversation, and tool calls. CEDAR has no built-in project agent, and none is planned.
+
+MCP access is limited to data you can already read. Remote connections, data changes, and task reruns through MCP are unsupported. [Start the server and connect a local agent (Codex CLI example, in Chinese)](apps/mcp/local-agent.md)
 
 | Ask your agent to… | MCP tool |
 | --- | --- |
@@ -46,6 +50,8 @@ Your own agent runs on the same computer and connects directly to CEDAR. It mana
 | Check comparability and metric changes for two tasks’ latest attempts | `compare_runs` |
 
 [MCP](apps/mcp/README.md) supports stdio and optional loopback Streamable HTTP at `/mcp`. HTTP is off by default. Only `inspect_attempt` is enabled by default. With [built-in OAuth](harness/architecture/oauth.md), you can enable all six tools, sign in through CEDAR and revoke access in **Connected apps**. Each request is subject to the user's existing permissions.
+
+### Version changes
 
 [Workflow tasks and attempts](harness/architecture/runner.md) preserve evaluation IDs, history and REST compatibility. General tasks support storage only. Upgrade a local database through `d102_workflow_tasks` and `d103_oauth` and build the Web app before using the consent page.
 
@@ -63,12 +69,7 @@ In CEDAR 1.0.1, an eligible reviewer must accept each edited reference answer be
 | **Argo Runners, Models & Evaluations** | Full-page visual **Argo DAG Designer** (supporting arbitrary fan-out branching & fan-in merging, cycle prevention, pinned `@sha256` digests, and dynamic parameter schemas); pinned Model Registry; evaluation runs bound to frozen test versions (`v1`), real-time WebSocket Argo DAG viewer, per-sample WER/metrics drill-down, and bilingual (EN/ZH) report export. | Web · API · CLI |
 | **Background Jobs & Async Exports** | PostgreSQL outbox + Taskiq Worker/Scheduler, unified real-time async job timeline (`/jobs/ws` + toast alerts), async ZIP exports with optional media attachments (Project Download/Migrate & Dataset Version), and idempotent demo seeding via [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md). | API · Worker · Web · CLI |
 
-### 🚧 In Progress / Planned Next
-
-- [ ] **Kubernetes / Helm Production Manifests**: Turnkey Helm charts for connecting external Argo Workflows clusters (`CEDAR_ARGO_MODE=http`, HTTP client & `WorkflowTemplate` sync already implemented) and external S3/MinIO object storage (`S3ObjectStorage` AWS SigV4 backend already implemented).
-- [ ] **Enterprise OIDC / SSO Integration**: External identity provider integration beyond built-in Argon2id accounts and one-time invite / password-reset tokens.
-- [ ] **Large-Scale Performance Benchmarks**: Automated browser stress tests for large branching dialogue graphs and high-volume batch imports.
-- [ ] **Extended Evaluation Metrics & Custom Scorers**: Additional built-in scorer templates beyond ASR WER and Dialogue benchmarks.
+[v1.0.2 release notes and upgrade steps](releases/1.0.2.md) · [Database isolation tests](tests/test_mcp_database_isolation.py)
 
 ---
 

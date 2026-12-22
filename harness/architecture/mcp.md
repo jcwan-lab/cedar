@@ -103,8 +103,7 @@ apps/mcp/transports/stdio.py
 | 新增只读工具 | 在 API 层定义契约与业务服务，在 MCP 的 `tools/` 增加适配器，加入对应模块的工具元组 | 列表与调用一致，非法参数和越权请求被拒绝 |
 | 本机 Streamable HTTP | FastAPI 生命周期、`transports/http.py` 和 `auth/http.py` | 生命周期、Origin、断线、关闭入口后原有服务可用 |
 | OAuth 资源服务器 | `auth/oauth.py` 校验访问令牌与用户绑定 | 验证令牌受众、过期和撤权，禁止复用 stdio 的进程身份 |
-| 新增内置助手（待评估） | 直接复用 API 业务工具 | 沿用权限和输出限制，避免重复实现诊断 |
 
 FastAPI 仅在应用组装时按需加载 MCP 传输，业务依赖方向为 `apps/mcp → apps/api/services`。API 业务层不导入 MCP SDK。客户端与合成数据留在测试中。当前只读工具不会触发重跑。
 
-[运行与验证](../../apps/mcp/README.md) · [stdio 测试](../../tests/test_mcp.py) · [HTTP 测试](../../tests/test_mcp_http.py) · [数据库集成测试](../../tests/test_evaluations.py) · [工具交付顺序](../plan/release_1.0.2/tools.md)
+[运行与验证](../../apps/mcp/README.md) · [stdio 测试](../../tests/test_mcp.py) · [HTTP 测试](../../tests/test_mcp_http.py) · [数据库集成测试](../../tests/test_evaluations.py) · [工具清单与 API 映射](../plan/release_1.0.2/tools.md)

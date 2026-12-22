@@ -1,6 +1,6 @@
 # CEDAR MCP 工具清单
 
-**1.0.2 首批 6 个只读工具已通过本地集成测试，本机内置 OAuth 已配置全部六项。** 默认 stdio 仅提供 `inspect_attempt`。真实 Agent 对话待验收。
+**1.0.2 首批 6 个只读工具已通过本地集成测试，本机内置 OAuth 已配置全部六项。** 默认 stdio 仅提供 `inspect_attempt`。维护者已确认完成真实会话验收。
 
 [服务端注册清单](../../../apps/mcp/tools/__init__.py)决定实际开放范围。[MCP 架构](../../architecture/mcp.md)说明新增工具的步骤。[API 逐项映射](#api-逐项映射)覆盖 126 个 HTTP 操作和 2 个 WebSocket 入口。
 
@@ -77,17 +77,18 @@
 - [x] **版本追溯**　复用[血缘服务](../../../apps/api/services/datasets/lineage.py)，独立校验数据集模块和目录权限。不得以当前草稿替代冻结版本，隐藏无权访问的上下游引用。
 - [x] **评估对比**　复用[比较规则](../../../apps/api/services/evaluation/reports.py)，分别验证两边权限。只比较两个不同任务的最新执行。检查冻结清单、Runner、参数和指标定义。未成功、指标为空或不可比时不判断优劣。缺失样本不计为零分。
 
-## 工作流类型与后续候选
+## 工作流类型与设计参考
 
 [WorkflowTask](../../architecture/runner.md) 表示工作流任务，WorkflowAttempt 表示一次实际执行。REST 的 `run_id` 和 MCP 的 `task_id` 指向同一任务，类型为 `evaluation`。当前 `inspect_attempt` 仅诊断评估。通用任务 `general` 只支持存储，不经过评估工具。人工标注任务和后台作业也分别处理。
+
+以下 P1、P2 和通用工作流条目只保留为设计参考，未纳入维护计划。
 
 | 优先级 | 候选工具 | 何时需要 |
 | --- | --- | --- |
 | P1 · 历史执行查找 | `list_attempts` | 已知任务 ID，用户想找重跑前的失败记录。先按评估权限分页返回执行 ID、序号、状态与时间。可复用任务详情中的执行历史，暂无独立列表接口 |
 | P1 · 数据浏览 | `list_datasets` → `list_dataset_versions` → `list_dataset_items` → `get_dataset_item` | 从目录逐步定位一条样本 |
-| P2 · 按业务扩展 | 下方接口表列出项目、模板、作业等候选 | 逐项验证实际需求后开放 |
+| P2 · 按业务扩展 | 下方接口表列出项目、模板、作业等候选 | 未开放 |
 | 通用工作流 · 待设计 | `get_workflow_task` | 等通用任务查询服务及权限策略明确后再评估，避免与标注任务混淆 |
-| 仅内置助手 | `preview_rerun` | 仅做全量重跑预检，提交仍需本人在 Web 确认 |
 
 
 ## 为什么数据集列表和样本列表分开
@@ -115,11 +116,10 @@
 
 | 优先级 | 工具 | 现有接口 | 取舍依据 |
 | --- | --- | --- | --- |
-| P0 | `inspect_attempt` | `GET /api/workspaces/{workspace_id}/evaluations/{run_id}`<br>`GET /api/workspaces/{workspace_id}/evaluations/{run_id}/pipeline` | 当前取执行记录上的状态和告警。按执行 ID 补流水线节点诊断为后续候选。 |
+| P0 | `inspect_attempt` | `GET /api/workspaces/{workspace_id}/evaluations/{run_id}`<br>`GET /api/workspaces/{workspace_id}/evaluations/{run_id}/pipeline` | 当前取执行记录上的状态和告警。不提供流水线节点诊断。 |
 | P0 | `summarize_report`<br>`inspect_attempt` | `GET /api/workspaces/{workspace_id}/evaluations/{run_id}/report` | 共享执行归属校验。摘要取指标与覆盖，诊断只取错误证据。 |
 | P0 | `compare_runs` | `GET /api/workspaces/{workspace_id}/evaluations/compare` | 保留独立的双 Run 比较规则，不让模型自行相减。 |
 | P0 | `list_workflow_tasks` | `GET /api/workspaces/{workspace_id}/evaluations` | 对应 `type="evaluation"`。MCP 独立查询任务摘要，REST 接口保持原样。 |
-| 内部 | `preview_rerun` | `POST /api/workspaces/{workspace_id}/evaluations/{run_id}/rerun` | 只复用前置校验。此 POST 会创建新执行，禁止作为预览调用。 |
 | 保留 | — | `POST /api/workspaces/{workspace_id}/evaluations`<br>`POST /api/workspaces/{workspace_id}/evaluations/{run_id}/trigger`<br>`POST /api/workspaces/{workspace_id}/evaluations/{run_id}/cancel`<br>`POST /api/workspaces/{workspace_id}/evaluations/{run_id}/nodes/{node_name}/retry` | 创建、触发、取消和节点重试的成本与状态约束不同，保持独立操作。 |
 | 保留 | — | `GET /api/workspaces/{workspace_id}/evaluations/{run_id}/report/export`<br>`GET /api/workspaces/{workspace_id}/evaluations/{run_id}/yaml`<br>`GET /api/workspaces/{workspace_id}/evaluations/{run_id}/nodes/{node_name}/logs` | 导出文件、工作流配置和原始日志不进入模型上下文。 |
 | 保留 | — | `WS /api/workspaces/{workspace_id}/evaluations/{run_id}/ws` | Web 实时订阅，工具只读某一时刻的快照。 |

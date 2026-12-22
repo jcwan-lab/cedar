@@ -65,7 +65,7 @@ apps/cli/
 
 ### 4. `apps/mcp`（stdio 和本机 Streamable HTTP）
 
-Host 管理客户端，可启动 `python -m apps.mcp` 子进程，或直连 FastAPI 按需挂载的 `/mcp`。服务端通过 `apps/api/services` 复用会话认证、业务权限和评估查询。API 服务层不依赖 MCP。内置助手可以直接调用共享工具，只有连接其他 MCP Server 时才需要自己的 Client。
+Host 管理客户端，可启动 `python -m apps.mcp` 子进程，或直连 FastAPI 按需挂载的 `/mcp`。服务端通过 `apps/api/services` 复用会话认证、业务权限和评估查询。API 服务层不依赖 MCP。模型、对话和工具选择由用户本机的 Host 管理。
 
 ---
 

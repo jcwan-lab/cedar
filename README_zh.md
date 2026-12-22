@@ -14,7 +14,7 @@
 
 ---
 
-**CEDAR** 是一个面向通用标注场景的开源低代码平台，目标是让团队通过配置模板完成数据标注，把通过审核的结果发布成可追溯的数据集版本，再通过 **Argo Workflows** 运行适合自己模型的评估流程。
+**CEDAR** 是一个面向 AI 数据标注、数据治理与模型评估的开源数据中心。团队可以用低代码模板组织标注和审核，将验收通过的样本发布为可追溯的数据集版本，再通过 **Argo Workflows** 运行模型评估。从评估结果可以查回当时使用的数据和标注修订。
 
 | 字母 | 含义 | 对应的平台能力 |
 | --- | --- | --- |
@@ -24,17 +24,21 @@
 | **A** | **Annotation · 标注** | 用低代码模板定义标什么、怎样呈现，再按项目分派标注和审核 |
 | **R** | **Revisions · 修订** | 保留每次提交及其来源，让一条评估结果能追到当时采用的标注 |
 
-> **当前稳定版**　[CEDAR 1.0.2](release.md) · [开发计划](harness/plan/release_1.0.2/README.md) · [本地源码开发](dev/README.md)
+> **维护阶段**　[CEDAR v1.0.2](release.md) · [版本记录](harness/plan/release_1.0.2/README.md) · [本地源码开发](dev/README.md)
 >
-> **免责声明**：本仓库为个人独立创作项目，**尚未经历过商业项目或大规模生产环境验证**，请大家结合自身需求评估后酌情使用。
+> **使用提示**　CEDAR 尚未在商业项目或大规模生产环境中验证，请在采用前评估其适用性。
 
 ---
 
 ## 📊 开发进度与当前能力
 
-**1.0.2 构建 MCP 服务基座。** OAuth 和工具查询已统一使用当前应用指定的数据库。[双库隔离测试](tests/test_mcp_database_isolation.py)已验证，即使两库的用户 ID 相同，也只能看到本库的工作区。[启动服务并接入本地 Agent（以 Codex CLI 为例）](apps/mcp/local-agent.md)。
+**v1.0.2 是 CEDAR 本阶段的收官版本。** 项目现已进入维护阶段，暂停新功能开发。后续按需修复影响现有功能的缺陷和安全问题，不设固定更新周期。
 
-只支持用户自己的 Agent 在同一台电脑上直连 CEDAR。对话、模型选择和工具调用由本地 Agent 负责，CEDAR 按用户权限提供只读查询。当前不提供项目级 Agent，不支持远程 MCP 接入，也不能通过 MCP 修改数据或重跑任务。
+### 本地 Agent 如何使用 CEDAR
+
+CEDAR 通过模型上下文协议（MCP）向同一台电脑上的用户自选 Agent 提供六个只读工具。模型选择、对话和工具调用由本地 Agent 负责。CEDAR 不内置项目级 Agent，也没有相关开发计划。
+
+用户可通过 MCP 查询有权访问的数据，不能修改数据或重跑任务。服务不支持远程连接。[启动服务并连接本地 Agent（以 Codex CLI 为例）](apps/mcp/local-agent.md)
 
 | 可以请 Agent 做什么 | MCP 工具 |
 | --- | --- |
@@ -46,6 +50,8 @@
 | 判断两个任务的最新执行是否可比，查看指标变化 | `compare_runs` |
 
 [MCP 服务](apps/mcp/README.md)支持 stdio 和本机 Streamable HTTP。HTTP 入口 `/mcp` 默认关闭，工具默认仅启用 `inspect_attempt`。使用[内置 OAuth](harness/architecture/oauth.md)可配置全部六个工具。用户通过 CEDAR 登录确认授权，可随时在「已授权应用」撤销。每次访问仍受本人业务权限限制。
+
+### 版本变化
 
 [工作流任务与执行记录](harness/architecture/runner.md)已拆分，保留原评估 ID、历史结果和 REST 接口。通用任务目前仅支持存储。升级本机开发库需依次完成 `d102_workflow_tasks` 和 `d103_oauth` 迁移，使用授权页前还需构建 Web。
 
@@ -63,12 +69,7 @@
 | **Argo Runner、模型库与模型评估** | 全屏可视化 **Argo DAG 编排画布**（支持任意多分支分流 Fan-out 与汇合 Fan-in、自动防成环、`@sha256` 镜像固定与运行时参数表单）；可复现模型版本库；绑定冻结测试集版本（如 `v1`）发起评估、WebSocket 实时查看 Argo DAG、逐条样本 WER/指标下钻及中英文评测报告导出。 | Web · API · CLI |
 | **异步作业与统一时间线** | PostgreSQL Outbox + Taskiq Worker/Scheduler、全站实时异步任务 Timeline（`/jobs/ws` 与成功/错误提醒）、项目与数据集异步 ZIP（可选媒体附件）导出，以及一键演示数据技能 [`seed-demo-data`](.agents/skills/seed-demo-data/SKILL.md)。 | API · Worker · Web · CLI |
 
-### 🚧 进行中与后续规划
-
-- [ ] **Kubernetes / Helm 生产部署模板**：补充连接真实 Argo Workflows 集群（`CEDAR_ARGO_MODE=http`，HTTP 客户端与 `WorkflowTemplate` 同步已实现）与外部 S3/MinIO 对象存储（`S3ObjectStorage` AWS SigV4 后端已实现）的 Helm Chart。
-- [ ] **企业级 OIDC / SSO 登录**：在现有 Argon2id 账号与一次性限时邀请/密码重置 Token 基础上，支持对接外部统一身份认证。
-- [ ] **大规模性能压测基准**：补齐超大图对话画布平移与大批量导入的自动化浏览器压测报告。
-- [ ] **更多内置评估指标与评分器模板**：在 ASR WER 与对话评测之外扩展更多领域开箱即用的 Runner 模板。
+[v1.0.2 发布说明与升级步骤](releases/1.0.2.md) · [双库隔离测试](tests/test_mcp_database_isolation.py)
 
 ---
 

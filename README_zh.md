@@ -24,7 +24,7 @@
 | **A** | **Annotation · 标注** | 用低代码模板定义标什么、怎样呈现，再按项目分派标注和审核 |
 | **R** | **Revisions · 修订** | 保留每次提交及其来源，让一条评估结果能追到当时采用的标注 |
 
-> **当前分支**　[1.0.2 开发预览](release.md) · [开发计划](harness/plan/release_1.0.2/README.md) · [稳定版 1.0.1](releases/1.0.1.md) · [本地源码开发](dev/README.md)
+> **当前稳定版**　[CEDAR 1.0.2](release.md) · [开发计划](harness/plan/release_1.0.2/README.md) · [本地源码开发](dev/README.md)
 >
 > **免责声明**：本仓库为个人独立创作项目，**尚未经历过商业项目或大规模生产环境验证**，请大家结合自身需求评估后酌情使用。
 
@@ -32,7 +32,7 @@
 
 ## 📊 开发进度与当前能力
 
-**1.0.2 构建 MCP 服务基座。** OAuth 和工具查询已统一使用当前应用指定的数据库。[双库隔离测试](tests/test_mcp_database_isolation.py)已验证，即使两库的用户 ID 相同，也只能看到本库的工作区。 当前稳定版为 [1.0.1](releases/1.0.1.md)。[启动服务并接入本地 Agent（以 Codex CLI 为例）](apps/mcp/local-agent.md)。
+**1.0.2 构建 MCP 服务基座。** OAuth 和工具查询已统一使用当前应用指定的数据库。[双库隔离测试](tests/test_mcp_database_isolation.py)已验证，即使两库的用户 ID 相同，也只能看到本库的工作区。[启动服务并接入本地 Agent（以 Codex CLI 为例）](apps/mcp/local-agent.md)。
 
 只支持用户自己的 Agent 在同一台电脑上直连 CEDAR。对话、模型选择和工具调用由本地 Agent 负责，CEDAR 按用户权限提供只读查询。当前不提供项目级 Agent，不支持远程 MCP 接入，也不能通过 MCP 修改数据或重跑任务。
 
@@ -151,7 +151,7 @@ CEDAR 使用 **Runner** 封装一份可复用、有版本的评估方案。维�
 
 | 入口 | 内容 |
 | --- | --- |
-| [发版记录](releases/README.md) · [v1.0.1](releases/1.0.1.md) | 按版本号归档的正式发版说明目录（`releases/<x.y.z>.md`）、核心能力清单与验证证据 |
+| [发版记录](releases/README.md) · [v1.0.2](releases/1.0.2.md) | 按版本号归档的正式发版说明目录（`releases/<x.y.z>.md`）、核心能力清单与验证证据 |
 | [本地开发](dev/README.md) · [正式部署](deploy/README.md) | 源码热重载、服务联调与 Compose 配置 |
 | [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) · [MCP](apps/mcp/README.md) | 服务端、浏览器界面、命令行入口和 MCP 服务端 |
 | [Worker 与 Scheduler](apps/api/workers/README.md) | 后台任务、定时投递与链路验证 |

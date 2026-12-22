@@ -15,7 +15,7 @@
 | 工具发现与调用 | 只发现 `inspect_attempt`。第 1 次 Argo 为 `Succeeded`，产物校验报 `evaluations.outputs_invalid`，缺少 `utt-002`。省略执行 ID 时返回第 2 次成功，缺失列表为空 |
 | 只读与隔离 | 缺任务 ID、跨工作区及请求重跑被拒绝。无目录权限的第二账号和被移除目录权限的原账号均未得到样本。调用前后任务详情一致 |
 | 撤销 | Web 授权管理接口撤销后，轮换前后两代访问令牌均返回 401，当前刷新令牌返回 `invalid_grant` |
-| 真实对话 | 待验证模型选工具、缺参追问与基于证据回答。SDK 测试直接指定参数 |
+| 真实对话 | 维护者已在独立会话完成个人验收。SDK 测试直接指定参数，未代替真实会话 |
 
 临时回环实测与仓库测试分开记录。执行 [隔离测试脚本](../../../dev/README.md#测试与构建) `./dev/test.sh tests/test_evaluations.py -k test_e4_missing_prediction` 可复跑历史执行和撤权回归。该测试会清空测试表，使用 stdio 子进程及进程内 HTTP 客户端。
 
@@ -38,7 +38,7 @@
 
 首次使用请按[本机接入指南](../../../apps/mcp/local-agent.md)启动服务并完成双向登记。
 
-本机 Codex CLI 0.179.0 已使用独立测试客户端完成发现、S256、同意、回调 URL 提交与令牌兑换。该次测试使用临时数据库和 `--no-browser`。个人账号的浏览器授权与真实工具对话留给本人验收。
+本机 Codex CLI 0.179.0 已使用独立测试客户端完成发现、S256、同意、回调 URL 提交与令牌兑换。该次测试使用临时数据库和 `--no-browser`。维护者另行确认已完成个人验收。
 
 1. CEDAR 以 local 模式开启 HTTP 和内置签发方，API 仅监听 `127.0.0.1:8000`。打包 Web 后，登录与授权确认由同一 API 站点提供。
 2. 维护者按 [Codex OAuth 配置说明](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)给单个服务指定空闲的 `oauth.callback_port`。本机选用 47659。用目标 MCP URL 核对 Codex 生成的回调路径，在 CEDAR 预注册完整回环地址，端口、路径均须精确匹配。服务地址变化后重新核对，不要复用其他服务的回调 ID。

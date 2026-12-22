@@ -24,7 +24,7 @@
 | **A** | **Annotation** | Define what to label and how to render it via low-code templates, then dispatch annotation and review tasks |
 | **R** | **Revisions** | Retain every submission and its provenance so any evaluation result traces back to the exact annotation revision |
 
-> **Current branch** — [1.0.2 development preview](release.md) · [Development plan](harness/plan/release_1.0.2/README.md) · [Stable release 1.0.1](releases/1.0.1.md) · [Local development](dev/README.md)
+> **Stable release** — [CEDAR 1.0.2](release.md) · [Development plan](harness/plan/release_1.0.2/README.md) · [Local development](dev/README.md)
 >
 > **Disclaimer**: This repository is an independent personal project and has **not** been battle-tested in commercial or production environments. Please evaluate and use it at your own discretion.
 
@@ -32,7 +32,7 @@
 
 ## 📊 Development Progress & Current Capabilities
 
-**1.0.2 adds local MCP support.** OAuth and tool queries now use the same application database. [Isolation tests](tests/test_mcp_database_isolation.py) verify that users with the same ID in two databases see only their own workspaces. The stable release is [1.0.1](releases/1.0.1.md). [Start the server and connect a local agent (Codex CLI example, Chinese)](apps/mcp/local-agent.md).
+**1.0.2 adds local MCP support.** OAuth and tool queries now use the same application database. [Isolation tests](tests/test_mcp_database_isolation.py) verify that users with the same ID in two databases see only their own workspaces. [Start the server and connect a local agent (Codex CLI example, Chinese)](apps/mcp/local-agent.md).
 
 Your own agent runs on the same computer and connects directly to CEDAR. It manages the conversation, chooses the model and calls tools. CEDAR provides authorized, read-only access. There is no built-in project agent, remote MCP access or tool for editing data or rerunning tasks.
 
@@ -151,7 +151,7 @@ Docker Compose orchestrates **API**, **Web**, **Worker**, and **Scheduler** (wit
 
 | Entry | Description |
 | --- | --- |
-| [Releases](releases/README.md) · [v1.0.1](releases/1.0.1.md) | Versioned release notes archive (`releases/<x.y.z>.md`), verification records, and upgrade notes |
+| [Releases](releases/README.md) · [v1.0.2](releases/1.0.2.md) | Versioned release notes archive (`releases/<x.y.z>.md`), verification records, and upgrade notes |
 | [Local Development](dev/README.md) · [Deployment](deploy/README.md) | Hot-reload source setup, service integration, and Compose config |
 | [API](apps/api/README.md) · [Web](apps/web/README.md) · [CLI](apps/cli/README.md) · [MCP](apps/mcp/README.md) | Backend, browser UI, command-line client and MCP server |
 | [Worker & Scheduler](apps/api/workers/README.md) | Background jobs, scheduled dispatch, and pipeline verification |

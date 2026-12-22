@@ -15,6 +15,7 @@ export interface CedarSelectProps {
   placeholder?: string;
   disabled?: boolean;
   ariaLabel?: string;
+  wrapLabels?: boolean;
   size?: "sm" | "md";
   className?: string;
 }
@@ -44,6 +45,7 @@ export function CedarSelect({
   placeholder,
   disabled = false,
   ariaLabel,
+  wrapLabels = false,
   size = "md",
   className = "",
 }: CedarSelectProps) {
@@ -203,6 +205,7 @@ export function CedarSelect({
   const isPlaceholder = !selectedOption || (Boolean(placeholder) && selectedOption.value === "");
   const displayLabel = selectedOption ? selectedOption.label : (placeholder ?? "");
 
+  const labelClass = wrapLabels ? "min-w-0 whitespace-normal [overflow-wrap:anywhere]" : "truncate";
   const sizeClasses =
     size === "sm"
       ? "px-2.5 py-1.5 text-xs leading-4"
@@ -231,7 +234,7 @@ export function CedarSelect({
             : "border-cedar-field-border hover:border-cedar-field-border-hover focus:outline-none focus:border-cedar-primary focus:ring-[3px] focus:ring-cedar-primary/15"
         } ${disabled ? "cursor-not-allowed bg-cedar-bg text-cedar-subtle opacity-70" : "cursor-pointer"} ${className}`}
       >
-        <span className={`truncate ${isPlaceholder ? "text-cedar-subtle" : "text-cedar-ink"}`}>
+        <span className={`${labelClass} ${isPlaceholder ? "text-cedar-subtle" : "text-cedar-ink"}`}>
           {displayLabel}
         </span>
         <ChevronDown
@@ -281,7 +284,7 @@ export function CedarSelect({
                             : "text-cedar-ink hover:bg-cedar-surface-muted"
                     }`}
                   >
-                    <span className="truncate">{opt.label}</span>
+                    <span className={labelClass}>{opt.label}</span>
                     {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-cedar-primary-hover" />}
                   </button>
                 );

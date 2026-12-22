@@ -1,5 +1,6 @@
 """Dataset creation, idempotent revision regression, frozen version publishing, and split overlap checks (D1-D3)."""
 
+from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
@@ -31,6 +32,7 @@ from apps.api.schemas.datasets import (
 )
 from apps.api.schemas.workflow import DraftSnapshotResponse
 from apps.api.services.datasets.folders import assert_folder_access, get_accessible_folder_ids
+from apps.api.services.datasets.lineage import find_dataset_version
 from apps.api.services.drafts import DraftKey, load_draft, save_draft
 from apps.api.services.datasets.reviews import lock_dataset, require_accepted_answers
 from packages.contracts.evaluation import canonical_json_sha256
@@ -200,6 +202,20 @@ def update_dataset(
     return _to_dataset_response(db, ds)
 
 
+def _require_unique_sample_keys(items: Iterable[tuple[str, UUID]]) -> None:
+    owners: dict[str, UUID] = {}
+    conflicts: set[str] = set()
+    for key, source_id in items:
+        if owners.setdefault(key, source_id) != source_id:
+            conflicts.add(key)
+    if conflicts:
+        raise DatasetError(
+            409, DatasetErrorCode.DUPLICATE_SAMPLE_KEY,
+            "Different source items share a sample key. Resolve the conflict before publishing.",
+            details=[{"stable_sample_key": key} for key in sorted(conflicts)],
+        )
+
+
 def regress_revisions(
     db: Session,
     *,
@@ -218,7 +234,7 @@ def regress_revisions(
     errors: list[dict[str, Any]] = []
     validated: list[tuple[SourceItem, AnnotationRevision]] = []
 
-    for rev_id in accepted_revision_ids:
+    for rev_id in dict.fromkeys(accepted_revision_ids):
         rev = db.scalar(
             select(AnnotationRevision).where(
                 AnnotationRevision.id == rev_id,
@@ -271,6 +287,16 @@ def regress_revisions(
             else DatasetErrorCode.NOT_ACCEPTED
         )
         raise DatasetError(422, code, "Regression rejected: one or more revisions are ineligible", details=errors)
+
+    # The dataset lock serializes this check with other regressions and publication.
+    incoming = [(src.stable_sample_key, src.id) for src, _ in validated]
+    existing_keys = db.execute(
+        select(SourceItem.stable_sample_key, SourceItem.id)
+        .join(DatasetMember, DatasetMember.source_item_id == SourceItem.id)
+        .where(DatasetMember.dataset_id == ds.id, SourceItem.stable_sample_key.in_([key for key, _ in incoming]))
+    )
+    incoming.extend((key, source_id) for key, source_id in existing_keys)
+    _require_unique_sample_keys(incoming)
 
     for src, rev in validated:
         existing = db.scalar(
@@ -342,7 +368,8 @@ def publish_dataset_version(
     """Freeze members, compute 3-layer SHA-256 digests, and check train/test split overlap (D2, D3)."""
     ds = lock_dataset(db, workspace_id, user_id, dataset_id)
 
-    require_accepted_answers(db, dataset_id, source_item_ids)
+    if parent_version_id is not None and find_dataset_version(db, ds, parent_version_id) is None:
+        raise DatasetError(404, DatasetErrorCode.VERSION_NOT_FOUND, "Parent version not found in this dataset")
     stmt = (
         select(DatasetMember, SourceItem, AnnotationRevision, TemplateVersion)
         .join(SourceItem, SourceItem.id == DatasetMember.source_item_id)
@@ -353,8 +380,18 @@ def publish_dataset_version(
     if source_item_ids is not None:
         stmt = stmt.where(DatasetMember.source_item_id.in_(source_item_ids))
     member_rows = list(db.execute(stmt).all())
+    if source_item_ids is not None:
+        missing = set(source_item_ids) - {src.id for _, src, _, _ in member_rows}
+        if missing:
+            raise DatasetError(
+                422, DatasetErrorCode.MEMBER_NOT_FOUND, "Selection contains items outside this dataset",
+                details=[{"source_item_id": str(item_id)} for item_id in sorted(missing)],
+            )
     if not member_rows:
         raise DatasetError(422, DatasetErrorCode.EMPTY_MEMBERS, "Cannot publish a dataset version with zero members")
+
+    require_accepted_answers(db, dataset_id, source_item_ids)
+    _require_unique_sample_keys((src.stable_sample_key, src.id) for _, src, _, _ in member_rows)
 
     # D3: check sample key overlap within the same split_batch_id
     candidate_keys = {src.stable_sample_key for _, src, _, _ in member_rows}
@@ -526,6 +563,7 @@ def get_dataset_version(
     version, ds = row
     assert_folder_access(db, workspace_id, user_id, ds.folder_id)
 
+    parent = find_dataset_version(db, ds, version.parent_version_id)
     vms = db.execute(
         select(VersionMember, AnnotationRevision)
         .join(AnnotationRevision, AnnotationRevision.id == VersionMember.accepted_revision_id)
@@ -550,7 +588,7 @@ def get_dataset_version(
         dataset_id=version.dataset_id,
         version_number=version.version_number,
         purpose=DatasetPurpose(version.purpose),
-        parent_version_id=version.parent_version_id,
+        parent_version_id=parent.id if parent else None,
         split_batch_id=version.split_batch_id,
         split_seed=version.split_seed,
         selection_criteria=dict(version.selection_criteria),

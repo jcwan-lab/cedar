@@ -1,11 +1,12 @@
 import asyncio
 import csv
+import hashlib
 from dataclasses import replace
 import io
 import zipfile
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
+from threading import Barrier, Event
 import json
 import os
 from pathlib import Path
@@ -33,7 +34,8 @@ from apps.api.schemas.agent_tools import (
     CompareRunsInput, InspectAttemptInput, InspectAttemptResult, ListWorkflowTasksResult, PageInput, TraceVersionInput,
 )
 from apps.api.db.models.datasets import DatasetVersion, VersionMember
-from apps.api.db.models.evaluation import EvaluationPrediction
+from apps.api.db.models.evaluation import EvaluationMetric, EvaluationPrediction
+from apps.api.db.models.jobs import BackgroundJob, OutboxEvent
 from apps.api.db.models.workflow import SourceItem, AnnotationRevision
 from apps.api.services.agent_tools.discovery import list_workspaces, trace_version
 from apps.api.db.models.access import User, Workspace, WorkspaceMember
@@ -54,6 +56,8 @@ from apps.api.enums.runner import WorkflowTaskType
 from apps.api.db.session import get_engine, get_session_factory
 from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
+from apps.api.services.evaluation.reconcile import reconcile_evaluation_attempt
+from packages.contracts.evaluation import EVAL_OUTPUTS_SCHEMA_VERSION, validate_evaluation_outputs
 from apps.api.services.evaluation import reconcile_active_evaluations, submit_evaluation_attempt
 from apps.api.workers.scheduled.evaluations import reconcile_evaluations_task
 from apps.api.workers.scheduled.maintenance import dispatch_pending_outbox_task
@@ -1049,6 +1053,136 @@ def test_websocket_live_argo_pipeline_dataset_version_list_and_trigger() -> None
                 ws.receive_json()
 
 
+def _publish_eval_inputs(
+    client: TestClient, base: str, admin: dict[str, str], template_id: str,
+) -> tuple[str, str]:
+    runner = client.post(base + "/runners", headers=admin, json={"name": "Acceptance runner"}).json()
+    rv_url = f"{base}/runners/{runner['id']}/versions"
+    rv = client.post(rv_url, headers=admin, json={
+        "template_id": template_id, "compatible_template_versions": [1],
+        "workflow_template_name": "asr-benchmark-v1", "workflow_template_spec": ASR_WORKFLOW_TEMPLATE_SPEC,
+    }).json()
+    assert client.post(f"{rv_url}/{rv['id']}/publish", headers=admin).status_code == 200
+    model = client.post(base + "/models", headers=admin, json={"name": "Acceptance model"}).json()
+    mv = client.post(f"{base}/models/{model['id']}/versions", headers=admin, json={
+        "version_label": "v1", "source_type": "container_image", "image_digest": PINNED_MODEL_IMG,
+    }).json()
+    return rv["id"], mv["id"]
+
+
+@pytest.mark.parametrize("count", [-1, 2, False, 0.5, "1", None])
+def test_invalid_metric_sample_counts(count: object) -> None:
+    alerts, metrics, _ = validate_evaluation_outputs(
+        expected_sample_keys={"sample"},
+        outputs_manifest={"schema_version": EVAL_OUTPUTS_SCHEMA_VERSION},
+        metrics_raw=json.dumps({"metrics": [{"metric_key": "wer", "value": 0, "valid_sample_count": count}]}).encode(),
+        predictions_raw=b'{"sample_key":"sample","prediction":{}}',
+    )
+    assert not metrics
+    assert [a["code"] for a in alerts] == ["eval.alert.metric_malformed"]
+
+
+@pytest.mark.parametrize("key", ["wer", "  ", None, "x" * 129])
+def test_duplicate_or_invalid_metric_key_is_rejected_before_storage(key: object) -> None:
+    valid = {"metric_key": "wer", "value": 0}
+    alerts, metrics, _ = validate_evaluation_outputs(
+        expected_sample_keys={"sample"},
+        outputs_manifest={"schema_version": EVAL_OUTPUTS_SCHEMA_VERSION},
+        metrics_raw=json.dumps({"metrics": [valid, {"metric_key": key, "value": 1}]}).encode(),
+        predictions_raw=b'{"sample_key":"sample","prediction":{}}',
+    )
+    assert metrics == [valid]
+    assert [a["code"] for a in alerts] == ["eval.alert.metric_malformed"]
+
+
+def test_comparison_rejects_truncated_metrics_but_accepts_complete_reports() -> None:
+    with TestClient(create_app()) as client:
+        env = _setup_asr_eval_fixture(client)
+        admin, ws = env["admin_h"], env["ws_id"]
+        base = f"/api/workspaces/{ws}"
+        runner, model = _publish_eval_inputs(client, base, admin, env["asr_tpl_id"])
+        url = base + "/evaluations"
+        body = {"runner_version_id": runner, "model_version_id": model, "dataset_version_id": env["test_ver_id"], "inputs": {}}
+        left, right = [client.post(url, headers=admin, json=body).json() for _ in range(2)]
+        assert asyncio.run(dispatch_pending_outbox_task()) == 2
+        pair = CompareRunsInput(workspace_id=UUID(ws), baseline_task_id=UUID(left["id"]), candidate_task_id=UUID(right["id"]))
+        # Each run starts with one WER metric. Only MCP limits its result to 100 entries.
+        for start, total in ((1, 100), (100, 101)):
+            with get_session_factory(TEST_DATABASE_URL)() as db:
+                db.add_all([
+                    EvaluationMetric(
+                        workspace_id=pair.workspace_id, run_id=UUID(run["id"]), attempt_id=UUID(run["latest_attempt"]["id"]),
+                        metric_key=f"extra-{index}", value=0.1, valid_sample_count=2,
+                    )
+                    for run in (left, right) for index in range(start, total)
+                ])
+                db.commit()
+                result = compare_runs(db, user_id=env["admin_id"], request=pair)
+            if total == 100:
+                assert result.comparable and len(result.metrics) == 100
+            else:
+                assert not result.comparable and not result.metrics
+                assert "too many metrics to compare" in result.differences
+            rest = client.get(url + "/compare", headers=admin, params={
+                "left_run_id": left["id"], "right_run_id": right["id"],
+            }).json()
+            assert len(rest["left"]["metrics"]) == len(rest["right"]["metrics"]) == total
+            assert rest["comparable"], rest["differences"]
+
+
+def test_comparison_requires_success_and_preserves_zero_valid_samples() -> None:
+    with TestClient(create_app()) as client:
+        env = _setup_asr_eval_fixture(client)
+        admin, ws = env["admin_h"], env["ws_id"]
+        base = f"/api/workspaces/{ws}"
+        runner, model = _publish_eval_inputs(client, base, admin, env["asr_tpl_id"])
+        url = base + "/evaluations"
+        body = {"runner_version_id": runner, "model_version_id": model, "dataset_version_id": env["test_ver_id"], "inputs": {}}
+        left, right = [client.post(url, headers=admin, json=body).json() for _ in range(2)]
+
+        def assert_rejected(reason: str) -> None:
+            rest = client.get(url + "/compare", headers=admin, params={
+                "left_run_id": left["id"], "right_run_id": right["id"],
+            }).json()
+            with get_session_factory(TEST_DATABASE_URL)() as db:
+                result = compare_runs(db, user_id=env["admin_id"], request=CompareRunsInput(
+                    workspace_id=UUID(ws), baseline_task_id=UUID(left["id"]), candidate_task_id=UUID(right["id"]),
+                ))
+            assert not rest["comparable"] and not result.comparable and not result.metrics
+            assert reason in result.differences == rest["differences"]
+
+        assert_rejected("both attempts must have succeeded")
+        sim = get_local_argo_simulator()
+        sim.hold_in_phase = "Running"
+        assert asyncio.run(dispatch_pending_outbox_task()) == 2
+        store = get_object_storage()
+        for task, expected in ((left, 0), (right, 2)):
+            attempt = task["latest_attempt"]
+            state = sim.get_workflow(attempt["argo_namespace"], attempt["argo_workflow_name"])
+            assert state is not None
+            args = {p["name"]: p["value"] for p in state.manifest["spec"]["arguments"]["parameters"]}
+            sim._execute_pipeline(state, args)
+            prefix = args["output_prefix"].removeprefix(f"s3://{store.bucket}/").rstrip("/")
+            metrics_key, manifest_key = prefix + "/metrics.json", prefix + "/outputs_manifest.json"
+            metrics = json.loads(store.get_object(metrics_key)[0])
+            if expected == 0:
+                metrics["metrics"][0]["valid_sample_count"] = 0
+            else:
+                del metrics["metrics"][0]["valid_sample_count"]
+            data = json.dumps(metrics).encode()
+            manifest = json.loads(store.get_object(manifest_key)[0])
+            manifest["metrics_sha256"] = hashlib.sha256(data).hexdigest()
+            store.put_object(metrics_key, data, "application/json")
+            store.put_object(manifest_key, json.dumps(manifest).encode(), "application/json")
+            with get_session_factory(TEST_DATABASE_URL)() as db:
+                reconcile_evaluation_attempt(db, UUID(attempt["id"]))
+            report = client.get(f"{url}/{task['id']}/report", headers=admin).json()
+            assert report["attempt"]["status"] == "succeeded"
+            assert report["metrics"][0]["valid_sample_count"] == expected
+        assert_rejected("missing metrics or valid samples")
+        assert_rejected("valid sample counts differ")
+
+
 def test_dataset_answer_reacceptance_freezes_exports_and_evaluation_inputs() -> None:
     with TestClient(create_app()) as client:
         env = _setup_asr_eval_fixture(client)
@@ -1133,18 +1267,8 @@ def test_dataset_answer_reacceptance_freezes_exports_and_evaluation_inputs() -> 
         assert later.status_code == 200
         assert client.post(dataset + "/versions", headers=admin, json={"purpose": "test"}).status_code == 409
 
-        runner = client.post(base + "/runners", headers=admin, json={"name": "Acceptance runner"}).json()
-        rv_url = f"{base}/runners/{runner['id']}/versions"
-        rv = client.post(rv_url, headers=admin, json={
-            "template_id": env["asr_tpl_id"], "compatible_template_versions": [1],
-            "workflow_template_name": "asr-benchmark-v1", "workflow_template_spec": ASR_WORKFLOW_TEMPLATE_SPEC,
-        }).json()
-        assert client.post(f"{rv_url}/{rv['id']}/publish", headers=admin).status_code == 200
-        model = client.post(base + "/models", headers=admin, json={"name": "Acceptance model"}).json()
-        mv = client.post(f"{base}/models/{model['id']}/versions", headers=admin, json={
-            "version_label": "v1", "source_type": "container_image", "image_digest": PINNED_MODEL_IMG,
-        }).json()
-
+        runner_id, model_id = _publish_eval_inputs(client, base, admin, env["asr_tpl_id"])
+        task_ids: list[str] = []
         for version_id, expected, rid, digest in [
             (env["test_ver_id"], original, first["accepted_revision_id"], env["test_manifest_digest"]),
             (new["id"], final, revision_id, new["manifest_digest"]),
@@ -1163,13 +1287,49 @@ def test_dataset_answer_reacceptance_freezes_exports_and_evaluation_inputs() -> 
                 exported = {r["sample"]: r["answer"] for r in csv.DictReader(io.StringIO(archive.read(filename).decode()))}
                 assert exported[first["stable_sample_key"]] == expected["transcript"]
             run = client.post(base + "/evaluations", headers=admin, json={
-                "dataset_version_id": version_id, "model_version_id": mv["id"], "runner_version_id": rv["id"], "inputs": {},
+                "dataset_version_id": version_id, "model_version_id": model_id, "runner_version_id": runner_id, "inputs": {},
             })
             assert run.status_code == 201, run.text
             key = f"workspaces/{env['ws_id']}/evaluations/{run.json()['id']}/input.json"
             manifest = json.loads(get_object_storage().get_object(key)[0])
             sample = next(s for s in manifest["samples"] if s["sample_key"] == first["stable_sample_key"])
             assert (manifest["manifest_digest"], sample["annotation"], sample["accepted_revision_id"]) == (digest, expected, rid)
+            task_ids.append(run.json()["id"])
+            assert asyncio.run(dispatch_pending_outbox_task()) == 1
+            report = client.get(f"{base}/evaluations/{run.json()['id']}/report", headers=admin).json()
+            assert report["attempt"]["status"] == "succeeded"
+            prediction = next(p for p in report["predictions"] if p["stable_sample_key"] == first["stable_sample_key"])
+            assert (prediction["reference_payload"], prediction["accepted_revision_id"]) == (expected, rid)
+
+        comparison = client.get(base + "/evaluations/compare", headers=admin, params={
+            "left_run_id": task_ids[0], "right_run_id": task_ids[1],
+        }).json()
+        assert not comparison["comparable"] and any("manifest_digest" in d for d in comparison["differences"])
+
+        # Two clients retry the older version simultaneously. Only one attempt and job may be created.
+        path = f"{base}/evaluations/{task_ids[0]}"
+        start = Barrier(2, timeout=5)
+
+        def rerun() -> int:
+            start.wait()
+            return client.post(path + "/rerun", headers=admin).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(rerun) for _ in range(2)]
+            assert sorted(f.result() for f in futures) == [200, 409]
+        task = client.get(path, headers=admin).json()
+        assert [a["attempt_number"] for a in task["attempts"]] == [1, 2]
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            jobs = db.scalars(select(OutboxEvent).join(BackgroundJob).where(
+                BackgroundJob.subject_id == task["latest_attempt"]["id"],
+            )).all()
+            assert len(jobs) == 1
+        assert asyncio.run(dispatch_pending_outbox_task()) == 1
+        for attempt in task["attempts"]:
+            history = client.get(path + "/report", headers=admin, params={"attempt_id": attempt["id"]}).json()
+            assert history["attempt"]["status"] == "succeeded"
+            prediction = next(p for p in history["predictions"] if p["stable_sample_key"] == first["stable_sample_key"])
+            assert (prediction["reference_payload"], prediction["accepted_revision_id"]) == (original, first["accepted_revision_id"])
 
 
 def test_publication_waits_for_a_concurrent_first_draft_save() -> None:

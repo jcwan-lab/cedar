@@ -230,7 +230,7 @@ def _collect_and_validate_outputs(
                 value=float(m["value"]),
                 unit=str(m.get("unit") or ""),
                 direction=direction,
-                valid_sample_count=int(m.get("valid_sample_count") or len(parsed_predictions)),
+                valid_sample_count=m.get("valid_sample_count", len(parsed_predictions)),
                 calculator_version=str(m.get("calculator_version") or "1.0.0"),
             )
         )

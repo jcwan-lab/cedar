@@ -38,6 +38,8 @@ export const DATASET_ERROR_CODES = {
   TEMPLATE_MISMATCH: "datasets.template_mismatch",
   NOT_ACCEPTED: "datasets.not_accepted",
   SPLIT_OVERLAP: "datasets.split_overlap",
+  MEMBER_NOT_FOUND: "datasets.member_not_found",
+  DUPLICATE_SAMPLE_KEY: "datasets.duplicate_sample_key",
   EMPTY_MEMBERS: "datasets.empty_members",
   EXPORT_NOT_FOUND: "datasets.export_not_found",
   IMPORT_MAPPING_INVALID: "datasets.import_mapping_invalid",

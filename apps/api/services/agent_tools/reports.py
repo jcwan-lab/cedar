@@ -10,7 +10,7 @@ from apps.api.db.models.datasets import VersionMember
 from apps.api.db.models.evaluation import EvaluationMetric, EvaluationPrediction, EvaluationTask
 from apps.api.db.models.runner import WorkflowAttempt
 from apps.api.enums.access import ModuleKey
-from apps.api.enums.evaluation import MetricDirection
+from apps.api.enums.evaluation import EvaluationRunStatus, MetricDirection
 from apps.api.enums.runner import WorkflowTaskStatus
 from apps.api.schemas.agent_tools import CompareRunsInput, InspectAttemptInput, MetricDelta, ReportSummary, RunComparison
 from apps.api.schemas.evaluation import EvaluationMetricResponse
@@ -95,20 +95,12 @@ def compare_runs(db: Session, *, user_id: UUID, request: CompareRunsInput) -> Ru
     assert_workspace_module_access(db, user_id, ws, ModuleKey.EVALUATIONS)
     left = _evidence(db, user_id, ws, request.baseline_task_id)
     right = _evidence(db, user_id, ws, request.candidate_task_id)
-    checks = check_comparability(left.task, right.task, left.metrics, right.metrics)
-    reasons = checks.differences.copy()
-    if any(r.attempt.status != WorkflowTaskStatus.SUCCEEDED for r in (left, right)):
-        reasons.append("both attempts must have succeeded")
-    if left.truncated or right.truncated:
-        reasons.append("too many metrics to compare")
-    if not left.metrics or not right.metrics or any(m.valid_sample_count <= 0 for m in left.metrics + right.metrics):
-        reasons.append("missing metrics or valid samples")
-    if any(not r.task.request_snapshot.get(k) for r in (left, right) for k in ("manifest_digest", "runner_spec_digest")):
-        reasons.append("missing frozen inputs")
-    if not reasons and any(
-        a.valid_sample_count != b.valid_sample_count for a, b in zip(left.metrics, right.metrics, strict=True)
-    ):
-        reasons.append("valid sample counts differ")
+    checks = check_comparability(
+        left.task, right.task, left.metrics, right.metrics,
+        left_status=EvaluationRunStatus(left.attempt.status), right_status=EvaluationRunStatus(right.attempt.status),
+        truncated=left.truncated or right.truncated,
+    )
+    reasons = checks.differences
     return RunComparison(
         baseline_attempt_id=left.attempt.id, candidate_attempt_id=right.attempt.id,
         comparable=not reasons, differences=reasons, changed_inputs=checks.changed_inputs[:20],

@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from apps.api.db.serialization import CedarInputSchema, CedarSchema
 from apps.api.enums.datasets import (
@@ -159,6 +159,13 @@ class PublishDatasetVersionRequest(CedarInputSchema):
     split_seed: int | None = None
     selection_criteria: dict[str, Any] = Field(default_factory=dict)
     source_item_ids: list[UUID] | None = None
+
+    @field_validator("source_item_ids")
+    @classmethod
+    def unique_selection(cls, ids: list[UUID] | None) -> list[UUID] | None:
+        if ids is not None and len(ids) != len(set(ids)):
+            raise ValueError("Select each source item only once")
+        return ids
 
 
 class VersionMemberResponse(CedarSchema):

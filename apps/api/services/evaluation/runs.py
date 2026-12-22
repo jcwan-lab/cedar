@@ -13,7 +13,7 @@ from apps.api.core.errors import DatasetError, EvaluationError
 from apps.api.core.storage import get_object_storage
 from apps.api.db.models.datasets import Dataset, DatasetVersion, VersionMember
 from apps.api.db.models.dialogue import GraphRevision
-from apps.api.db.models.runner import Runner, RunnerVersion, WorkflowAttempt
+from apps.api.db.models.runner import Runner, RunnerVersion, WorkflowAttempt, WorkflowTask
 from apps.api.db.models.evaluation import (
     EvaluationTask,
     Model,
@@ -373,11 +373,17 @@ def rerun_evaluation(
         .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
         .join(RunnerVersion, RunnerVersion.id == EvaluationTask.runner_version_id)
         .where(EvaluationTask.id == run_id, EvaluationTask.workspace_id == workspace_id)
+        # Serialize the status check, attempt allocation and Outbox insert on the same task.
+        .with_for_update(of=WorkflowTask.__table__)
+        .execution_options(populate_existing=True)
     ).one_or_none()
     if row is None:
         raise EvaluationError(404, EvaluationErrorCode.RUN_NOT_FOUND, "Evaluation run not found")
     run, _ds_ver, ds, runner_ver = row
     assert_folder_access(db, workspace_id, actor_user_id, ds.folder_id)
+
+    if run.status not in {EvaluationRunStatus.SUCCEEDED, EvaluationRunStatus.FAILED, EvaluationRunStatus.CANCELLED}:
+        raise EvaluationError(409, EvaluationErrorCode.RUN_ACTIVE, "Wait for the current attempt to finish before rerunning")
 
     prev_max = db.scalar(
         select(func.max(WorkflowAttempt.attempt_number)).where(WorkflowAttempt.task_id == run.id)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Input, Tabs } from "@heroui/react";
 import { Activity, ArrowLeft, BarChart3, Box, Cpu, Download, ExternalLink, Play, Plus, RotateCcw, Square } from "lucide-react";
 import { CedarSelect } from "../../components/CedarSelect";
@@ -18,7 +18,7 @@ import {
   listRunners,
   rerunEvaluation,
 } from "../../core/api/evaluation";
-import type { Locale } from "../../core/enums";
+import { EVALUATION_RUN_STATUSES, type Locale } from "../../core/enums";
 import type { DatasetVersionListItem } from "../../core/types/datasets";
 import type {
   EvaluationCompareResult,
@@ -61,6 +61,21 @@ function statusChipColor(status: string): "success" | "danger" | "warning" | "ac
   return "default";
 }
 
+function canRerun(run: EvaluationRunSummary): boolean {
+  const { SUCCEEDED, FAILED, CANCELLED } = EVALUATION_RUN_STATUSES;
+  return run.status === SUCCEEDED || run.status === FAILED || run.status === CANCELLED;
+}
+
+function comparisonOption(run: EvaluationRunSummary) {
+  const snap = run.request_snapshot;
+  const version = snap.dataset_version_number == null ? run.dataset_version_id.slice(0, 8) : `v${snap.dataset_version_number}`;
+  const modelVersion = snap.model_version_label ?? run.model_version_id.slice(0, 8);
+  return {
+    value: run.id,
+    label: `${snap.dataset_name ?? "Dataset"} ${version} · ${snap.model_name ?? "Model"} ${modelVersion} · #${run.id.slice(0, 8)}`,
+  };
+}
+
 export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
   const isZh = locale === "zh-CN";
   const [testVersions, setTestVersions] = useState<DatasetVersionListItem[]>([]);
@@ -91,6 +106,23 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
   const [compareRightId, setCompareRightId] = useState("");
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareResult, setCompareResult] = useState<EvaluationCompareResult | null>(null);
+
+  const comparisonRequest = useRef(0);
+  const compareOptions = useMemo(
+    () => runs.filter(run => run.status === EVALUATION_RUN_STATUSES.SUCCEEDED).map(comparisonOption),
+    [runs],
+  );
+
+  function resetComparison() {
+    comparisonRequest.current += 1;
+    setCompareResult(null);
+    setCompareLoading(false);
+  }
+
+  function closeComparison() {
+    resetComparison();
+    setCompareOpen(false);
+  }
 
   async function refresh() {
     const [tv, r, m, ev, tpls] = await Promise.all([
@@ -142,6 +174,7 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
   }
 
   useEffect(() => {
+    closeComparison();
     void refresh();
   }, [workspaceId]);
 
@@ -217,10 +250,13 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
   }
 
   async function handleCompareRuns() {
-    if (!compareLeftId || !compareRightId) return;
+    if (!compareLeftId || !compareRightId || compareLeftId === compareRightId) return;
+    resetComparison();
+    const request = comparisonRequest.current;
     setError(null);
     setCompareLoading(true);
     const res = await compareEvaluationRunsApi(workspaceId, compareLeftId, compareRightId);
+    if (request !== comparisonRequest.current) return;
     setCompareLoading(false);
     if (!res.ok) {
       setError(res.error?.message ?? "Failed to compare evaluation runs");
@@ -309,7 +345,7 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
       header: isZh ? "操作 (Action)" : "Actions",
       align: "right",
       render: run => {
-        const isActive = ["queued", "submitted", "running", "collecting", "cancelling"].includes(run.status);
+        const isActive = !canRerun(run);
         return (
           <div className="flex items-center justify-end gap-1.5 flex-wrap">
             <Button
@@ -335,7 +371,7 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
             >
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
-            <Button size="sm" variant="ghost" onPress={() => void handleTriggerOrRerun(run)}>
+            <Button size="sm" variant="ghost" isDisabled={isActive && run.status !== "queued"} onPress={() => void handleTriggerOrRerun(run)}>
               {run.status === "queued" ? <Play className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
               {run.status === "queued" ? (isZh ? "触发" : "Run") : isZh ? "重跑" : "Rerun"}
             </Button>
@@ -461,7 +497,7 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
                 <ExternalLink className="h-3.5 w-3.5" />
                 {isZh ? "新标签页打开" : "New Tab"}
               </a>
-              <Button size="sm" variant="secondary" onPress={() => void handleTriggerOrRerun(currentRun)}>
+              <Button size="sm" variant="secondary" isDisabled={!canRerun(currentRun)} onPress={() => void handleTriggerOrRerun(currentRun)}>
                 <RotateCcw className="h-3.5 w-3.5" />
                 {isZh ? "重跑整条评估" : "Rerun"}
               </Button>
@@ -647,14 +683,14 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {runs.length >= 2 && (
+          {compareOptions.length >= 2 && (
             <Button
               variant="secondary"
               size="sm"
               onPress={() => {
-                setCompareLeftId(runs[0]?.id ?? "");
-                setCompareRightId(runs[1]?.id ?? "");
-                setCompareResult(null);
+                setCompareLeftId(compareOptions[0].value);
+                setCompareRightId(compareOptions[1].value);
+                resetComparison();
                 setCompareOpen(true);
               }}
             >
@@ -740,14 +776,14 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
         title={isZh ? "评估结果并排对比" : "Compare Evaluation Runs"}
         subtitle={
           isZh
-            ? "选择两次评估运行，自动校验基线一致性并并排展示指标变化。"
-            : "Select two runs to verify baseline compatibility and compare metrics side by side."
+            ? "选择两次成功的评估。仅在基线和有效样本数一致时展示指标变化。"
+            : "Select two successful runs. Deltas require matching baselines and valid sample counts."
         }
         maxWidthClass="max-w-3xl"
-        onClose={() => setCompareOpen(false)}
+        onClose={closeComparison}
         footer={
           <>
-            <Button variant="ghost" size="sm" onPress={() => setCompareOpen(false)}>
+            <Button variant="ghost" size="sm" onPress={closeComparison}>
               {isZh ? "关闭" : "Close"}
             </Button>
             <Button
@@ -768,12 +804,11 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
               <CedarSelect
                 size="sm"
                 className="w-full"
+                wrapLabels
                 value={compareLeftId}
-                onChange={setCompareLeftId}
-                options={runs.map(r => ({
-                  value: r.id,
-                  label: `${String(r.request_snapshot.model_name ?? r.id.slice(0, 8))} · ${String(r.request_snapshot.dataset_name ?? "")} (${r.status})`,
-                }))}
+                ariaLabel={isZh ? "基准运行" : "Baseline run"}
+                onChange={id => { resetComparison(); setCompareLeftId(id); }}
+                options={compareOptions}
               />
             </div>
             <div className="space-y-1">
@@ -781,12 +816,11 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
               <CedarSelect
                 size="sm"
                 className="w-full"
+                wrapLabels
                 value={compareRightId}
-                onChange={setCompareRightId}
-                options={runs.map(r => ({
-                  value: r.id,
-                  label: `${String(r.request_snapshot.model_name ?? r.id.slice(0, 8))} · ${String(r.request_snapshot.dataset_name ?? "")} (${r.status})`,
-                }))}
+                ariaLabel={isZh ? "对比运行" : "Candidate run"}
+                onChange={id => { resetComparison(); setCompareRightId(id); }}
+                options={compareOptions}
               />
             </div>
           </div>
@@ -805,8 +839,8 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
                     ? "两次评估使用相同的冻结测试集与 Runner 基线，指标可直接对比。"
                     : "Both runs share the exact same frozen test dataset and runner baseline."
                   : isZh
-                    ? `基线存在差异：${compareResult.differences.join("；")}`
-                    : `Baseline differences: ${compareResult.differences.join("; ")}`}
+                    ? `无法直接比较：${compareResult.differences.join("；")}`
+                    : `Not comparable: ${compareResult.differences.join("; ")}`}
               </div>
 
               <div className="overflow-x-auto rounded-xl border border-cedar-separator">
@@ -828,7 +862,7 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
                     ).map(metricName => {
                       const lm = compareResult.left.metrics.find(m => m.metric_key === metricName);
                       const rm = compareResult.right.metrics.find(m => m.metric_key === metricName);
-                      const delta = lm && rm ? rm.value - lm.value : null;
+                      const delta = compareResult.comparable && lm && rm ? rm.value - lm.value : null;
                       return (
                         <tr key={metricName} className="border-b border-cedar-separator last:border-b-0">
                           <td className="px-3 py-2 font-semibold text-cedar-ink">{metricName}</td>

@@ -48,6 +48,7 @@ export const EVALUATION_ERROR_CODES = {
   DATASET_NOT_TEST: "evaluations.dataset_not_test",
   TEMPLATE_INCOMPATIBLE: "evaluations.template_incompatible",
   INVALID_INPUTS: "evaluations.invalid_inputs",
+  RUN_ACTIVE: "evaluations.run_active",
   RUN_NOT_FOUND: "evaluations.run_not_found",
   ATTEMPT_NOT_FOUND: "evaluations.attempt_not_found",
   ACCESS_REVOKED: "evaluations.access_revoked",

@@ -73,6 +73,17 @@ def _trace_revision_chain(db: Session, revision_id: UUID) -> list[UUID]:
     return chain
 
 
+def find_dataset_version(db: Session, dataset: Dataset, version_id: UUID | None) -> DatasetVersion | None:
+    """Resolve a parent within the already authorized dataset, including for legacy rows."""
+    if version_id is None:
+        return None
+    return db.scalar(select(DatasetVersion).where(
+        DatasetVersion.id == version_id,
+        DatasetVersion.dataset_id == dataset.id,
+        DatasetVersion.workspace_id == dataset.workspace_id,
+    ))
+
+
 def load_visible_version(
     db: Session,
     *,
@@ -109,10 +120,11 @@ def get_dataset_version_lineage(
     all_versions = list(
         db.scalars(
             select(DatasetVersion)
-            .where(DatasetVersion.dataset_id == ds.id)
+            .where(DatasetVersion.dataset_id == ds.id, DatasetVersion.workspace_id == workspace_id)
             .order_by(DatasetVersion.version_number.asc())
         ).all()
     )
+    version_ids = {v.id for v in all_versions}
     derivation_chain: list[LineageVersionNode] = []
     for v in all_versions:
         cnt = db.scalar(select(func.count(VersionMember.id)).where(VersionMember.version_id == v.id)) or 0
@@ -122,7 +134,7 @@ def get_dataset_version_lineage(
                 version_number=v.version_number,
                 version_label=f"v{v.version_number}",
                 purpose=DatasetPurpose(v.purpose),
-                parent_version_id=v.parent_version_id,
+                parent_version_id=v.parent_version_id if v.parent_version_id in version_ids else None,
                 split_batch_id=v.split_batch_id,
                 manifest_digest=v.manifest_digest,
                 member_count=cnt,
@@ -230,7 +242,7 @@ def get_dataset_version_lineage(
         purpose=DatasetPurpose(version.purpose),
         manifest_digest=version.manifest_digest,
         split_batch_id=version.split_batch_id,
-        parent_version_id=version.parent_version_id,
+        parent_version_id=version.parent_version_id if version.parent_version_id in version_ids else None,
         derivation_chain=derivation_chain,
         upstream_sources=upstream_sources,
         downstream_exports=downstream_exports,
@@ -260,14 +272,13 @@ def list_dataset_version_members_with_diff(
     version, ds = row
     assert_folder_access(db, workspace_id, user_id, ds.folder_id)
 
-    base_version: DatasetVersion | None = None
-    if version.parent_version_id is not None:
-        base_version = db.get(DatasetVersion, version.parent_version_id)
+    base_version = find_dataset_version(db, ds, version.parent_version_id)
     if base_version is None:
         base_version = db.scalar(
             select(DatasetVersion)
             .where(
                 DatasetVersion.dataset_id == ds.id,
+                DatasetVersion.workspace_id == workspace_id,
                 DatasetVersion.version_number < version.version_number,
             )
             .order_by(DatasetVersion.version_number.desc())

@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 from typing import Any
 from unittest.mock import patch
+from uuid import UUID, uuid4
 import zipfile
 
 import pytest
@@ -16,6 +17,7 @@ from sqlalchemy import func, select, text
 
 from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
+from apps.api.db.models.datasets import DatasetVersion
 from apps.api.db.models.workflow import SourceItem
 from apps.api.db.session import get_engine, get_session_factory
 from apps.api.main import create_app
@@ -330,6 +332,78 @@ def test_a2_folder_inheritance_isolation_cycle_and_revoke() -> None:
         assert revoked.status_code == 200
         assert client.get(f"/api/workspaces/{ws_id}/datasets", headers=alice_h).json() == {"total": 0, "items": []}
         assert client.get(f"/api/workspaces/{ws_id}/datasets/{ds_pub['id']}", headers=alice_h).status_code == 404
+
+
+def test_regression_and_publication_are_atomic_across_batches_and_datasets() -> None:
+    with TestClient(create_app()) as client:
+        env = _bootstrap_workspace_and_users(client)
+        ws, admin = env["ws_id"], env["admin_headers"]
+        base = f"/api/workspaces/{ws}"
+        schema = {"type": "object", "properties": {"text": {"type": "string"}}}
+        template, version = _create_published_template(client, ws, admin, "Keys", schema, schema)
+        folder = client.post(base + "/dataset-folders", headers=admin, json={"name": "Root"}).json()
+
+        def dataset(name: str) -> str:
+            response = client.post(base + "/datasets", headers=admin, json={
+                "folder_id": folder["id"], "template_id": template, "name": name,
+            })
+            assert response.status_code == 201
+            return base + "/datasets/" + response.json()["id"]
+
+        def ingest(name: str, keys: list[str]) -> dict[str, str]:
+            batch = _setup_batch_with_review(client, ws, admin, env["admin_id"], version, name)
+            response = client.post(f"{base}/batches/{batch['batch_id']}/samples", headers=admin, json={
+                "samples": [{"stable_sample_key": key, "input_payload": {"text": key}} for key in keys],
+            })
+            assert response.status_code == 201
+            return _annotate_and_accept_all(client, ws, admin, batch, {k: {"text": name} for k in keys}, name)
+
+        first, second = dataset("First"), dataset("Second")
+        a = ingest("batch-a", ["shared"])
+        b = ingest("batch-b", ["shared", "unique"])
+        collision = client.post(first + "/regress", headers=admin, json={
+            "accepted_revision_ids": [a["shared"], b["shared"]], "idempotency_key": "same-request",
+        })
+        assert collision.status_code == 409
+        assert client.get(first + "/items", headers=admin).json() == []
+        for path in (first, second):
+            result = client.post(path + "/regress", headers=admin, json={
+                "accepted_revision_ids": [a["shared"], a["shared"]], "idempotency_key": str(uuid4()),
+            })
+            assert result.status_code == 200 and len(result.json()) == 1
+        item_id = result.json()[0]["source_item_id"]
+        conflict = client.post(first + "/regress", headers=admin, json={
+            "accepted_revision_ids": [b["unique"], b["shared"]], "idempotency_key": "conflict",
+        })
+        assert conflict.status_code == 409
+        assert conflict.json()["details"] == [{"stable_sample_key": "shared"}]
+        assert len(client.get(first + "/items", headers=admin).json()) == 1
+
+        foreign = client.post(second + "/versions", headers=admin, json={"purpose": "test"}).json()["id"]
+        for parent_id in [foreign, str(uuid4())]:
+            result = client.post(first + "/versions", headers=admin, json={
+                "purpose": "test", "parent_version_id": parent_id,
+            })
+            assert result.status_code == 404 and result.json()["code"] == "datasets.version_not_found"
+        missing = str(uuid4())
+        for selection in ([item_id, missing], [missing], [item_id, item_id], []):
+            result = client.post(first + "/versions", headers=admin, json={
+                "purpose": "test", "source_item_ids": selection,
+            })
+            assert result.status_code == 422
+            if missing in selection:
+                assert result.json()["details"] == [{"source_item_id": missing}]
+
+        published = client.post(first + "/versions", headers=admin, json={"purpose": "test"}).json()
+        assert published["version_number"] == published["member_count"] == 1
+        # A legacy invalid pointer must not leak a sibling's ID or feed the version diff.
+        with get_session_factory(TEST_DATABASE_URL).begin() as db:
+            db.get_one(DatasetVersion, UUID(published["id"])).parent_version_id = UUID(foreign)
+        url = base + "/datasets/versions/" + published["id"]
+        for suffix in ("", "/lineage", "/members"):
+            response = client.get(url + suffix, headers=admin)
+            assert response.status_code == 200 and foreign not in response.text
+        assert response.json()["counts"]["added"] == 1
 
 
 def test_d1_d2_d3_regression_three_layer_hash_derivation_and_split_overlap() -> None:

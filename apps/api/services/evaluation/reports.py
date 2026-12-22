@@ -16,7 +16,7 @@ from apps.api.db.models.evaluation import (
     EvaluationPrediction,
     EvaluationTask,
 )
-from apps.api.enums.evaluation import EvaluationErrorCode, MetricDirection
+from apps.api.enums.evaluation import EvaluationErrorCode, EvaluationRunStatus, MetricDirection
 from apps.api.schemas.evaluation import (
     EvaluationAttemptResponse,
     EvaluationCompareResponse,
@@ -195,8 +195,22 @@ def check_comparability(
     right: EvaluationTask | EvaluationRunResponse,
     left_metrics: list[EvaluationMetricResponse],
     right_metrics: list[EvaluationMetricResponse],
+    *,
+    left_status: EvaluationRunStatus,
+    right_status: EvaluationRunStatus,
+    truncated: bool = False,
 ) -> ComparisonChecks:
     diffs: list[str] = []
+    if left.id == right.id:
+        diffs.append("choose two different tasks")
+    if left_status != EvaluationRunStatus.SUCCEEDED or right_status != EvaluationRunStatus.SUCCEEDED:
+        diffs.append("both attempts must have succeeded")
+    if truncated:
+        diffs.append("too many metrics to compare")
+    if not left_metrics or not right_metrics or any(m.valid_sample_count <= 0 for m in left_metrics + right_metrics):
+        diffs.append("missing metrics or valid samples")
+    if any(not run.request_snapshot.get(key) for run in (left, right) for key in ("manifest_digest", "runner_spec_digest")):
+        diffs.append("missing frozen inputs")
     if left.request_snapshot.get("manifest_digest") != right.request_snapshot.get("manifest_digest"):
         diffs.append("manifest_digest differs (different test dataset version or content)")
     if left.request_snapshot.get("runner_spec_digest") != right.request_snapshot.get("runner_spec_digest"):
@@ -214,6 +228,10 @@ def check_comparability(
         (m.metric_key, m.direction, m.unit, m.calculator_version) for m in right_metrics
     }:
         diffs.append("metric definitions differ")
+    elif {m.metric_key: m.valid_sample_count for m in left_metrics} != {
+        m.metric_key: m.valid_sample_count for m in right_metrics
+    }:
+        diffs.append("valid sample counts differ")
 
     return ComparisonChecks(diffs, changed_inputs)
 
@@ -229,7 +247,10 @@ def compare_evaluation_runs(
     left = get_evaluation_report(db, workspace_id=workspace_id, user_id=user_id, run_id=left_run_id)
     right = get_evaluation_report(db, workspace_id=workspace_id, user_id=user_id, run_id=right_run_id)
 
-    checks = check_comparability(left.run, right.run, left.metrics, right.metrics)
+    checks = check_comparability(
+        left.run, right.run, left.metrics, right.metrics,
+        left_status=left.attempt.status, right_status=right.attempt.status,
+    )
     return EvaluationCompareResponse(
         comparable=not checks.differences,
         differences=checks.differences,

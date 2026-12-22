@@ -241,6 +241,7 @@ def validate_evaluation_outputs(
                 }
             )
         else:
+            metric_keys: set[str] = set()
             for item in metrics_list:
                 if not isinstance(item, dict) or "metric_key" not in item or "value" not in item:
                     alerts.append(
@@ -249,6 +250,29 @@ def validate_evaluation_outputs(
                             "sample_key": None,
                             "params": {},
                             "message": "Each metric entry requires 'metric_key' and 'value'",
+                        }
+                    )
+                    continue
+                key = item["metric_key"]
+                if not isinstance(key, str) or not key.strip() or len(key) > 128 or key in metric_keys:
+                    alerts.append(
+                        {
+                            "code": "eval.alert.metric_malformed",
+                            "sample_key": None,
+                            "params": {},
+                            "message": "metric_key must be a unique, non-empty string of at most 128 characters",
+                        }
+                    )
+                    continue
+                metric_keys.add(key)
+                count = item.get("valid_sample_count", len(expected_sample_keys))
+                if type(count) is not int or not 0 <= count <= len(expected_sample_keys):
+                    alerts.append(
+                        {
+                            "code": "eval.alert.metric_malformed",
+                            "sample_key": None,
+                            "params": {},
+                            "message": "valid_sample_count must be an integer between zero and the frozen sample count",
                         }
                     )
                     continue

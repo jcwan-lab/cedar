@@ -3,7 +3,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from apps.api.db.models.datasets import DatasetVersion, VersionMember
+from apps.api.db.models.datasets import VersionMember
 from apps.api.db.models.templates import Batch, Project
 from apps.api.db.models.workflow import AnnotationRevision, SourceItem
 from apps.api.enums.access import ModuleKey
@@ -13,7 +13,7 @@ from apps.api.schemas.agent_tools import (
 )
 from apps.api.services.access import assert_workspace_module_access, list_user_workspaces
 from apps.api.services.agent_tools.permissions import has_module
-from apps.api.services.datasets.lineage import load_visible_version
+from apps.api.services.datasets.lineage import find_dataset_version, load_visible_version
 
 
 def list_workspaces(db: Session, *, user_id: UUID, request: PageInput) -> WorkspaceList:
@@ -31,12 +31,7 @@ def trace_version(db: Session, *, user_id: UUID, request: TraceVersionInput) -> 
     ws = request.workspace_id
     assert_workspace_module_access(db, user_id, ws, ModuleKey.DATASETS)
     version, dataset = load_visible_version(db, workspace_id=ws, user_id=user_id, version_id=request.version_id)
-    parent = None
-    if version.parent_version_id:
-        parent = db.scalar(select(DatasetVersion.id).where(
-            DatasetVersion.id == version.parent_version_id,
-            DatasetVersion.workspace_id == ws, DatasetVersion.dataset_id == dataset.id,
-        ))
+    parent = find_dataset_version(db, dataset, version.parent_version_id)
     members = VersionMember.version_id == version.id
     count = db.scalar(select(func.count(VersionMember.id)).where(members)) or 0
     sources = None
@@ -56,5 +51,5 @@ def trace_version(db: Session, *, user_id: UUID, request: TraceVersionInput) -> 
     return VersionTrace(
         dataset_id=dataset.id, dataset_name=dataset.name, version_id=version.id,
         version_number=version.version_number, purpose=DatasetPurpose(version.purpose),
-        parent_version_id=parent, member_count=count, sources=sources,
+        parent_version_id=parent.id if parent else None, member_count=count, sources=sources,
     )

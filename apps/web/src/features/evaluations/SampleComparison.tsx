@@ -53,9 +53,9 @@ export function SampleComparison({ result, workspaceId, locale }: {
     const a = new Map(left.predictions.map(p => [p.stable_sample_key, p]));
     const b = new Map(right.predictions.map(p => [p.stable_sample_key, p]));
     return [...new Set([...a.keys(), ...b.keys()])].sort().map(key => ({
-      key, a: a.get(key), b: b.get(key), change: compareScore(a.get(key), b.get(key), metric, higher),
+      key, a: a.get(key), b: b.get(key), change: result.comparable ? compareScore(a.get(key), b.get(key), metric, higher) : "unscored" as const,
     })).filter(row => filter === "all" || row.change === filter);
-  }, [left.predictions, right.predictions, metric, higher, filter]);
+  }, [left.predictions, right.predictions, metric, higher, filter, result.comparable]);
   const current = rows.find(r => r.key === selected);
   return <section className="space-y-3">
     {result.changed_inputs.map(k => <p key={k}><strong>{k}</strong> {JSON.stringify(left.run.inputs[k]) ?? "—"} → {JSON.stringify(right.run.inputs[k]) ?? "—"}</p>)}
@@ -64,12 +64,12 @@ export function SampleComparison({ result, workspaceId, locale }: {
       <select aria-label={zh ? "指标" : "Metric"} value={metric} onChange={e => { setMetric(e.target.value); setPage(0); }}>
         {metrics.map(m => <option key={m.metric_key}>{m.metric_key}</option>)}
       </select>
-      <select aria-label={zh ? "变化" : "Change"} value={filter} onChange={e => { setFilter(e.target.value); setPage(0); }}>
+      {result.comparable && <select aria-label={zh ? "变化" : "Change"} value={filter} onChange={e => { setFilter(e.target.value); setPage(0); }}>
         {Object.entries(labels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-      </select>
+      </select>}
     </div>
     <ul>{rows.slice(page * 20, page * 20 + 20).map(row => <li key={row.key}><button type="button" className="w-full flex justify-between py-1 text-left"
-      onClick={() => setSelected(row.key)}><span className="underline">{row.key}</span><span>{labels[row.change]}</span></button></li>)}</ul>
+      onClick={() => setSelected(row.key)}><span className="underline">{row.key}</span>{result.comparable && <span>{labels[row.change]}</span>}</button></li>)}</ul>
     {rows.length === 0 && <p>{zh ? "没有匹配的样本" : "No matching samples"}</p>}
     {rows.length > 20 && <div className="flex gap-3">
       <button disabled={!page} onClick={() => setPage(page - 1)}>{zh ? "上一页" : "Previous"}</button>

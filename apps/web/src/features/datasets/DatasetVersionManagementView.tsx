@@ -9,28 +9,36 @@ import {
   Eye,
   GitBranch,
   GitCommitHorizontal,
+  Pencil,
   Plus,
   Search,
 } from "lucide-react";
 import { CedarSelect } from "../../components/CedarSelect";
-import { fetchDatasetVersionMembers } from "../../core/api/datasets";
+import { fetchDatasetItems, fetchDatasetVersionMembers } from "../../core/api/datasets";
 import type { DatasetPurpose, Locale } from "../../core/enums";
 import type {
+  DatasetItemDetail,
   DatasetSummary,
   DatasetVersionListItem,
   DatasetVersionMembersPage,
   MemberDiffStatus,
   VersionMemberDiffItem,
 } from "../../core/types/datasets";
+import type { TemplateItem } from "../../core/types/templates";
+import { DatasetItemCanvasView } from "./DatasetItemCanvasView";
 import { DatasetItemDetailModal } from "./DatasetItemDetailModal";
+
+const DRAFT_NODE_ID = "__draft__";
 
 interface DatasetVersionManagementViewProps {
   workspaceId: string;
   dataset: DatasetSummary;
   versions: DatasetVersionListItem[];
+  templates: TemplateItem[];
   initialVersionId?: string | null;
   locale: Locale;
   onBack: () => void;
+  onDeriveDraft?: (datasetId: string) => Promise<void>;
   onPublishVersion: (datasetId: string, purpose: DatasetPurpose) => Promise<void>;
   onExportVersion: (version: DatasetVersionListItem) => void;
 }
@@ -47,9 +55,11 @@ export function DatasetVersionManagementView({
   workspaceId,
   dataset,
   versions,
+  templates,
   initialVersionId = null,
   locale,
   onBack,
+  onDeriveDraft,
   onPublishVersion,
   onExportVersion,
 }: DatasetVersionManagementViewProps) {
@@ -63,36 +73,69 @@ export function DatasetVersionManagementView({
     [versions, dataset.id],
   );
 
+  const hasDraft = dataset.has_draft || datasetVersions.length === 0;
   const headVersion = datasetVersions[0] ?? null;
   const [selectedVersionId, setSelectedVersionId] = useState<string>(
     initialVersionId && datasetVersions.some(v => v.id === initialVersionId)
       ? initialVersionId
-      : (headVersion?.id ?? ""),
+      : hasDraft && !headVersion
+        ? DRAFT_NODE_ID
+        : (headVersion?.id ?? (hasDraft ? DRAFT_NODE_ID : "")),
   );
   const [search, setSearch] = useState("");
   const [diffFilter, setDiffFilter] = useState<DiffFilter>("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [pageData, setPageData] = useState<DatasetVersionMembersPage | null>(null);
+  const [draftItems, setDraftItems] = useState<DatasetItemDetail[]>([]);
+  const [draftLoading, setDraftLoading] = useState(false);
+  const [editingDraftItem, setEditingDraftItem] = useState<DatasetItemDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedDigest, setCopiedDigest] = useState(false);
   const [detailItem, setDetailItem] = useState<VersionMemberDiffItem | null>(null);
 
   useEffect(() => {
-    if (!selectedVersionId && headVersion) {
-      setSelectedVersionId(headVersion.id);
-    } else if (selectedVersionId && !datasetVersions.some(v => v.id === selectedVersionId)) {
-      setSelectedVersionId(headVersion?.id ?? "");
+    if (selectedVersionId === DRAFT_NODE_ID) {
+      if (!hasDraft && headVersion) {
+        setSelectedVersionId(headVersion.id);
+      }
+      return;
     }
-  }, [datasetVersions, headVersion, selectedVersionId]);
+    if (!selectedVersionId) {
+      if (headVersion) setSelectedVersionId(headVersion.id);
+      else if (hasDraft) setSelectedVersionId(DRAFT_NODE_ID);
+    } else if (!datasetVersions.some(v => v.id === selectedVersionId)) {
+      setSelectedVersionId(headVersion?.id ?? (hasDraft ? DRAFT_NODE_ID : ""));
+    }
+  }, [datasetVersions, headVersion, hasDraft, selectedVersionId]);
+
+  const isDraftSelected = selectedVersionId === DRAFT_NODE_ID && hasDraft;
 
   const selectedVersion = useMemo(
-    () => datasetVersions.find(v => v.id === selectedVersionId) ?? headVersion,
-    [datasetVersions, selectedVersionId, headVersion],
+    () => (isDraftSelected ? null : (datasetVersions.find(v => v.id === selectedVersionId) ?? headVersion)),
+    [isDraftSelected, datasetVersions, selectedVersionId, headVersion],
   );
 
+  const loadDraftItems = useCallback(async () => {
+    if (!hasDraft) {
+      setDraftItems([]);
+      return;
+    }
+    setDraftLoading(true);
+    setError(null);
+    const res = await fetchDatasetItems(workspaceId, dataset.id, null);
+    setDraftLoading(false);
+    if (res.ok) setDraftItems(res.data);
+    else setError(res.error?.message ?? "Failed to load draft items");
+  }, [workspaceId, dataset.id, hasDraft]);
+
   const loadMembers = useCallback(async () => {
+    if (isDraftSelected) {
+      setPageData(null);
+      await loadDraftItems();
+      return;
+    }
     if (!selectedVersion) {
       setPageData(null);
       return;
@@ -108,13 +151,46 @@ export function DatasetVersionManagementView({
     setLoading(false);
     if (res.ok) setPageData(res.data);
     else setError(res.error?.message ?? "Failed to load version members");
-  }, [workspaceId, selectedVersion, search, diffFilter, page, pageSize]);
+  }, [isDraftSelected, loadDraftItems, workspaceId, selectedVersion, search, diffFilter, page, pageSize]);
 
   useEffect(() => {
     void loadMembers();
   }, [loadMembers]);
 
   const totalPages = Math.max(1, Math.ceil((pageData?.total ?? 0) / pageSize));
+  const filteredDraftItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return draftItems;
+    return draftItems.filter(
+      item =>
+        item.stable_sample_key.toLowerCase().includes(q) ||
+        item.source_item_id.toLowerCase().includes(q),
+    );
+  }, [draftItems, search]);
+
+  // Inline Draft Item Editor (protected by cross-tab mutex + server row lock & CAS)
+  if (editingDraftItem) {
+    const tpl = templates.find(t => t.id === dataset.template_id) ?? null;
+    return (
+      <DatasetItemCanvasView
+        workspaceId={workspaceId}
+        dataset={dataset}
+        versionId={null}
+        item={editingDraftItem}
+        template={tpl}
+        locale={locale}
+        editorSource={isZh ? "版本管理页草稿编辑器" : "Version Management Draft Editor"}
+        onBack={() => {
+          setEditingDraftItem(null);
+          void loadDraftItems();
+        }}
+        onItemUpdated={updated => {
+          setEditingDraftItem(updated);
+          setDraftItems(prev => prev.map(i => (i.source_item_id === updated.source_item_id ? updated : i)));
+        }}
+      />
+    );
+  }
 
   // Full-Page Item Details & Lineage Compare View
   if (detailItem) {
@@ -153,6 +229,25 @@ export function DatasetVersionManagementView({
         </div>
 
         <div className="flex items-center gap-2">
+          {onDeriveDraft && !dataset.has_draft && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={async () => {
+                await onDeriveDraft(dataset.id);
+                setSelectedVersionId(DRAFT_NODE_ID);
+                setSearch("");
+              }}
+            >
+              <GitBranch className="h-3.5 w-3.5" />
+              {isZh ? "派生草稿版本" : "Derive Draft"}
+            </Button>
+          )}
+          {dataset.has_draft && datasetVersions.length > 0 && (
+            <Chip size="sm" variant="soft" color="warning">
+              {isZh ? "草稿版本已派生" : "Draft Active"}
+            </Chip>
+          )}
           <Button size="sm" variant="secondary" onPress={() => void onPublishVersion(dataset.id, "train")}>
             <Plus className="h-3.5 w-3.5" />
             {isZh ? "发布新训练集版本" : "Publish Train Version"}
@@ -208,7 +303,7 @@ export function DatasetVersionManagementView({
             </Chip>
           </div>
 
-          {datasetVersions.length === 0 ? (
+          {!hasDraft && datasetVersions.length === 0 ? (
             <div className="rounded-xl border border-dashed border-cedar-border bg-cedar-bg p-4 text-center text-xs text-cedar-muted">
               {isZh
                 ? "尚未发布冻结版本，请点击右上角发布首个版本。"
@@ -216,8 +311,39 @@ export function DatasetVersionManagementView({
             </div>
           ) : (
             <div className="relative pl-4 space-y-2.5 before:absolute before:left-[7px] before:top-3 before:bottom-3 before:w-px before:bg-cedar-border">
+              {hasDraft && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedVersionId(DRAFT_NODE_ID);
+                    setSearch("");
+                  }}
+                  className={`relative block w-full rounded-xl border p-3 text-left transition-all ${
+                    isDraftSelected
+                      ? "border-amber-400 bg-amber-50/90 shadow-xs"
+                      : "border-amber-200/80 bg-cedar-surface hover:border-amber-300 hover:bg-amber-50/40"
+                  }`}
+                >
+                  <span
+                    className={`absolute -left-[13px] top-4 h-2.5 w-2.5 rounded-full border-2 ${
+                      isDraftSelected
+                        ? "border-amber-500 bg-amber-500"
+                        : "border-amber-400 bg-cedar-surface"
+                    }`}
+                  />
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-bold text-amber-900">DRAFT</span>
+                    <Chip size="sm" variant="soft" color="warning">
+                      {isZh ? "可编辑" : "EDITABLE"}
+                    </Chip>
+                  </div>
+                  <div className="mt-1 text-[11px] text-cedar-muted">
+                    {isZh ? `工作区草稿 · ${dataset.member_count} 条样本` : `WORKING DRAFT · ${dataset.member_count} members`}
+                  </div>
+                </button>
+              )}
               {datasetVersions.map((ver, idx) => {
-                const isSelected = ver.id === selectedVersion?.id;
+                const isSelected = !isDraftSelected && ver.id === selectedVersion?.id;
                 const isHead = idx === 0;
                 return (
                   <button
@@ -265,9 +391,104 @@ export function DatasetVersionManagementView({
           )}
         </aside>
 
-        {/* Right: Version Header + Data Items Diff List */}
+        {/* Right: Draft Workspace OR Version Header + Data Items Diff List */}
         <section className="lg:col-span-9 space-y-4">
-          {selectedVersion && pageData ? (
+          {isDraftSelected ? (
+            <>
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-base font-bold text-cedar-ink">
+                      {isZh ? "工作区草稿 (Working Draft)" : "Working Draft"}
+                    </span>
+                    <Chip size="sm" variant="soft" color="warning">
+                      DRAFT · EDITABLE
+                    </Chip>
+                    <span className="text-xs text-cedar-muted">
+                      {draftItems.length || dataset.member_count} {isZh ? "条样本" : "members"}
+                    </span>
+                  </div>
+                  <div className="text-xs text-amber-800">
+                    {isZh
+                      ? "支持在此直接修改草稿样本（已启用跨标签页互斥锁与服务端乐观锁保护）"
+                      : "Edit draft items inline here (protected by cross-tab mutex & server CAS lock)"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-cedar-border bg-cedar-surface p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-sm font-semibold text-cedar-ink">
+                    {isZh ? "草稿样本列表（点击可在当前界面编辑）" : "Draft Data Items (Edit inline)"}
+                  </div>
+                  <div className="relative w-full sm:w-72">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cedar-subtle" />
+                    <Input
+                      value={search}
+                      onChange={e => setSearch(e.target.value)}
+                      placeholder={isZh ? "搜索样本 Key..." : "Search sample key..."}
+                      className="w-full pl-8"
+                    />
+                  </div>
+                </div>
+
+                {error && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+                    {error}
+                  </div>
+                )}
+
+                {draftLoading ? (
+                  <div className="py-10 text-center text-xs text-cedar-muted">
+                    {isZh ? "正在加载草稿样本…" : "Loading draft items…"}
+                  </div>
+                ) : filteredDraftItems.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-cedar-border bg-cedar-bg py-10 text-center text-xs text-cedar-muted">
+                    {isZh ? "暂无匹配的草稿样本" : "No matching draft items"}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {filteredDraftItems.map(item => (
+                      <div
+                        key={item.source_item_id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cedar-separator bg-cedar-surface px-4 py-3 transition-colors hover:border-amber-300 hover:bg-amber-50/20"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-cedar-ink">
+                              {item.stable_sample_key}
+                            </span>
+                            <Chip size="sm" variant="soft" color={item.draft_version > 0 ? "warning" : "default"}>
+                              {item.draft_version > 0 ? `draft v${item.draft_version}` : isZh ? "未修改" : "Clean"}
+                            </Chip>
+                            <span className="text-[11px] text-cedar-subtle">
+                              Item {item.source_item_id.slice(0, 8)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <Button size="sm" variant="primary" onPress={() => setEditingDraftItem(item)}>
+                            <Pencil className="h-3.5 w-3.5" />
+                            {isZh ? "在当前页编辑" : "Edit Draft"}
+                          </Button>
+                          <a
+                            href={`/datasets?datasetId=${encodeURIComponent(dataset.id)}&itemId=${encodeURIComponent(item.source_item_id)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-cedar-border bg-cedar-surface px-2.5 py-1.5 text-xs font-medium text-cedar-muted transition-colors hover:border-cedar-primary hover:text-cedar-primary"
+                            title={isZh ? "在新标签页打开" : "Open in new tab"}
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : selectedVersion && pageData ? (
             <>
               {/* Version Metadata Card */}
               <div className="rounded-2xl border border-cedar-border bg-cedar-surface p-4 space-y-3">

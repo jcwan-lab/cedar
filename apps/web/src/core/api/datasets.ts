@@ -74,6 +74,15 @@ export function updateDatasetApi(
   });
 }
 
+export function deriveDatasetDraftApi(
+  workspaceId: string,
+  datasetId: string,
+): Promise<ApiResult<DatasetSummary>> {
+  return apiRequest<DatasetSummary>(`/api/workspaces/${workspaceId}/datasets/${datasetId}/derive-draft`, {
+    method: "POST",
+  });
+}
+
 export function grantFolderMemberApi(
   workspaceId: string,
   folderId: string,

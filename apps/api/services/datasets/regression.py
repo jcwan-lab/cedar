@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from apps.api.core.errors import DatasetError, TemplateError, WorkflowError
@@ -43,6 +43,24 @@ from packages.contracts.datasets import (
 )
 
 
+def _dataset_has_draft(db: Session, ds: Dataset) -> bool:
+    """Return True if the dataset has no published versions yet OR has an explicitly derived working draft."""
+    version_count = db.scalar(select(func.count(DatasetVersion.id)).where(DatasetVersion.dataset_id == ds.id)) or 0
+    if version_count == 0:
+        return True
+    open_draft = db.scalar(
+        select(DraftHead.id)
+        .where(
+            DraftHead.workspace_id == ds.workspace_id,
+            DraftHead.module == DraftModule.DATASET.value,
+            DraftHead.entity_id == f"{ds.id}:__working_draft__",
+            DraftHead.is_closed.is_(False),
+        )
+        .limit(1)
+    )
+    return open_draft is not None
+
+
 def _to_dataset_response(db: Session, ds: Dataset) -> DatasetResponse:
     count = db.scalar(select(func.count(DatasetMember.id)).where(DatasetMember.dataset_id == ds.id)) or 0
     return DatasetResponse(
@@ -54,6 +72,7 @@ def _to_dataset_response(db: Session, ds: Dataset) -> DatasetResponse:
         description=ds.description,
         language=ds.language,
         member_count=count,
+        has_draft=_dataset_has_draft(db, ds),
         created_at=ds.created_at,
     )
 
@@ -94,6 +113,40 @@ def create_dataset(
     )
     db.add(ds)
     db.commit()
+    return _to_dataset_response(db, ds)
+
+
+def derive_dataset_draft(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+) -> DatasetResponse:
+    """Explicitly open or reuse a Working Draft for a dataset (triggered from Version Management)."""
+    ds = lock_dataset(db, workspace_id, user_id, dataset_id)
+    if not _dataset_has_draft(db, ds):
+        key = DraftKey(
+            workspace_id=workspace_id,
+            module=DraftModule.DATASET,
+            entity_id=f"{ds.id}:__working_draft__",
+            baseline_ref="working_draft",
+        )
+        previous = load_draft(db, key)
+        if previous is not None:
+            head = db.get(DraftHead, previous.draft_id)
+            if head is not None:
+                head.is_closed = False
+        else:
+            save_draft(
+                db,
+                key=key,
+                payload={"derived": True},
+                expected_version=0,
+                actor_user_id=user_id,
+                request_id=f"derive-draft-{ds.id}-v1",
+            )
+        db.commit()
     return _to_dataset_response(db, ds)
 
 
@@ -480,6 +533,18 @@ def publish_dataset_version(
                 sample_digest=sample_digest,
             )
         )
+
+    # Close the dataset-level working-draft sentinel now that a frozen version is published
+    db.execute(
+        update(DraftHead)
+        .where(
+            DraftHead.workspace_id == workspace_id,
+            DraftHead.module == DraftModule.DATASET.value,
+            DraftHead.entity_id == f"{ds.id}:__working_draft__",
+            DraftHead.is_closed.is_(False),
+        )
+        .values(is_closed=True)
+    )
 
     db.commit()
     return DatasetVersionResponse(

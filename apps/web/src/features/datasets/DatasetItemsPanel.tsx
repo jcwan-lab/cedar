@@ -8,7 +8,7 @@ interface Props {
   datasetId: string;
   version: DatasetVersionListItem | null;
   isZh: boolean;
-  onSwitchToDraft: () => void;
+  onSwitchToDraft?: () => void;
   onExport?: () => void;
 }
 
@@ -36,7 +36,7 @@ export function DatasetItemsPanel({ workspaceId, datasetId, version, isZh, onSwi
       <strong>{version?.version_label ?? (isZh ? "工作草稿" : "Working draft")}</strong>
       <span>{data.total} {isZh ? "条样本" : "samples"}</span>
       {onExport && <Button size="sm" onPress={onExport}>{isZh ? "导出此版本" : "Export version"}</Button>}
-      {version && <Button size="sm" onPress={onSwitchToDraft}>{isZh ? "切回草稿" : "Switch to draft"}</Button>}
+      {version && onSwitchToDraft && <Button size="sm" onPress={onSwitchToDraft}>{isZh ? "切回草稿" : "Switch to draft"}</Button>}
     </div>
     <ul className="divide-y divide-cedar-separator">{data.items.map(item => {
       const params = new URLSearchParams({ datasetId, itemId: item.source_item_id });

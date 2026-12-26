@@ -32,6 +32,7 @@ from apps.api.schemas.workflow import DraftSnapshotResponse
 from apps.api.services.access import AuthenticatedContext, assert_workspace_module_access
 from apps.api.services.datasets import (
     create_dataset,
+    derive_dataset_draft,
     get_dataset,
     get_dataset_item_lineage,
     get_dataset_version,
@@ -246,6 +247,22 @@ def get_item_lineage(
         user_id=auth.user.id,
         dataset_id=dataset_id,
         source_item_id=source_item_id,
+    )
+
+
+@router.post("/{dataset_id}/derive-draft", response_model=DatasetResponse)
+def post_derive_dataset_draft(
+    workspace_id: UUID,
+    dataset_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DatasetResponse:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.DATASETS)
+    return derive_dataset_draft(
+        db,
+        workspace_id=workspace_id,
+        user_id=auth.user.id,
+        dataset_id=dataset_id,
     )
 
 

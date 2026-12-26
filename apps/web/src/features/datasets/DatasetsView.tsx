@@ -38,6 +38,7 @@ import {
   createDatasetApi,
   createDatasetFolder,
   createExportApi,
+  deriveDatasetDraftApi,
   fetchDatasetFolders,
   fetchDatasetItem,
   fetchDataset,
@@ -737,6 +738,18 @@ export function DatasetsView({
     );
   }
 
+  async function handleDeriveDraft(datasetId: string) {
+    setError(null);
+    const res = await deriveDatasetDraftApi(workspaceId, datasetId);
+    if (!res.ok) {
+      setError(res.error?.message ?? "Failed to derive draft version");
+      return;
+    }
+    setSelectedVersionByDataset(prev => ({ ...prev, [datasetId]: null }));
+    setNotice(isZh ? `已为「${res.data.name}」派生草稿版本，可在版本切换中选择「草稿」进行编辑。` : `Derived a Working Draft for "${res.data.name}". You can now select Draft in Switch Version.`);
+    await loadAll();
+  }
+
   // Full-page Dataset Version Management
   if (managedDataset) {
     const latestDs = datasets.find(d => d.id === managedDataset.id) ?? managedDataset;
@@ -746,12 +759,14 @@ export function DatasetsView({
           workspaceId={workspaceId}
           dataset={latestDs}
           versions={versions}
+          templates={templates}
           initialVersionId={deepLinkVersionId}
           locale={locale}
           onBack={() => {
             setManagedDataset(null);
             setDeepLinkVersionId(null);
           }}
+          onDeriveDraft={handleDeriveDraft}
           onPublishVersion={openPublishModalForDataset}
           onExportVersion={v => {
             if (!canExport) return;
@@ -1273,8 +1288,15 @@ export function DatasetsView({
                     <tbody>
                       {folderDatasets.map(d => {
                         const isExpanded = Boolean(expandedDatasets[d.id]);
-                        const dsVersions = versions.filter(v => v.dataset_id === d.id);
-                        const activeVerId = selectedVersionByDataset[d.id] ?? null;
+                        const dsVersions = versions
+                          .filter(v => v.dataset_id === d.id)
+                          .sort((a, b) => b.version_number - a.version_number);
+                        const hasDraft = d.has_draft || dsVersions.length === 0;
+                        const explicitVerId = selectedVersionByDataset[d.id];
+                        const activeVerId =
+                          explicitVerId !== undefined
+                            ? (explicitVerId === null && !hasDraft && dsVersions.length > 0 ? dsVersions[0].id : explicitVerId)
+                            : (hasDraft ? null : (dsVersions[0]?.id ?? null));
                         const activeVersion = activeVerId
                           ? (dsVersions.find(v => v.id === activeVerId) ?? null)
                           : null;
@@ -1357,58 +1379,72 @@ export function DatasetsView({
                                     <GitBranch className="h-3.5 w-3.5" />
                                   </button>
 
-                                  {/* 3. Version Switcher Dropdown (Draft + Published Versions) */}
+                                  {/* 3. Version Switcher Dropdown (shows current version + quick switch) */}
                                   <div className="relative" onClick={e => e.stopPropagation()}>
                                     <button
                                       type="button"
                                       onClick={() => setOpenVersionMenuFor(isVersionMenuOpen ? null : d.id)}
-                                      className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+                                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
                                         activeVersion
-                                          ? "border-emerald-200 bg-emerald-50/80 text-emerald-600 hover:border-emerald-300 hover:bg-emerald-100"
-                                          : "border-amber-200 bg-amber-50/80 text-amber-600 hover:border-amber-300 hover:bg-amber-100"
+                                          ? "border-emerald-200 bg-emerald-50/80 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100"
+                                          : "border-amber-200 bg-amber-50/80 text-amber-700 hover:border-amber-300 hover:bg-amber-100"
                                       }`}
                                       title={
                                         activeVersion
                                           ? isZh
-                                            ? `当前版本：${activeVersion.version_label} (${activeVersion.purpose.toUpperCase()}) · 点击切换版本`
-                                            : `Current: ${activeVersion.version_label} (${activeVersion.purpose.toUpperCase()}) · Switch Version`
+                                            ? `当前版本：${activeVersion.version_label} (${activeVersion.purpose.toUpperCase()}) · 点击快速切换`
+                                            : `Current: ${activeVersion.version_label} (${activeVersion.purpose.toUpperCase()}) · Click to switch`
                                           : isZh
-                                            ? "当前版本：工作区草稿 (Draft) · 点击切换版本"
-                                            : "Current: Working Draft · Switch Version"
+                                            ? "当前版本：工作区草稿 (Draft) · 点击快速切换"
+                                            : "Current: Working Draft · Click to switch"
                                       }
                                       aria-label={isZh ? "切换版本" : "Switch Version"}
                                     >
-                                      <Layers className="h-3.5 w-3.5" />
+                                      {activeVersion ? (
+                                        <Lock className="h-3.5 w-3.5 shrink-0" />
+                                      ) : (
+                                        <Layers className="h-3.5 w-3.5 shrink-0" />
+                                      )}
+                                      <span>
+                                        {activeVersion
+                                          ? `${activeVersion.version_label} · ${activeVersion.purpose.toUpperCase()}`
+                                          : isZh
+                                            ? "草稿"
+                                            : "Draft"}
+                                      </span>
+                                      <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
                                     </button>
                                     {isVersionMenuOpen && (
                                       <div className="absolute right-0 top-full z-30 mt-1.5 w-64 rounded-xl border border-cedar-border bg-white p-1.5 text-left shadow-lg">
                                         <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-cedar-muted">
                                           {isZh ? "切换查看版本" : "Switch Version"}
                                         </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => void handleSelectDatasetVersion(d, null)}
-                                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition-colors ${
-                                            !activeVerId
-                                              ? "bg-amber-50 font-semibold text-amber-900"
-                                              : "text-cedar-ink hover:bg-cedar-surface-subtle"
-                                          }`}
-                                        >
-                                          <div className="flex items-center gap-2 min-w-0">
-                                            <Pencil className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                                            <div className="truncate">
-                                              <div>{isZh ? "工作区草稿 (Draft)" : "Working Draft"}</div>
-                                              <div className="text-[10px] font-normal text-cedar-muted">
-                                                {isZh
-                                                  ? `${d.member_count} 条样本 · 可编辑`
-                                                  : `${d.member_count} items · Editable`}
+                                        {hasDraft && (
+                                          <button
+                                            type="button"
+                                            onClick={() => void handleSelectDatasetVersion(d, null)}
+                                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition-colors ${
+                                              !activeVerId
+                                                ? "bg-amber-50 font-semibold text-amber-900"
+                                                : "text-cedar-ink hover:bg-cedar-surface-subtle"
+                                            }`}
+                                          >
+                                            <div className="flex items-center gap-2 min-w-0">
+                                              <Pencil className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                              <div className="truncate">
+                                                <div>{isZh ? "工作区草稿 (Draft)" : "Working Draft"}</div>
+                                                <div className="text-[10px] font-normal text-cedar-muted">
+                                                  {isZh
+                                                    ? `${d.member_count} 条样本 · 可编辑`
+                                                    : `${d.member_count} items · Editable`}
+                                                </div>
                                               </div>
                                             </div>
-                                          </div>
-                                          {!activeVerId && <Check className="h-3.5 w-3.5 shrink-0 text-amber-700" />}
-                                        </button>
+                                            {!activeVerId && <Check className="h-3.5 w-3.5 shrink-0 text-amber-700" />}
+                                          </button>
+                                        )}
 
-                                        {dsVersions.length > 0 && (
+                                        {hasDraft && dsVersions.length > 0 && (
                                           <div className="my-1 border-t border-cedar-separator" />
                                         )}
 
@@ -1457,7 +1493,7 @@ export function DatasetsView({
                                   <DatasetItemsPanel
                                     key={`${workspaceId}:${d.id}:${activeVerId ?? "draft"}`}
                                     workspaceId={workspaceId} datasetId={d.id} version={activeVersion} isZh={isZh}
-                                    onSwitchToDraft={() => handleSelectDatasetVersion(d, null)}
+                                    onSwitchToDraft={hasDraft ? () => handleSelectDatasetVersion(d, null) : undefined}
                                     onExport={canExport && activeVersion ? () => {
                                       setExportVersion(activeVersion);
                                       setRecipeName(`${d.name}-${activeVersion.version_label}`);

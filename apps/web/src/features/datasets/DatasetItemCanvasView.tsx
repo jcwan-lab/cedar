@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip } from "@heroui/react";
-import { ArrowLeft, Eye, Lock, Pencil, RefreshCw, Save } from "lucide-react";
+import { ArrowLeft, Eye, Lock, Pencil, RefreshCw, Save, ShieldAlert } from "lucide-react";
 import { DatasetAnswerReview } from "./DatasetAnswerReview";
 import { StructuredFields } from "../../components/StructuredDataDisplay";
 import { fetchDatasetItem, saveDatasetItemDraftApi } from "../../core/api/datasets";
@@ -23,8 +23,35 @@ interface DatasetItemCanvasViewProps {
   item: DatasetItemDetail;
   template: TemplateItem | null;
   locale: Locale;
+  editorSource?: string;
   onBack: () => void;
   onItemUpdated: (updated: DatasetItemDetail) => void;
+}
+
+interface DraftMutexRecord {
+  holderId: string;
+  source: string;
+  heartbeatAt: number;
+}
+
+const MUTEX_TTL_MS = 20_000;
+const MUTEX_HEARTBEAT_MS = 5_000;
+
+function readMutexRecord(key: string): DraftMutexRecord | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DraftMutexRecord>;
+    if (!parsed.holderId || typeof parsed.heartbeatAt !== "number") return null;
+    if (Date.now() - parsed.heartbeatAt > MUTEX_TTL_MS) return null;
+    return {
+      holderId: parsed.holderId,
+      source: parsed.source ?? "Another editor",
+      heartbeatAt: parsed.heartbeatAt,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function isDialogueGraphPayload(payload: Record<string, unknown>): payload is Record<string, unknown> & DialogueGraph {
@@ -72,11 +99,115 @@ export function DatasetItemCanvasView({
   item,
   template,
   locale,
+  editorSource,
   onBack,
   onItemUpdated,
 }: DatasetItemCanvasViewProps) {
   const isZh = locale === "zh-CN";
   const isPublished = item.status === "published";
+  const holderIdRef = useRef(`editor-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const mutexKey = `cedar:draft-mutex:${workspaceId}:${dataset.id}:${item.source_item_id}`;
+  const sourceLabel = editorSource ?? (isZh ? "独立标签页画布" : "Canvas Tab");
+  const [mutexConflict, setMutexConflict] = useState<DraftMutexRecord | null>(null);
+  const effectiveReadOnly = isPublished || Boolean(mutexConflict);
+
+  const tryAcquireMutex = useCallback(
+    (force = false): boolean => {
+      if (isPublished) return false;
+      const existing = readMutexRecord(mutexKey);
+      if (existing && existing.holderId !== holderIdRef.current && !force) {
+        setMutexConflict(existing);
+        return false;
+      }
+      const next: DraftMutexRecord = {
+        holderId: holderIdRef.current,
+        source: sourceLabel,
+        heartbeatAt: Date.now(),
+      };
+      try {
+        window.localStorage.setItem(mutexKey, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      setMutexConflict(null);
+      return true;
+    },
+    [isPublished, mutexKey, sourceLabel],
+  );
+
+  useEffect(() => {
+    if (isPublished) {
+      setMutexConflict(null);
+      return;
+    }
+    const holderId = holderIdRef.current;
+    tryAcquireMutex(false);
+
+    const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(mutexKey) : null;
+    if (channel && !readMutexRecord(mutexKey)) {
+      channel.postMessage({ type: "sync" });
+    }
+
+    const heartbeat = window.setInterval(() => {
+      const current = readMutexRecord(mutexKey);
+      if (current && current.holderId !== holderId) {
+        setMutexConflict(current);
+      } else {
+        try {
+          window.localStorage.setItem(
+            mutexKey,
+            JSON.stringify({ holderId, source: sourceLabel, heartbeatAt: Date.now() }),
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+        setMutexConflict(null);
+      }
+    }, MUTEX_HEARTBEAT_MS);
+
+    function handleStorage(e: StorageEvent) {
+      if (e.key !== mutexKey) return;
+      const current = readMutexRecord(mutexKey);
+      if (current && current.holderId !== holderId) {
+        setMutexConflict(current);
+      } else if (!current) {
+        tryAcquireMutex(false);
+      }
+    }
+
+    function releaseLock() {
+      try {
+        const current = readMutexRecord(mutexKey);
+        if (current?.holderId === holderId) {
+          window.localStorage.removeItem(mutexKey);
+          channel?.postMessage({ type: "released" });
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (channel) {
+      channel.onmessage = () => {
+        const current = readMutexRecord(mutexKey);
+        if (current && current.holderId !== holderId) {
+          setMutexConflict(current);
+        } else if (!current) {
+          tryAcquireMutex(false);
+        }
+      };
+    }
+
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("beforeunload", releaseLock);
+    return () => {
+      window.clearInterval(heartbeat);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("beforeunload", releaseLock);
+      releaseLock();
+      channel?.close();
+    };
+  }, [isPublished, mutexKey, sourceLabel, tryAcquireMutex]);
 
   const activeTemplateVersion = template?.versions.find(v => v.id === item.template_version_id);
 
@@ -134,7 +265,7 @@ export function DatasetItemCanvasView({
   }, [item.source_item_id, item.draft_version, item.annotation_payload, annotationSchema, initialGraph]);
 
   async function handleSaveDraft() {
-    if (isPublished || !activeTemplateVersion) return;
+    if (effectiveReadOnly || !activeTemplateVersion) return;
     setError(null);
     setNotice(null);
 
@@ -257,13 +388,48 @@ export function DatasetItemCanvasView({
             {isZh ? "刷新最新" : "Reload"}
           </Button>
           {!isPublished && (
-            <Button size="sm" variant="primary" isDisabled={saving || reloading || !activeTemplateVersion} onPress={() => void handleSaveDraft()}>
+            <Button size="sm" variant="primary" isDisabled={saving || reloading || !activeTemplateVersion || Boolean(mutexConflict)} onPress={() => void handleSaveDraft()}>
               <Save className="h-3.5 w-3.5" />
               {saving ? (isZh ? "保存中..." : "Saving...") : isZh ? "保存并送验" : "Save for acceptance"}
             </Button>
           )}
         </div>
       </div>
+
+      {mutexConflict && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              {isZh
+                ? `互斥锁保护中：该样本草稿正在「${mutexConflict.source}」中编辑，当前已锁定为只读以防止并发覆盖。`
+                : `Mutex Lock Active: this draft item is currently being edited in "${mutexConflict.source}". Locked read-only to prevent overwriting.`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={() => {
+                tryAcquireMutex(false);
+                void handleReload();
+              }}
+            >
+              {isZh ? "重试获取锁" : "Retry Lock"}
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              onPress={async () => {
+                tryAcquireMutex(true);
+                await handleReload(isZh ? "已接管编辑锁并同步最新草稿" : "Took over edit lock and synced latest draft");
+              }}
+            >
+              {isZh ? "接管编辑锁" : "Take Over Lock"}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {!activeTemplateVersion && <p role="alert">{isZh ? "无法加载样本原始模板，编辑已暂停。" : "The original template is unavailable. Editing is paused."}</p>}
       {error && (
@@ -298,10 +464,10 @@ export function DatasetItemCanvasView({
           <DialogueGraphEditor
             graph={graphValue}
             onChange={next => {
-              if (!isPublished) setGraphValue(next);
+              if (!effectiveReadOnly) setGraphValue(next);
             }}
             locale={locale}
-            readOnly={isPublished || !activeTemplateVersion}
+            readOnly={effectiveReadOnly || !activeTemplateVersion}
           />
         </div>
       ) : (
@@ -338,14 +504,14 @@ export function DatasetItemCanvasView({
               values={formValues}
               rawJsonTexts={rawJsonTexts}
               jsonErrors={jsonErrors}
-              readOnly={isPublished || !activeTemplateVersion}
+              readOnly={effectiveReadOnly || !activeTemplateVersion}
               locale={locale}
               onValueChange={(k, v) => {
-                if (isPublished || !activeTemplateVersion) return;
+                if (effectiveReadOnly || !activeTemplateVersion) return;
                 setFormValues(prev => ({ ...prev, [k]: v }));
               }}
               onJsonTextChange={(k, text, parsed, err) => {
-                if (isPublished || !activeTemplateVersion) return;
+                if (effectiveReadOnly || !activeTemplateVersion) return;
                 setRawJsonTexts(prev => ({ ...prev, [k]: text }));
                 setJsonErrors(prev => {
                   const next = { ...prev };

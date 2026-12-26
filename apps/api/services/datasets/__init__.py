@@ -23,6 +23,7 @@ from apps.api.services.datasets.lineage import (
 )
 from apps.api.services.datasets.regression import (
     create_dataset,
+    derive_dataset_draft,
     get_dataset,
     get_dataset_version,
     list_dataset_items,
@@ -39,6 +40,7 @@ __all__ = [
     "DATASET_EXPORT_TASK",
     "assert_folder_access",
     "create_dataset",
+    "derive_dataset_draft",
     "create_folder",
     "create_training_export",
     "execute_training_export_job",

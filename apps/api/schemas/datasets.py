@@ -75,6 +75,7 @@ class DatasetResponse(CedarSchema):
     description: str
     language: str = ""
     member_count: int
+    has_draft: bool = False
     created_at: datetime
 
 

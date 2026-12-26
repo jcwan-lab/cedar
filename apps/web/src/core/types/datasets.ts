@@ -20,6 +20,7 @@ export interface DatasetSummary {
   description: string;
   language: string;
   member_count: number;
+  has_draft: boolean;
   created_at: string;
 }
 

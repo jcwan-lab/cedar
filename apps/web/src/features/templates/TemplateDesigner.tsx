@@ -1,3 +1,4 @@
+import { useUnsavedNavigation } from "../../core/navigation/useUnsavedNavigation";
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Button, Chip, Input, Switch, TextArea } from "@heroui/react";
 import {
@@ -422,6 +423,9 @@ export function TemplateDesigner({
     const f3 = createFieldFromDef(PALETTE[8], used, isZh); // Choice
     return [f1, f2, f3];
   });
+  const design=JSON.stringify({name,description,fields});
+  const baseline=useRef(design);
+  useUnsavedNavigation(design!==baseline.current,locale);
   const [selectedId, setSelectedId] = useState<string>(() => fields[0]?.id ?? "");
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [canvasDragActive, setCanvasDragActive] = useState(false);

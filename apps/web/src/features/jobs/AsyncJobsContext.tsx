@@ -12,6 +12,7 @@ import { Button } from "@heroui/react";
 import { AlertCircle, CheckCircle2, Clock, Download, X } from "lucide-react";
 import {
   buildWorkspaceJobsWsUrl,
+  fetchWorkspaceJobDetailApi,
   fetchWorkspaceJobsApi,
   withAttachmentDownload,
 } from "../../core/api/jobs";
@@ -261,6 +262,23 @@ export function AsyncJobsProvider({ workspaceId, locale, children }: AsyncJobsPr
     [jobs],
   );
 
+  // A pinned job may predate the latest 60 jobs in the workspace stream.
+  const [pinnedJob, setPinnedJob] = useState<{workspace: string; job: BackgroundJob} | null>(null);
+  const missingJob = selectedJobId && selectedJobId !== "__none__" && !jobsById.has(selectedJobId) ? selectedJobId : null;
+  useEffect(() => {
+    setPinnedJob(null);
+    if (!workspaceId || !drawerOpen || !missingJob) return;
+    let live = true;
+    void fetchWorkspaceJobDetailApi(workspaceId, missingJob).then(result => {
+      if (live && result.ok && result.data.id === missingJob) {
+        setPinnedJob({workspace: workspaceId, job: result.data});
+      }
+    });
+    return () => { live = false; };
+  }, [workspaceId, drawerOpen, missingJob]);
+  const drawerJobs = pinnedJob && pinnedJob.workspace === workspaceId && pinnedJob.job.id === missingJob
+    ? [pinnedJob.job, ...jobs] : jobs;
+
   const openTimeline = useCallback((jobId?: string | null) => {
     if (jobId) setSelectedJobId(jobId);
     setDrawerOpen(true);
@@ -307,7 +325,8 @@ export function AsyncJobsProvider({ workspaceId, locale, children }: AsyncJobsPr
       {workspaceId && (
         <AsyncJobTimelineDrawer
           open={drawerOpen}
-          jobs={jobs}
+          key={workspaceId + String(drawerOpen)}
+          jobs={drawerJobs}
           selectedJobId={selectedJobId}
           connectionMode={connectionMode}
           locale={locale}

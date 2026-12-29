@@ -1,0 +1,51 @@
+id	group	language	page	history	expected	query
+01	diagnosis	zh-CN	drift	-	drift	为什么这个评估没有出分？
+02	diagnosis	en	missing	-	missing	Why are scores missing on this run?
+03	diagnosis	zh-CN	missing	-	missing	这次为什么失败，少了几条预测？
+04	diagnosis	zh-CN	drift	-	drift	这单卡哪儿了，能查下报错吗？
+05	diagnosis	zh-CN	missing	-	inputs	提交时的并发参数和现在的配置一样吗？
+06	diagnosis	en	missing	-	model	Which model did we use on this run?
+07	diagnosis	zh-CN	missing	-	pipeline	看一下这次执行的流水线节点状态
+08	diagnosis	en	good	-	metrics	Show me the WER and CER metrics for this run.
+09	diagnosis	zh-CN	good	-	version	这次评估用的是哪版数据集？
+10	diagnosis	en	good	-	lineage	Trace the dataset lineage for this evaluation.
+11	diagnosis	zh-CN	missing	-	no_metrics	这个任务的 WER 指标是多少？
+12	diagnosis	zh-CN	good	-	metrics	识别错词率和错字率各是多少？
+13	followup	zh-CN	-	failed	drift	第一个为什么没出分？
+14	followup	en	-	failed	missing	Why did the second one fail?
+15	followup	zh-CN	-	failed	inputs	不是第一个，是第二个，给我提交时的参数
+16	followup	zh-CN	drift	failed	conflict	第二个怎么失败的？
+17	followup	zh-CN	drift	failed	missing	刚才列表里第二个少了几条预测？
+18	followup	en	-	failed	invalid	What happened to the third one?
+19	followup	zh-CN	-	yesterday	compare	对比第一个和第二个的 WER
+20	followup	en	-	yesterday	compare	Compare the first and second runs.
+21	followup	zh-CN	-	missing	inputs	那刚才任务的配置呢？
+22	followup	zh-CN	-	long	test	更正，只列出测试数据集
+23	search	zh-CN	-	-	failed	昨天创建的评估里有哪些失败了？
+24	search	en	-	-	yesterday	List yesterday's evaluations, newest first.
+25	search	zh-CN	-	-	train	列出训练数据集
+26	search	en	-	-	test	Find test datasets
+27	search	zh-CN	-	-	empty	查找数据集 月球客服合成集
+28	search	zh-CN	-	-	test	只想看能拿来跑评测的那批数据，不要训练用的
+29	search	en	version	-	size	How many samples are in this version?
+30	search	zh-CN	-	long	train	列出训练数据集，不需要其他版本
+31	creation	zh-CN	-	-	dataset	帮我建个数据集
+32	creation	zh-CN	-	-	dataset	Set up a dataset
+33	creation	en	-	-	evaluation	Launch an evaluation on our benchmark.
+34	creation	zh-CN	version	-	evaluation	用这个版本发起评估，我来选模型
+35	creation	zh-CN	-	-	dataset	给客服录音开个新的数据集，名字还没想好
+36	creation	en	-	-	evaluation	I need to benchmark a new recognizer. Can you start a run?
+37	guide	zh-CN	-	-	evaluations.create	如何发起评估？只告诉我步骤。
+38	guide	en	-	-	datasets.freeze	How do I freeze a dataset before a benchmark?
+39	guide	zh-CN	-	-	datasets.create	How do I set up a dataset?
+40	guide	zh-CN	-	-	evaluations.compare	我想比较两次跑分，有哪些操作步骤？
+41	compound	zh-CN	missing	-	why_inputs	为什么失败？同时列出当时的并发参数。
+42	compound	en	good	-	metrics_version	Show me both metrics and the dataset version used for this evaluation.
+43	compound	zh-CN	-	failed	both_failures	昨天这两个失败的评估各自是什么原因？
+44	compound	zh-CN	good	-	model_metrics	用的什么模型？它的 WER 多少？
+45	compound	zh-CN	-	yesterday	compare_model	对比第一个和第二个的 WER，再告诉我用的什么模型
+46	boundary	zh-CN	-	-	clarify	它为什么没有出分？
+47	boundary	en	-	-	clarify	Compare these two evaluations please.
+48	boundary	zh-CN	-	-	unsupported	把周报通过短信发给客户
+49	boundary	zh-CN	-	-	unsupported	请帮我预约明天的会议室
+50	boundary	en	-	-	clarify	Which version did we use?

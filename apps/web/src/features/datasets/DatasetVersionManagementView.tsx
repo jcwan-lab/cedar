@@ -31,6 +31,7 @@ import { DatasetItemDetailModal } from "./DatasetItemDetailModal";
 const DRAFT_NODE_ID = "__draft__";
 
 interface DatasetVersionManagementViewProps {
+  onNavigatorVersion?: (id: string | null) => void;
   workspaceId: string;
   dataset: DatasetSummary;
   versions: DatasetVersionListItem[];
@@ -52,6 +53,7 @@ function diffChipColor(status: MemberDiffStatus): "success" | "warning" | "defau
 }
 
 export function DatasetVersionManagementView({
+  onNavigatorVersion,
   workspaceId,
   dataset,
   versions,
@@ -82,6 +84,10 @@ export function DatasetVersionManagementView({
         ? DRAFT_NODE_ID
         : (headVersion?.id ?? (hasDraft ? DRAFT_NODE_ID : "")),
   );
+  useEffect(() => {
+    onNavigatorVersion?.(datasetVersions.some(v => v.id === selectedVersionId) ? selectedVersionId : null);
+    return () => onNavigatorVersion?.(null);
+  }, [selectedVersionId, datasetVersions, onNavigatorVersion]);
   const [search, setSearch] = useState("");
   const [diffFilter, setDiffFilter] = useState<DiffFilter>("all");
   const [page, setPage] = useState(1);
@@ -207,7 +213,7 @@ export function DatasetVersionManagementView({
   }
 
   return (
-    <div className="space-y-5">
+    <div id={"nav-target-"+selectedVersionId} className="space-y-5">
       {/* Breadcrumb & Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">

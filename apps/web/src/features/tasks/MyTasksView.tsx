@@ -173,9 +173,12 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
     ]);
     if (res.ok) {
       setProjects(res.data);
+      const pinned = new URLSearchParams(window.location.search).get("projectId");
+      const position = res.data.findIndex(item=>item.project_id===pinned);
+      if (position>=0) setPage(Math.floor(position / pageSize)+1);
       setExpandedProjects(prev => {
         if (Object.keys(prev).length > 0 || res.data.length === 0) return prev;
-        return { [res.data[0].project_id]: true };
+        return { [res.data[Math.max(position,0)].project_id]: true };
       });
     } else {
       setError(res.error?.message ?? "Failed to load task queues");
@@ -295,6 +298,13 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
   const totalPages = Math.max(1, Math.ceil(filteredProjects.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const visibleProjects = filteredProjects.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  useEffect(() => {
+    const params=new URLSearchParams(window.location.search);
+    const target=params.get("taskId") ?? params.get("projectId");
+    if(!target) return;
+    document.getElementById("queue-"+target)?.scrollIntoView({block:"center"});
+  }, [claimedTasks, projects, safePage]);
 
   function toggleProject(projectId: string) {
     setExpandedProjects(prev => ({ ...prev, [projectId]: !prev[projectId] }));
@@ -926,6 +936,8 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
               return (
                 <div
                   key={item.attempt_id}
+                  id={"queue-"+item.attempt_id}
+                  style={new URLSearchParams(window.location.search).get("taskId")===item.attempt_id?{outline:"2px solid #7952db"}:undefined}
                   className="flex items-center justify-between gap-3 rounded-xl border border-cedar-separator bg-cedar-surface-subtle px-3.5 py-2.5 transition-colors hover:border-cedar-primary/50"
                 >
                   <div className="min-w-0 space-y-0.5">
@@ -1002,6 +1014,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
             return (
               <div
                 key={project.project_id}
+                id={"queue-"+project.project_id}
                 className="overflow-hidden rounded-2xl border border-[#e7e4f3] bg-white shadow-xs transition-all"
               >
                 {/* Level 1: Project Header Row */}

@@ -14,6 +14,13 @@ import { CliPage } from "../features/cli/CliPage";
 
 const LOCALE_STORAGE_KEY = "cedar.locale";
 
+function invalidateOtherNavigators() {
+  if (typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel("cedar.session");
+  channel.postMessage("invalidate");
+  channel.close();
+}
+
 function readInitialLocale(): Locale {
   try {
     const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
@@ -30,6 +37,7 @@ function normalizePath(path: string): string {
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(readInitialLocale);
+  const [search, setSearch] = useState(window.location.search);
   const [pathname, setPathname] = useState<string>(() => normalizePath(window.location.pathname));
   const [apiStatus, setApiStatus] = useState<ConnectionState>(CONNECTION_STATES.CHECKING);
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
@@ -52,20 +60,22 @@ export function App() {
         window.history.pushState({}, "", fullTarget);
       }
     }
+    setSearch(window.location.search);
     setPathname(normalized);
   }, []);
 
   useEffect(() => {
     const handlePopState = () => {
       if (!window.dispatchEvent(new Event("cedar:before-navigate", { cancelable: true }))) {
-        window.history.pushState({}, "", pathname);
+        window.history.pushState({}, "", pathname + search);
         return;
       }
+      setSearch(window.location.search);
       setPathname(normalizePath(window.location.pathname));
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [pathname]);
+  }, [pathname, search]);
 
   useEffect(() => {
     return onUnauthorized(() => {
@@ -120,16 +130,21 @@ export function App() {
       setLoginError(res.error?.code === ACCESS_ERROR_CODES.RATE_LIMITED ? text.rateLimited : text.loginFailed);
       return;
     }
+    invalidateOtherNavigators();
     setSession(res.data);
   }
 
   async function handleSwitchWorkspace(workspaceId: string) {
     const res = await switchWorkspace(workspaceId);
-    if (res.ok) setSession(res.data);
+    if (res.ok) {
+      invalidateOtherNavigators();
+      setSession(res.data);
+    }
   }
 
   async function handleLogout() {
     await logoutSession();
+    invalidateOtherNavigators();
     setSession(null);
     setLoginError(null);
     navigate("/", true);
@@ -224,6 +239,7 @@ export function App() {
       locale={locale}
       apiStatus={apiStatus}
       text={text}
+      search={search}
       pathname={pathname}
       onNavigate={navigate}
       onLocaleChange={handleLocaleChange}

@@ -1,0 +1,359 @@
+"""Web action inventory and drift checks. Refresh the reviewed snapshot only after reviewing new controls."""
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from apps.api.services.navigator.registry import TOOLS
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "apps/web/src"
+REPORT = ROOT / "harness/plan/release_1.0.3/web-actions.md"
+# Each symbol is intentionally listed. Unreviewed wrappers must fail the inventory check.
+GROUPS = {
+    (
+        "acl",
+        "平台管理员",
+    ): "listPlatformUsers createPlatformUser deactivatePlatformUser activatePlatformUser resetPlatformUserPassword listPlatformWorkspaces createPlatformWorkspace",
+    (
+        "acl",
+        "工作区管理员",
+    ): "listWorkspaceMembers upsertWorkspaceMember removeWorkspaceMember setWorkspaceMemberModules createWorkspaceGroup updateWorkspaceGroup addWorkspaceGroupMember removeWorkspaceGroupMember grantDatasetFolderMember revokeDatasetFolderMember",
+    ("acl", "成员"): "listWorkspaceGroups",
+    (
+        "templates",
+        "模板",
+    ): "fetchWorkspaceTemplates fetchTemplate createWorkspaceTemplate createTemplateVersionApi updateTemplateVersionApi publishWorkspaceTemplateVersion validateSampleOnServer",
+    (
+        "datasets",
+        "数据集",
+    ): "fetchDatasetFolders createDatasetFolder updateDatasetFolderApi moveDatasetFolderApi moveDatasetApi updateDatasetApi deriveDatasetDraftApi grantFolderMemberApi revokeFolderMemberApi createDatasetApi fetchDatasets fetchDatasetVersions publishDatasetVersionApi fetchDatasetVersionLineage fetchDatasetVersionMembers fetchDatasetItemLineage regressRevisionsToDatasetApi fetchDataset fetchItemPage fetchDatasetItem fetchDatasetItems reviewDatasetDraft saveDatasetItemDraftApi",
+    ("datasets", "数据集和导出"): "fetchExportRecords createExportApi",
+    ("datasets", "项目"): "importMappedPreannotationsApi",
+    ("evaluation", "Runner 或评估"): "listRunners listModels",
+    (
+        "evaluation",
+        "Runner",
+    ): "createRunnerApi updateRunnerApi createRunnerVersionApi updateRunnerVersionApi publishRunnerVersionApi createModelApi createModelVersionApi",
+    (
+        "evaluation",
+        "评估",
+    ): "listEvaluationRuns createEvaluationRun rerunEvaluation cancelEvaluation getEvaluationReport compareEvaluationRunsApi triggerEvaluationRun getEvaluationPipeline getEvaluationWorkflowYaml getEvaluationNodeLogs retryEvaluationNodeApi buildEvaluationWsUrl",
+    (
+        "workflow",
+        "项目",
+    ): "updateProjectApi updateBatchStepApi createProjectApi createBatchApi configureBatchStepsApi fetchProjectRolesApi bindProjectMemberRoleApi bindProjectGroupRoleApi fetchWorkspaceProjects fetchProjectBatches fetchBatchSteps fetchProjectOverviewApi fetchProjectDetailsApi fetchProjectMetricsApi createProjectExportTaskApi fetchProjectExportTasksApi fetchProjectExportTaskDetailApi uploadWorkspaceObjectApi importBatchSamplesApi importMappedPreannotationsApi importDialoguePackageApi assignAttemptApi cancelWorkItemApi",
+    (
+        "workflow",
+        "参与者",
+    ): "fetchMyTaskProjects fetchMyClaimedTasks claimNextAttempt openReserved releaseRemainingClaims saveAttemptDraftApi reportAttemptActivityApi renewAttemptLeaseApi skipAttemptApi",
+    ("workflow", "标注员"): "submitAnnotationApi",
+    ("workflow", "审核员"): "submitReviewApi",
+    (
+        "jobs",
+        "成员",
+    ): "fetchWorkspaceJobsApi fetchWorkspaceJobDetailApi buildWorkspaceJobsWsUrl withAttachmentDownload",
+}
+
+SUPPORTED = {
+    "fetchWorkspaceProjects": "search_projects",
+    "fetchMyTaskProjects": "search_projects",
+    "fetchMyClaimedTasks": "list_my_tasks",
+    "createProjectApi": "create_project",
+    "createDatasetApi": "create_dataset",
+    "createEvaluationRun": "create_evaluation_run",
+    "fetchDatasets": "search_datasets",
+    "fetchDatasetVersionLineage": "trace_version",
+    "listEvaluationRuns": "list_workflow_tasks",
+    "getEvaluationPipeline": "get_pipeline_snapshot",
+    "compareEvaluationRunsApi": "compare_runs",
+    "fetchWorkspaceJobDetailApi": "inspect_background_job",
+}
+PARTIAL = {
+    "getEvaluationReport": "summarize_report",
+    "fetchDatasetVersions": "get_dataset_version",
+    "listModels": "list_evaluation_options",
+    "listRunners": "list_evaluation_options",
+    "fetchDatasetFolders": "list_dataset_options",
+}
+ROLES = {
+    "普通成员": {"成员"},
+    "标注员": {"成员", "参与者", "标注员"},
+    "审核员": {"成员", "参与者", "审核员"},
+    "项目管理模块": {"成员", "项目"},
+    "数据集模块": {"成员", "数据集"},
+    "数据集和导出模块": {"成员", "数据集", "数据集和导出"},
+    "评估模块": {"成员", "评估", "Runner 或评估"},
+    "Runner 模块": {"成员", "Runner", "Runner 或评估"},
+    "模板模块": {"成员", "模板"},
+    "工作区管理员": {
+        role
+        for _, role in GROUPS
+        if role not in {"平台管理员", "参与者", "标注员", "审核员"}
+    },
+    "平台管理面板": {"平台管理员"},
+}
+
+
+# Each exception has a checked call site or an explicit reason for exclusion.
+EXCLUDED = {
+    "datasets.importMappedPreannotationsApi": "BatchImportModal 实际导入 workflow 同名函数",
+    "datasets.moveDatasetApi": "无调用点",
+    "datasets.regressRevisionsToDatasetApi": "回归已通过项目迁移入口提供",
+    "evaluation.triggerEvaluationRun": "无调用点",
+    "evaluation.getEvaluationPipeline": "仅 Navigator 使用的只读快照",
+    "jobs.buildWorkspaceJobsWsUrl": "作业列表实时刷新",
+    "workflow.reportAttemptActivityApi": "自动活动记录",
+    "workflow.renewAttemptLeaseApi": "自动续租",
+}
+ALIASES = {
+    "grantFolderMemberApi": "grantDatasetFolderMember",
+    "revokeFolderMemberApi": "revokeDatasetFolderMember",
+    "fetchDatasetItems": "fetchItemPage",
+}
+# Downloads and distinct submit modes are user actions even without separate API wrappers.
+EXTRA = (
+    ("评估", "读", "report/export", "evaluation", "EvaluationsView", "report/export?"),
+    (
+        "评估",
+        "读",
+        "metrics_download_url",
+        "evaluation",
+        "EvaluationsView",
+        "report.metrics_download_url",
+    ),
+    (
+        "评估",
+        "读",
+        "predictions_download_url",
+        "evaluation",
+        "EvaluationsView",
+        "report.predictions_download_url",
+    ),
+    (
+        "项目",
+        "读",
+        "source_download_url",
+        "workflow",
+        "ProjectManagementDetailView",
+        "overview.source_download_url",
+    ),
+    (
+        "项目",
+        "写",
+        "createProjectExportTaskApi.migrate",
+        "workflow",
+        "ProjectExportPanel",
+        "PROJECT_EXPORT_MODES.MIGRATE",
+    ),
+    ("项目", "读", "export.download", "workflow", "ProjectExportPanel", "a.download"),
+    (
+        "数据集和导出",
+        "读",
+        "export.download",
+        "datasets",
+        "ExportsView",
+        "r.download_url",
+    ),
+    (
+        "数据集",
+        "读",
+        "export.download",
+        "datasets",
+        "DatasetLineageModal",
+        "exp.download_url",
+    ),
+)
+
+
+@dataclass(frozen=True)
+class Entry:
+    role: str
+    effect: str
+    name: str
+    client: str
+    views: str
+
+    @property
+    def action(self) -> str:
+        return (
+            ALIASES.get(self.name, self.name)
+            if self.name != "export.download"
+            else self.client + "." + self.name
+        )
+
+    @property
+    def exclusion(self) -> str | None:
+        return EXCLUDED.get(self.client + "." + self.name)
+
+    @property
+    def risk(self) -> str:
+        if self.exclusion:
+            return "辅助或未使用"
+        if self.effect == "读":
+            return (
+                "下载"
+                if "download" in self.name.lower() or self.name == "report/export"
+                else "查询"
+            )
+        if (
+            self.client == "acl"
+            or "FolderMember" in self.name
+            or self.name.startswith("bind")
+        ):
+            return "权限或账号"
+        if self.name.startswith(
+            (
+                "cancel",
+                "publish",
+                "submit",
+                "retry",
+                "rerun",
+                "buildEvaluation",
+                "createEvaluation",
+                "createExport",
+                "createProjectExport",
+                "import",
+            )
+        ):
+            return "发布、提交或作业"
+        return "创建" if self.name.startswith("create") else "变更"
+
+
+def inventory() -> list[Entry]:
+    files = {
+        p: p.read_text()
+        for p in (WEB / "features").rglob("*.tsx")
+        if "navigator" not in p.parts
+    }
+    entries: list[Entry] = []
+    for client in sorted({f for f, _ in GROUPS}):
+        source = (WEB / "core/api" / (client + ".ts")).read_text()
+        actual = set(re.findall(r"^export (?:async )?function (\w+)", source, re.M))
+        expected = {
+            name
+            for (file, _), names in GROUPS.items()
+            if file == client
+            for name in names.split()
+        }
+        assert actual == expected
+        for (file, role), names in GROUPS.items():
+            if file != client:
+                continue
+            for name in names.split():
+                found = [
+                    p.stem
+                    for p, text in files.items()
+                    if re.search(r"\b" + name + r"\b", text)
+                ]
+                if client == "datasets" and name == "importMappedPreannotationsApi":
+                    found = []
+                if not found:
+                    assert client + "." + name in EXCLUDED
+                read = name.startswith(
+                    (
+                        "fetch",
+                        "list",
+                        "get",
+                        "compare",
+                        "validate",
+                        "withAttachment",
+                        "buildWorkspace",
+                    )
+                )
+                entries.append(
+                    Entry(
+                        role,
+                        "读" if read else "写",
+                        name,
+                        file,
+                        "、".join(sorted(set(found))) or "间接调用或未使用",
+                    )
+                )
+    for role, effect, action, client, view, hook in EXTRA:
+        assert any(p.stem == view and hook in source for p, source in files.items())
+        entries.append(Entry(role, effect, action, client, view))
+    assert {r.client + "." + r.name for r in entries if r.exclusion} == EXCLUDED.keys()
+    return entries
+
+
+def render() -> str:
+    rows = inventory()
+    lines = [
+        "# Navigator 的 Web 操作盘点",
+        "",
+        "由 [盘点测试](../../../tests/test_navigator_inventory.py) 核对工作区业务客户端、评估报告直链和页面控件。入口名按调用点列出，含弹窗和详情。登录、个人会话、切换身份及纯界面操作不计入业务接口。平台管理单独列出。",
+        "",
+        "## 角色与模块覆盖",
+        "",
+        f"按当前源码登记 {len(rows)} 个入口，其中 {len(EXCLUDED)} 个为辅助或未使用的接口。按动作去重后共 {len({r.action for r in rows if not r.exclusion})} 项。确认、取消、分页和重试属于原操作，导出下载与迁移分列。多种格式按同一下载操作登记。",
+        "",
+        "下表按每种身份的单模块权限组合统计，假设满足项目角色、目录链、资源状态、版本和租约条件。分母为该组合的业务动作数，部分信息和跳转不计已接入。静态登记不等同于逐账号实机执行。",
+        "",
+        "| 身份或模块 | 读 · 已接入 / 总数 | 写 · 已接入 / 总数 |",
+        "| --- | ---: | ---: |",
+    ]
+    for role, grants in ROLES.items():
+        counts = []
+        for effect in ("读", "写"):
+            scoped = {
+                r.action: r
+                for r in rows
+                if r.role in grants and r.effect == effect and not r.exclusion
+            }.values()
+            n = sum(r.name in SUPPORTED for r in scoped)
+            counts.append(f"{n}/{len(scoped)} ({n/len(scoped):.0%})" if scoped else "—")
+        lines.append(f"| {role} | {' | '.join(counts)} |")
+    lines.extend(
+        [
+            "",
+            "## 业务入口与工具",
+            "",
+            "写操作均需重新鉴权和确认。未接入写入统一留在 Web，未接入读取缺少对应查询契约。工作流的 WebSocket 会触发执行，归为写。管理员和授权操作仅在原界面完成。",
+            "",
+            "| 入口 | 客户端与动作 | 访问前提 | 影响 | 工具与来源或排除原因 |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+    )
+    for r in rows:
+        name = SUPPORTED.get(r.name) or PARTIAL.get(r.name)
+        suffix = ("部分 · " if r.name in PARTIAL else "") + (
+            name + " · " + TOOLS[name].origin if name else "Web"
+        )
+        lines.append(
+            f"| {r.views} | {r.client}.{r.name} | {r.role} | {r.effect} · {r.risk} | {r.exclusion or suffix} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## 控件变更检查",
+            "",
+            "下列页面按按钮、菜单、表单及交互事件记录数量。数量或事件绑定变动时重新核对具体业务动作。",
+            "",
+            "| 文件 | 控件和事件数 · 绑定摘要 |",
+            "| --- | ---: |",
+        ]
+    )
+    for file in sorted((WEB / "features").rglob("*.tsx")):
+        if "navigator" in file.parts:
+            continue
+        count = len(
+            re.findall(
+                r"<(?:button|Button|MenuItem|form)\b|\bon(?:Click|Submit|Change|Select)\s*=",
+                file.read_text(),
+            )
+        )
+        if count:
+            from hashlib import sha256
+
+            bindings = re.findall(
+                r"(?:on(?:Click|Submit|Change|Select)|href)\s*=\s*([^\n]+)",
+                file.read_text(),
+            )
+            digest = sha256("\n".join(bindings).encode()).hexdigest()[:12]
+            lines.append(f"| {file.relative_to(WEB)} | {count} · {digest} |")
+    return "\n".join(lines) + "\n"
+
+
+def test_web_inventory() -> None:
+    assert render() == REPORT.read_text()

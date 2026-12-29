@@ -1,0 +1,31 @@
+tasks.mine	我的标注任务在哪	待办任务	Open my tasks	Where is my assignment list?
+tasks.claim	我想领任务	领取标注任务	Claim a task	How can I pick up work?
+tasks.resume	在哪继续标注	进行中的任务	Resume annotation	Continue my task
+projects.home	项目管理	在哪看项目列表	Show projects	Project management
+projects.create	我想新建一个项目	创建项目	Create a project	New annotation project
+projects.batch	标注批次	管理批次	Find batches	Project batches
+projects.progress	怎么看项目进度	标注进度	Project progress	Track annotation progress
+templates.home	标注模板	模板管理	Find templates	Template list
+templates.create	新建模板	创建标注模板	Create a template	New template
+templates.publish	怎么发布模板	发布标注模板	Publish a template	Publish template version
+datasets.home	数据集列表	打开数据集	Browse datasets	Dataset management
+datasets.create	新建数据集	怎么创建数据集	Create a dataset	New dataset
+datasets.freeze	如何冻结数据集	把草稿冻结	Freeze a dataset	Freeze draft
+datasets.versions	查看冻结版本	数据集版本	Dataset versions	Frozen versions
+datasets.draft	编辑草稿	数据集草稿	Dataset draft	Edit draft
+datasets.lineage	查看版本血缘	数据来源在哪	Version lineage	Show provenance
+exports.home	训练导出在哪	导出管理	Training exports	Export list
+exports.create	怎么导出训练数据	创建导出	Export training data	Create export
+exports.download	下载导出文件	哪里下载训练包	Download export	Download training files
+runners.home	评估执行器	Runner 管理	List runners	Evaluation runners
+runners.create	新建Runner	创建执行器	Create runner	New runner
+runners.publish	发布Runner	发布执行器	Publish runner	Publish a runner
+evaluations.home	打开模型评估	评估任务列表	Model evaluation	Where are evaluation runs?
+evaluations.create	冻结以后怎样发起评估	跑测试集	Start evaluation	Run a test set
+evaluations.report	看评估报告	在哪里看分数	Evaluation report	View scores
+evaluations.pipeline	查看评估流水线	执行节点在哪	Evaluation pipeline	Pipeline steps
+evaluations.compare	对比评估结果	比较两次评估	Compare runs	Compare evaluations
+jobs.timeline	异步任务时间线	后台任务在哪	Async timeline	Background jobs
+jobs.failed	异步任务失败	失败的后台任务	Failed jobs	Failed async tasks
+acl.members	管理成员	工作区成员在哪	Workspace members	Manage members
+acl.modules	模块权限怎么配	功能授权	Module permissions	Module grants

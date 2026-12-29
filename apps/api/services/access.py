@@ -294,6 +294,10 @@ def switch_active_workspace(db: Session, auth: AuthenticatedContext, workspace_i
         .where(SessionRecord.id == auth.session_id)
         .values(active_workspace_id=workspace_id)
     )
+    if auth.active_workspace_id != workspace_id:
+        from apps.api.db.models.navigator import ActionRow
+        db.execute(update(ActionRow).where(ActionRow.session_id==auth.session_id,
+            ActionRow.state=="pending_confirmation").values(state="stale",payload=None))
     db.commit()
 
     updated = AuthenticatedContext(

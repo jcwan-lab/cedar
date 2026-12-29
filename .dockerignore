@@ -1,6 +1,9 @@
 **
 !pyproject.toml
 !uv.lock
+!alembic.ini
+!packages/
+!packages/**/*.py
 !deploy/
 !deploy/*.Dockerfile
 !deploy/nginx.conf
@@ -8,6 +11,8 @@
 !apps/__init__.py
 !apps/api/
 !apps/api/**/*.py
+!apps/api/services/navigator/catalog.yaml
+!apps/api/services/navigator/guides/*.md
 !apps/mcp/
 !apps/mcp/**/*.py
 !apps/cli/

@@ -1,5 +1,6 @@
 """EvaluationTask creation, pre-submit guards (E2), atomic Outbox enqueue, rerun, and cancellation."""
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 from typing import Any
@@ -168,7 +169,17 @@ def _write_frozen_run_manifest(
     return key
 
 
-def create_evaluation_run(
+@dataclass(frozen=True)
+class EvaluationTarget:
+    version: DatasetVersion
+    dataset: Dataset
+    runner_version: RunnerVersion
+    runner: Runner
+    model_version: ModelVersion
+    model: Model
+
+
+def validate_evaluation_target(
     db: Session,
     *,
     workspace_id: UUID,
@@ -177,8 +188,8 @@ def create_evaluation_run(
     model_version_id: UUID,
     runner_version_id: UUID,
     inputs: dict[str, Any],
-) -> EvaluationRunResponse:
-    """Validate E2 pre-conditions, freeze run manifest, and atomically create Run + Attempt + Outbox job."""
+) -> EvaluationTarget:
+    """Check permissions and compatibility without writing an object or enqueueing a job."""
     ds_row = db.execute(
         select(DatasetVersion, Dataset)
         .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
@@ -271,7 +282,30 @@ def create_evaluation_run(
                 details=[{"path": i.path, "code": i.code.value, "message": i.message} for i in issues],
             )
 
-    run_id = uuid4()
+    return EvaluationTarget(ds_version, dataset, runner_ver, runner, model_ver, model)
+
+
+def create_evaluation_run(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    actor_user_id: UUID,
+    dataset_version_id: UUID,
+    model_version_id: UUID,
+    runner_version_id: UUID,
+    inputs: dict[str, Any],
+    commit: bool = True,
+    reserved_run_id: UUID | None = None,
+) -> EvaluationRunResponse:
+    """Validate E2 pre-conditions, freeze run manifest, and atomically create Run + Attempt + Outbox job."""
+    target = validate_evaluation_target(
+        db, workspace_id=workspace_id, actor_user_id=actor_user_id, dataset_version_id=dataset_version_id,
+        model_version_id=model_version_id, runner_version_id=runner_version_id, inputs=inputs,
+    )
+    ds_version, dataset = target.version, target.dataset
+    runner_ver, runner = target.runner_version, target.runner
+    model_ver, model = target.model_version, target.model
+    run_id = reserved_run_id or uuid4()
     attempt_id = uuid4()
     now = _utcnow()
     manifest_key = _write_frozen_run_manifest(
@@ -355,7 +389,9 @@ def create_evaluation_run(
         payload={"workspace_id": str(workspace_id), "run_id": str(run_id), "attempt_id": str(attempt_id)},
         commit=False,
     )
-    db.commit()
+    db.flush()
+    if commit:
+        db.commit()
     return to_run_response(db, run)
 
 

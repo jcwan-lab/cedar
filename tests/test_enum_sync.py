@@ -166,3 +166,14 @@ def test_cli_zipapp_runs_standalone_outside_repo(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     for cmd in ("health", "login", "whoami", "workspace", "logout", "template", "task", "dialogue", "dataset", "eval"):
         assert cmd in proc.stdout
+
+
+def test_navigator_enums_stay_in_sync_between_api_and_web() -> None:
+    from apps.api.enums.navigator import Destination, Feedback, Preference, RunState
+
+    source = (WEB_ACCESS_ENUMS.parent / "navigator.ts").read_text()
+    for name, enum_type in (
+        ("NAV_DESTINATIONS", Destination), ("NAV_RUN_STATES", RunState),
+        ("NAV_PREFERENCES", Preference), ("NAV_FEEDBACK", Feedback),
+    ):
+        assert _extract_ts_array_values(source, name) == {item.value for item in enum_type}

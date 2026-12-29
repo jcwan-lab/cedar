@@ -26,6 +26,7 @@ export interface WorkspaceSummary {
 }
 
 export interface AuthSessionResponse {
+  navigator_enabled?: boolean;
   oauth_grants_url?: string | null;
   user: UserProfile;
   client_type: ClientType;

@@ -1,0 +1,31 @@
+tasks.mine	今天的待办在哪里看	我想核对我的标注工作	Go to my task list	Where are my assignments?
+tasks.claim	新人怎么领任务呢	我来抢单，入口呢	Can I pick up work here?	Want to claim one more
+tasks.resume	昨天做到一半，怎样继续任务	带我回进行中的活	How do I resume my work?	Continue annotating please
+projects.home	带我到标注项目那边	能看所有项目列表吗	Go to project management please	Which projects are there?
+projects.create	手头要新建一个项目	帮我找创建项目的按钮	Where do I create a project?	I need a new project for audio
+projects.batch	从哪里切换到另一批次	我想确认批次信息	Where are the batches for review?	Show me batch info
+projects.progress	现在标注进度怎么样	整个项目进度是什么情况	Track annotation progress	Where is the project progress bar?
+templates.home	去哪管理标注模板	带我看模板列表	Where is the template list?	Open the templates page
+templates.create	要从头创建一个模板	在哪里新建标注模板	Create an annotation template please	Need a new template for ASR
+templates.publish	我把字段都加好了，接下来怎样发布模板	模板发布在哪儿	How can I publish a template version?	Where is publish template?
+datasets.home	查一下数据集列表在哪	能带我去数据集管理吗	Go to dataset management now	Where do I browse datasets?
+datasets.create	给测试组新建一个数据集	帮我定位创建数据集入口	How can I create a dataset here?	I need a new dataset for tests
+datasets.freeze	编辑完怎么冻结	数据集怎么发布新版本	Ready to freeze this one	Where can I freeze a dataset?
+datasets.versions	我想核对数据集版本	先带我去版本管理	Where are my frozen versions?	Go to dataset versions please
+datasets.draft	怎么修改草稿里的一条数据	回到数据集草稿吧	How do I edit a draft?	Show the dataset draft view
+datasets.lineage	这份数据来源在哪看	想追溯样本的历史	Can you show provenance?	Where is the lineage tab?
+exports.home	看看先前的导出记录	怎么进导出管理	Show me the export list	Where are training exports saved?
+exports.create	我想把数据导出训练用	教我创建导出流程	How to export training data here?	Where can I create an export?
+exports.download	已经完成，怎样下载呢	下载训练文件在哪儿	How do I download it now?	Download the export archive
+runners.home	打开执行器目录	我想去Runner管理那页	Where do I see the runners?	Take me to evaluation runners
+runners.create	我要创建一个执行器	在哪新建runner	Help me create a runner	Need a new runner for testing
+runners.publish	执行器写好后在哪发布执行器	指一下Runner发布入口	Where do I publish a runner?	How to publish runner versions?
+evaluations.home	请打开评估列表看看	我想去模型评估那边	Show all evaluation runs	How can I get to evaluations?
+evaluations.create	要用新数据跑评估	现在想算WER怎么办	Where can I run a test set?	Help me start an evaluation
+evaluations.report	哪里能看到分数	让我看看评估报告详情	Please show my scores	Go to the evaluation report page
+evaluations.pipeline	在哪了解执行节点	流水线那一页怎么进	Can I see workflow steps?	Show the pipeline view
+evaluations.compare	怎么比较两份结果	对比之前的两次运行	Can I compare two results?	Compare these runs please
+jobs.timeline	从哪看后台任务状态	查异步任务时间线	How do I monitor background jobs?	Show async tasks please
+jobs.failed	失败的异步任务要去哪看	我这里异步任务失败了怎么办	Where is the failed jobs view?	A job failed yesterday
+acl.members	怎么到成员管理那里	查看工作区成员清单	Where can I manage members?	Show current workspace members
+acl.modules	想做功能授权怎么办	怎么变更模块授权	Where are the module grants?	Can I check module permissions here?

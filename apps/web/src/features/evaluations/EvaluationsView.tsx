@@ -6,6 +6,7 @@ import { ModalDialog } from "../../components/ModalSheet";
 import { PaginatedTable, type TableColumnDef } from "../../components/PaginatedTable";
 import { SampleComparison } from "./SampleComparison";
 import { StructuredFields } from "../../components/StructuredDataDisplay";
+import type { EvaluationSelection } from "../../core/types/navigator";
 import { fetchDatasetVersions } from "../../core/api/datasets";
 import { fetchWorkspaceTemplates } from "../../core/api/templates";
 import {
@@ -34,6 +35,7 @@ import { ModelsRegistryTab } from "./ModelsRegistryTab";
 import { RunnersRegistryTab } from "./RunnersRegistryTab";
 
 interface EvaluationsViewProps {
+  onSelection?: (value: EvaluationSelection | null) => void;
   workspaceId: string;
   locale: Locale;
 }
@@ -76,7 +78,7 @@ function comparisonOption(run: EvaluationRunSummary) {
   };
 }
 
-export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
+export function EvaluationsView({ workspaceId, locale, onSelection }: EvaluationsViewProps) {
   const isZh = locale === "zh-CN";
   const [testVersions, setTestVersions] = useState<DatasetVersionListItem[]>([]);
   const [runners, setRunners] = useState<RunnerSummary[]>([]);
@@ -88,8 +90,20 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
   const [activeRunView, setActiveRunView] = useState<{
     runId: string;
     tab: "pipeline" | "outputs";
+    attemptId?: string;
     autoTrigger: boolean;
   } | null>(null);
+  const outputRequest = useRef(0);
+  useEffect(() => {
+    const run = runs.find(item => item.id === activeRunView?.runId);
+    onSelection?.(run && activeRunView ? {
+      task_id: run.id,
+      attempt_id: activeRunView.tab === "outputs"
+        ? activeRunView.attemptId ?? (report?.run.id === run.id ? report.attempt.id : run.latest_attempt?.id ?? null)
+        : run.latest_attempt?.id ?? null,
+    } : null);
+    return () => onSelection?.(null);
+  }, [activeRunView, runs, report, onSelection]);
   const [deepLinkHandled, setDeepLinkHandled] = useState(false);
 
   // Create Evaluation Modal (dynamic Runner input_schema form — ZERO JSON!)
@@ -157,12 +171,7 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
           const matched = ev.data.find(item => item.id === urlRunId);
           if (matched) {
             if (urlTab === "outputs") {
-              setActiveRunView({ runId: matched.id, tab: "outputs", autoTrigger: false });
-              setReportLoading(true);
-              void getEvaluationReport(workspaceId, matched.id).then(rep => {
-                setReportLoading(false);
-                if (rep.ok) setReport(rep.data);
-              });
+              void handleOpenOutputs(matched.id, params.get("attemptId") ?? undefined);
             } else {
               setActiveRunView({ runId: matched.id, tab: "pipeline", autoTrigger: false });
             }
@@ -238,9 +247,12 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
 
   async function handleOpenOutputs(runId: string, attemptId?: string) {
     setError(null);
-    setActiveRunView({ runId, tab: "outputs", autoTrigger: false });
+    const request = ++outputRequest.current;
+    setReport(null);
+    setActiveRunView({ runId, tab: "outputs", attemptId, autoTrigger: false });
     setReportLoading(true);
     const res = await getEvaluationReport(workspaceId, runId, attemptId);
+    if (request !== outputRequest.current) return;
     setReportLoading(false);
     if (!res.ok) {
       setError(res.error?.message ?? "Failed to load outputs");
@@ -489,7 +501,7 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
                 </a>
               )}
               <a
-                href={`/evaluations?runId=${encodeURIComponent(currentRun.id)}&tab=${activeRunView.tab}`}
+                href={`/evaluations?runId=${encodeURIComponent(currentRun.id)}&tab=${activeRunView.tab}${activeRunView.tab === "outputs" && activeRunView.attemptId ? "&attemptId=" + encodeURIComponent(activeRunView.attemptId) : ""}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 rounded-lg border border-cedar-border bg-cedar-surface px-2.5 py-1.5 text-xs font-semibold text-cedar-ink transition-colors hover:border-cedar-primary hover:text-cedar-primary"
@@ -521,7 +533,7 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
           </button>
           <button
             type="button"
-            onClick={() => void handleOpenOutputs(activeRunView.runId)}
+            onClick={() => void handleOpenOutputs(activeRunView.runId, activeRunView.attemptId)}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
               activeRunView.tab === "outputs"
                 ? "bg-cedar-primary text-white shadow-xs"
@@ -548,7 +560,7 @@ export function EvaluationsView({ workspaceId, locale }: EvaluationsViewProps) {
             onClose={() => setActiveRunView(null)}
           />
         ) : (
-          <div className="space-y-5">
+          <div id={report?"nav-target-"+report.attempt.id:undefined} className="space-y-5">
             {reportLoading ? (
               <div className="rounded-2xl border border-cedar-border bg-cedar-surface py-12 text-center text-sm text-cedar-muted">
                 {isZh ? "正在加载评估指标与逐条预测结果..." : "Loading evaluation metrics & predictions..."}

@@ -1,0 +1,76 @@
+.cedar-nav {
+  position: fixed;
+  z-index: 60;
+  inset: 0 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, 100vw);
+  background: white;
+  color: #25233c;
+  border-left: 1px solid #e6e3ef;
+  box-shadow: -12px 0 44px #23155012;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.cedar-nav :is(button, select) {
+  cursor: pointer;
+}
+.cedar-nav :is(button, textarea, select):focus-visible {
+  outline: 2px solid #8460ed;
+  outline-offset: 2px;
+}
+.cedar-nav button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.cedar-nav .nav-icon {
+  padding: 7px;
+  border-radius: 9px;
+  color: #635c7b;
+}
+.cedar-nav .nav-icon:hover,
+.cedar-nav .nav-icon[aria-pressed="true"] {
+  background: #f1edff;
+  color: #6137cf;
+}
+.cedar-nav .nav-card {
+  display: block;
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid #e5e2ef;
+  padding: 12px 14px;
+  margin-top: 10px;
+  background: #fff;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.cedar-nav button.nav-card:hover {
+  border-color: #b8a5f5;
+  background: #faf9ff;
+}
+.cedar-nav .nav-link {
+  color: #6137cf;
+  font-size: 13px;
+  font-weight: 550;
+}
+.cedar-nav .nav-link:hover {
+  text-decoration: underline;
+}
+.cedar-nav footer {
+  padding: 12px 18px max(18px, env(safe-area-inset-bottom));
+}
+.cedar-nav article {
+  overflow-wrap: anywhere;
+}
+
+.cedar-nav .nav-param {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 7px 10px;
+  border: 1px solid #dcd7e9;
+  border-radius: 8px;
+  background: white;
+}
+.cedar-nav form.grid { grid-template-columns: minmax(0, 1fr); }

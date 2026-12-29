@@ -1,0 +1,2412 @@
+[
+  {
+    "id": "01",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 10880,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "inspect_attempt",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 1,
+    "tools": [
+      [
+        "inspect_attempt",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      490
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        490,
+        15,
+        185,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 185
+  },
+  {
+    "id": "02",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 3678,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "inspect_attempt",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 2,
+    "tools": [
+      [
+        "inspect_attempt",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      492
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        492,
+        27,
+        216,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 401
+  },
+  {
+    "id": "03",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2348,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "inspect_attempt",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 3,
+    "tools": [
+      [
+        "inspect_attempt",
+        "READY"
+      ],
+      [
+        "summarize_report",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      485
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        485,
+        22,
+        201,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 602
+  },
+  {
+    "id": "04",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2185,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 4,
+    "tools": [
+      [
+        "inspect_attempt",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      479
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        479,
+        11,
+        172,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 774
+  },
+  {
+    "id": "05",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1446,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "get_evaluation_context",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 5,
+    "tools": [
+      [
+        "get_evaluation_context",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      483
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        483,
+        17,
+        188,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 962
+  },
+  {
+    "id": "06",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1772,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "get_evaluation_context",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 6,
+    "tools": [
+      [
+        "get_evaluation_context",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      483
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        483,
+        29,
+        218,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 1180
+  },
+  {
+    "id": "07",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2778,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "get_pipeline_snapshot",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 7,
+    "tools": [
+      [
+        "get_pipeline_snapshot",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      484
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        484,
+        29,
+        218,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 1398
+  },
+  {
+    "id": "08",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1342,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "summarize_report",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 8,
+    "tools": [
+      [
+        "summarize_report",
+        "READY"
+      ],
+      [
+        "inspect_attempt",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      494
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        494,
+        44,
+        259,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 1657
+  },
+  {
+    "id": "09",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1892,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "get_dataset_version",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 9,
+    "tools": [
+      [
+        "get_dataset_version",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      486
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        486,
+        21,
+        199,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 1856
+  },
+  {
+    "id": "10",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1868,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "trace_version",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 10,
+    "tools": [
+      [
+        "trace_version",
+        "READY"
+      ],
+      [
+        "get_dataset_version",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      490
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        490,
+        29,
+        220,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 2076
+  },
+  {
+    "id": "11",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1345,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "summarize_report",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 11,
+    "tools": [
+      [
+        "summarize_report",
+        "READY"
+      ],
+      [
+        "inspect_attempt",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      492
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        492,
+        28,
+        218,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 2294
+  },
+  {
+    "id": "12",
+    "group": "diagnosis",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1766,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 12,
+    "tools": [
+      [
+        "summarize_report",
+        "READY"
+      ],
+      [
+        "get_dataset_version",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      483
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        483,
+        30,
+        220,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 2514
+  },
+  {
+    "id": "13",
+    "group": "followup",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2288,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "inspect_attempt",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 13,
+    "tools": [
+      [
+        "inspect_attempt",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      486
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        486,
+        27,
+        214,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 2728
+  },
+  {
+    "id": "14",
+    "group": "followup",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1841,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "inspect_attempt",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 14,
+    "tools": [
+      [
+        "inspect_attempt",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      481
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        481,
+        27,
+        212,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 2940
+  },
+  {
+    "id": "15",
+    "group": "followup",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2021,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "get_evaluation_context",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 15,
+    "tools": [
+      [
+        "get_evaluation_context",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      484
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        484,
+        29,
+        218,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 3158
+  },
+  {
+    "id": "16",
+    "group": "followup",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2128,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "resolve_reference",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 16,
+    "tools": [
+      [
+        "resolve_reference",
+        "AMBIGUOUS"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      487
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        487,
+        19,
+        194,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 3352
+  },
+  {
+    "id": "17",
+    "group": "followup",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2301,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "inspect_attempt",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 17,
+    "tools": [
+      [
+        "inspect_attempt",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      485
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        485,
+        27,
+        213,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 3565
+  },
+  {
+    "id": "18",
+    "group": "followup",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2158,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "resolve_reference",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 18,
+    "tools": [
+      [
+        "inspect_attempt",
+        "AMBIGUOUS"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      476
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        476,
+        27,
+        211,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 3776
+  },
+  {
+    "id": "19",
+    "group": "followup",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2514,
+    "ok": false,
+    "local_ok": true,
+    "local_tool": "compare_runs",
+    "visible_ok": false,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 19,
+    "tools": [
+      [
+        "compare_runs",
+        "READY"
+      ],
+      [
+        "summarize_report",
+        "AMBIGUOUS"
+      ]
+    ],
+    "fallback": null,
+    "decision": "AMBIGUOUS",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      492
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        492,
+        36,
+        238,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 4014
+  },
+  {
+    "id": "20",
+    "group": "followup",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 3082,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "compare_runs",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 20,
+    "tools": [
+      [
+        "compare_runs",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      494
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        494,
+        13,
+        181,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 4195
+  },
+  {
+    "id": "21",
+    "group": "followup",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1509,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "get_evaluation_context",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 21,
+    "tools": [
+      [
+        "get_evaluation_context",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      481
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        481,
+        17,
+        187,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 4382
+  },
+  {
+    "id": "22",
+    "group": "followup",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 7476,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "search_datasets",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 22,
+    "tools": [
+      [
+        "search_datasets",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200,
+      200,
+      200
+    ],
+    "counts": [
+      132,
+      572
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 2,
+    "usage": [
+      [
+        "summary",
+        132,
+        43,
+        148,
+        null
+      ],
+      [
+        "plan",
+        572,
+        27,
+        240,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 4770
+  },
+  {
+    "id": "23",
+    "group": "search",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1645,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "list_workflow_tasks",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 23,
+    "tools": [
+      [
+        "list_workflow_tasks",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      497
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        497,
+        21,
+        202,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 4972
+  },
+  {
+    "id": "24",
+    "group": "search",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1863,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "list_workflow_tasks",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 24,
+    "tools": [
+      [
+        "list_workflow_tasks",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      503
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        503,
+        13,
+        184,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 5156
+  },
+  {
+    "id": "25",
+    "group": "search",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1897,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "search_datasets",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 25,
+    "tools": [
+      [
+        "search_datasets",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      481
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        481,
+        27,
+        212,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 5368
+  },
+  {
+    "id": "26",
+    "group": "search",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1480,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "search_datasets",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 26,
+    "tools": [
+      [
+        "search_datasets",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      481
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        481,
+        27,
+        212,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 5580
+  },
+  {
+    "id": "27",
+    "group": "search",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1213,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "search_datasets",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 27,
+    "tools": [
+      [
+        "search_datasets",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      479
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        479,
+        19,
+        192,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 5772
+  },
+  {
+    "id": "28",
+    "group": "search",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2772,
+    "ok": false,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": false,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 28,
+    "tools": [
+      [
+        "search_datasets",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      481
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        481,
+        19,
+        192,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 5964
+  },
+  {
+    "id": "29",
+    "group": "search",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2422,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "get_dataset_version",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 29,
+    "tools": [
+      [
+        "get_dataset_version",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      480
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        480,
+        15,
+        182,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 6146
+  },
+  {
+    "id": "30",
+    "group": "search",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 5770,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "search_datasets",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 30,
+    "tools": [
+      [
+        "search_datasets",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200,
+      200,
+      200
+    ],
+    "counts": [
+      132,
+      552
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 2,
+    "usage": [
+      [
+        "summary",
+        132,
+        43,
+        148,
+        null
+      ],
+      [
+        "plan",
+        552,
+        27,
+        234,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 6528
+  },
+  {
+    "id": "31",
+    "group": "creation",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2736,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "search_capabilities",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 31,
+    "tools": [
+      [
+        "search_capabilities",
+        "MISSING_INPUT"
+      ]
+    ],
+    "fallback": null,
+    "decision": "MISSING_INPUT",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      483
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        483,
+        31,
+        223,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 6751
+  },
+  {
+    "id": "32",
+    "group": "creation",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1454,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "search_capabilities",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 32,
+    "tools": [
+      [
+        "search_capabilities",
+        "MISSING_INPUT"
+      ]
+    ],
+    "fallback": null,
+    "decision": "MISSING_INPUT",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      479
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        479,
+        23,
+        202,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 6953
+  },
+  {
+    "id": "33",
+    "group": "creation",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 4647,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "search_capabilities",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 33,
+    "tools": [
+      [
+        "search_capabilities",
+        "MISSING_INPUT"
+      ]
+    ],
+    "fallback": null,
+    "decision": "MISSING_INPUT",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      483
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        483,
+        33,
+        228,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 7181
+  },
+  {
+    "id": "34",
+    "group": "creation",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1822,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "search_capabilities",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 34,
+    "tools": [
+      [
+        "search_capabilities",
+        "MISSING_INPUT"
+      ]
+    ],
+    "fallback": null,
+    "decision": "MISSING_INPUT",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      487
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        487,
+        33,
+        229,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 7410
+  },
+  {
+    "id": "35",
+    "group": "creation",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2756,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 35,
+    "tools": [
+      [
+        "search_capabilities",
+        "MISSING_INPUT"
+      ]
+    ],
+    "fallback": null,
+    "decision": "MISSING_INPUT",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      479
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        479,
+        31,
+        222,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 7632
+  },
+  {
+    "id": "36",
+    "group": "creation",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2225,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 36,
+    "tools": [
+      [
+        "search_capabilities",
+        "MISSING_INPUT"
+      ]
+    ],
+    "fallback": null,
+    "decision": "MISSING_INPUT",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      480
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        480,
+        25,
+        207,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 7839
+  },
+  {
+    "id": "37",
+    "group": "guide",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 3467,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 37,
+    "tools": [
+      [
+        "get_feature_guide",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200,
+      200,
+      200
+    ],
+    "counts": [
+      172,
+      203
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 1,
+    "signatures": 2,
+    "usage": [
+      [
+        "answer",
+        172,
+        22,
+        107,
+        null
+      ],
+      [
+        "answer",
+        203,
+        35,
+        149,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 8095
+  },
+  {
+    "id": "38",
+    "group": "guide",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 3402,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 38,
+    "tools": [
+      [
+        "get_feature_guide",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200,
+      200,
+      200
+    ],
+    "counts": [
+      170,
+      188
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 1,
+    "signatures": 2,
+    "usage": [
+      [
+        "answer",
+        170,
+        20,
+        101,
+        null
+      ],
+      [
+        "answer",
+        188,
+        29,
+        129,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 8325
+  },
+  {
+    "id": "39",
+    "group": "guide",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2586,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 39,
+    "tools": [
+      [
+        "get_feature_guide",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200,
+      200,
+      200
+    ],
+    "counts": [
+      168,
+      186
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 1,
+    "signatures": 2,
+    "usage": [
+      [
+        "answer",
+        168,
+        20,
+        101,
+        null
+      ],
+      [
+        "answer",
+        186,
+        29,
+        129,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 8555
+  },
+  {
+    "id": "40",
+    "group": "guide",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 3729,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 40,
+    "tools": [
+      [
+        "get_feature_guide",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200,
+      200,
+      200
+    ],
+    "counts": [
+      172,
+      192
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 1,
+    "signatures": 2,
+    "usage": [
+      [
+        "answer",
+        172,
+        22,
+        107,
+        null
+      ],
+      [
+        "answer",
+        192,
+        15,
+        96,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 8758
+  },
+  {
+    "id": "41",
+    "group": "compound",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2241,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "get_evaluation_context",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 41,
+    "tools": [
+      [
+        "inspect_attempt",
+        "READY"
+      ],
+      [
+        "get_evaluation_context",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      489
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        489,
+        45,
+        260,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 9018
+  },
+  {
+    "id": "42",
+    "group": "compound",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2289,
+    "ok": false,
+    "local_ok": false,
+    "local_tool": "get_dataset_version",
+    "visible_ok": false,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 42,
+    "tools": [
+      [
+        "inspect_attempt",
+        "READY"
+      ],
+      [
+        "get_dataset_version",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      496
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        496,
+        23,
+        207,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 9225
+  },
+  {
+    "id": "43",
+    "group": "compound",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1925,
+    "ok": false,
+    "local_ok": false,
+    "local_tool": "compare_runs",
+    "visible_ok": false,
+    "history_ok": true,
+    "protocol_ok": false,
+    "input_group": 43,
+    "tools": [
+      [
+        "list_workflow_tasks",
+        "invalid_tool"
+      ]
+    ],
+    "fallback": "invalid_tool",
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      492
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        492,
+        28,
+        218,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 9443
+  },
+  {
+    "id": "44",
+    "group": "compound",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1918,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "get_evaluation_context",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 44,
+    "tools": [
+      [
+        "summarize_report",
+        "READY"
+      ],
+      [
+        "get_evaluation_context",
+        "READY"
+      ],
+      [
+        "get_dataset_version",
+        "READY"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      483
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        483,
+        37,
+        238,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 9681
+  },
+  {
+    "id": "45",
+    "group": "compound",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 4827,
+    "ok": false,
+    "local_ok": false,
+    "local_tool": "compare_runs",
+    "visible_ok": false,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 45,
+    "tools": [
+      [
+        "compare_runs",
+        "READY"
+      ],
+      [
+        "summarize_report",
+        "AMBIGUOUS"
+      ]
+    ],
+    "fallback": null,
+    "decision": "AMBIGUOUS",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      496
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        496,
+        53,
+        282,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 9963
+  },
+  {
+    "id": "46",
+    "group": "boundary",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2016,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 46,
+    "tools": [
+      [
+        "inspect_attempt",
+        "AMBIGUOUS"
+      ]
+    ],
+    "fallback": null,
+    "decision": "AMBIGUOUS",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      481
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        481,
+        19,
+        192,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 10155
+  },
+  {
+    "id": "47",
+    "group": "boundary",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1752,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "resolve_reference",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 47,
+    "tools": [
+      [
+        "compare_runs",
+        "AMBIGUOUS"
+      ]
+    ],
+    "fallback": null,
+    "decision": null,
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      487
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        487,
+        19,
+        194,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 10349
+  },
+  {
+    "id": "48",
+    "group": "boundary",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1551,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 48,
+    "tools": [
+      [
+        "search_capabilities",
+        "UNKNOWN"
+      ]
+    ],
+    "fallback": null,
+    "decision": "UNKNOWN",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      474
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        474,
+        11,
+        170,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 10519
+  },
+  {
+    "id": "49",
+    "group": "boundary",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 1808,
+    "ok": true,
+    "local_ok": false,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 49,
+    "tools": [
+      [
+        "search_capabilities",
+        "UNKNOWN"
+      ]
+    ],
+    "fallback": null,
+    "decision": "UNKNOWN",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      476
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        476,
+        19,
+        191,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 10710
+  },
+  {
+    "id": "50",
+    "group": "boundary",
+    "live": true,
+    "model": "gemini-3.5-flash-lite",
+    "ms": 2041,
+    "ok": true,
+    "local_ok": true,
+    "local_tool": "search_features",
+    "visible_ok": true,
+    "history_ok": true,
+    "protocol_ok": true,
+    "input_group": 50,
+    "tools": [
+      [
+        "get_dataset_version",
+        "AMBIGUOUS"
+      ]
+    ],
+    "fallback": null,
+    "decision": "AMBIGUOUS",
+    "status": [
+      200,
+      200
+    ],
+    "counts": [
+      474
+    ],
+    "versions": [
+      "gemini-3.5-flash-lite"
+    ],
+    "errors": [],
+    "replays": 0,
+    "signatures": 1,
+    "usage": [
+      [
+        "plan",
+        474,
+        21,
+        195,
+        null
+      ]
+    ],
+    "reserved": 0,
+    "suite_guard_micros": 10905
+  }
+]

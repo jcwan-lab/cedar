@@ -24,7 +24,7 @@
 | **A** | **Annotation** | Define what to label and how to render it via low-code templates, then dispatch annotation and review tasks |
 | **R** | **Revisions** | Retain every submission and its provenance so any evaluation result traces back to the exact annotation revision |
 
-> **Maintenance mode** · [CEDAR v1.0.2](release.md) · [Version history](harness/plan/release_1.0.2/README.md) · [Local development](dev/README.md)
+> **Latest release** · [CEDAR v1.0.2](releases/1.0.2.md) · [v1.0.3 draft](release.md) · [Local development](dev/README.md)
 >
 > **Deployment note** — CEDAR has not been validated for commercial use or large-scale production deployments. Evaluate its suitability for your environment before adoption.
 
@@ -32,11 +32,11 @@
 
 ## 📊 Development Progress & Current Capabilities
 
-**v1.0.2 marks the end of this phase of feature development.** The project is now in maintenance mode. Feature development is paused. Maintenance will focus on bug fixes and security issues as needed, with no fixed release schedule.
+**v1.0.2 remains the latest published release.** On `release/1.0.3`, [Navigator](harness/plan/release_1.0.3/README.md) supports guide search, private follow-ups and pinned evaluation diagnostics. With writes explicitly enabled, users can review and confirm creation of a project, dataset or evaluation. Local Chrome tests cover all three steps in one conversation, including an edited preview, a failed validation and receipt recovery. Navigator, writes and model calls default to off. Approved chat requests now go directly to the LLM planner. Local shortcuts run offline or after a failed model attempt. Navigator now limits each tool to its own arguments. Gemini 3.5 Flash-Lite passed all 50 synthetic cases without local fallback in the [twelfth trial](harness/plan/release_1.0.3/gemini-round-12.md), up from 34 in the [eleventh](harness/plan/release_1.0.3/gemini-round-11.md). Creation cases tested form entry only. Text sharing remains limited to isolated fixtures.
 
 ### Connecting your local agent
 
-CEDAR exposes six read-only tools through the Model Context Protocol (MCP) to an agent of your choice running on the same computer. Your agent manages the model, conversation, and tool calls. CEDAR has no built-in project agent, and none is planned.
+CEDAR v1.0.2 exposes six read-only tools through the Model Context Protocol (MCP) to an agent of your choice running on the same computer. Your local agent manages the model, conversation, and tool calls.
 
 MCP access is limited to data you can already read. Remote connections, data changes, and task reruns through MCP are unsupported. [Start the server and connect a local agent (Codex CLI example, in Chinese)](apps/mcp/local-agent.md)
 

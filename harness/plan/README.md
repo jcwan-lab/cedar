@@ -1,6 +1,12 @@
-# 版本计划归档
+# 版本计划与归档
 
-CEDAR 自 v1.0.2 起进入维护阶段。后续仅按需修复缺陷和安全问题。历史计划保留设计过程与验收证据，维护范围以[项目说明](../../README_zh.md)为准。
+## 开发中
+
+[1.0.3 · CEDAR Navigator V1](release_1.0.3/README.md) 已接入 Web 导航、业务查询、记忆、滚动压缩和三个需确认的创建流程。写入与 Gemini 网关均默认关闭。[Gemini 第十二轮 Agent 验收](release_1.0.3/gemini-round-12.md)中，3.5 Flash-Lite 严格通过 50/50，未触发本地兜底。完整压缩对照与维护者评审仍待完成，未发布。接手时先看[验收记录](release_1.0.3/checklist.md#验收记录)和未勾选项。查模型协议见[运行与模型适配](release_1.0.3/runtime.md)，查权限和查询范围见[工具与证据契约](release_1.0.3/tools.md)。
+
+## 已发布
+
+已发布的 v1.0.2 进入维护阶段。历史计划保留设计过程与验收证据，已交付能力见[项目说明](../../README_zh.md)。
 
 [1.0.2 · 本机 MCP](release_1.0.2/README.md) 已发布。详见[发布说明](../../releases/1.0.2.md)和[开发与验收清单](release_1.0.2/checklist.md)。
 

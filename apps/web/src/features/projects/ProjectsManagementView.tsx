@@ -140,6 +140,7 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
   if (selectedProject) {
     return (
       <>
+        <span hidden id={"nav-target-"+selectedProject.id}/>
         <ProjectManagementDetailView
           key={`${selectedProject.id}-${detailEpoch}`}
           workspaceId={workspaceId}

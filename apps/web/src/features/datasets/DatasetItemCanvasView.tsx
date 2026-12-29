@@ -1,3 +1,4 @@
+import { useUnsavedNavigation } from "../../core/navigation/useUnsavedNavigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip } from "@heroui/react";
 import { ArrowLeft, Eye, Lock, Pencil, RefreshCw, Save, ShieldAlert } from "lucide-react";
@@ -104,6 +105,8 @@ export function DatasetItemCanvasView({
   onItemUpdated,
 }: DatasetItemCanvasViewProps) {
   const isZh = locale === "zh-CN";
+  const [unsaved,setUnsaved]=useState(false);
+  useUnsavedNavigation(unsaved,locale);
   const isPublished = item.status === "published";
   const holderIdRef = useRef(`editor-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   const mutexKey = `cedar:draft-mutex:${workspaceId}:${dataset.id}:${item.source_item_id}`;
@@ -323,6 +326,7 @@ export function DatasetItemCanvasView({
       const res = await fetchDatasetItem(workspaceId, dataset.id, item.source_item_id, versionId);
       if (!res.ok) throw new Error(res.error?.message ?? "Failed to reload item");
       onItemUpdated(res.data);
+      setUnsaved(false);
       setNotice(message ?? (isZh ? "已同步服务端最新版本" : "Synced latest version from server"));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -464,7 +468,7 @@ export function DatasetItemCanvasView({
           <DialogueGraphEditor
             graph={graphValue}
             onChange={next => {
-              if (!effectiveReadOnly) setGraphValue(next);
+              if (!effectiveReadOnly) { setUnsaved(true); setGraphValue(next); }
             }}
             locale={locale}
             readOnly={effectiveReadOnly || !activeTemplateVersion}
@@ -508,10 +512,12 @@ export function DatasetItemCanvasView({
               locale={locale}
               onValueChange={(k, v) => {
                 if (effectiveReadOnly || !activeTemplateVersion) return;
+                setUnsaved(true);
                 setFormValues(prev => ({ ...prev, [k]: v }));
               }}
               onJsonTextChange={(k, text, parsed, err) => {
                 if (effectiveReadOnly || !activeTemplateVersion) return;
+                setUnsaved(true);
                 setRawJsonTexts(prev => ({ ...prev, [k]: text }));
                 setJsonErrors(prev => {
                   const next = { ...prev };

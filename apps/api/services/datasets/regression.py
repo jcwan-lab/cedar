@@ -77,17 +77,7 @@ def _to_dataset_response(db: Session, ds: Dataset) -> DatasetResponse:
     )
 
 
-def create_dataset(
-    db: Session,
-    *,
-    workspace_id: UUID,
-    user_id: UUID,
-    folder_id: UUID,
-    template_id: UUID | None,
-    name: str,
-    description: str = "",
-    language: str = "",
-) -> DatasetResponse:
+def validate_dataset_target(db: Session, *,workspace_id: UUID,user_id: UUID,folder_id: UUID,template_id: UUID | None) -> Template:
     assert_folder_access(db, workspace_id, user_id, folder_id)
     folder = db.get(DatasetFolder, folder_id)
     effective_template_id = template_id or (folder.template_id if folder is not None else None)
@@ -102,6 +92,22 @@ def create_dataset(
     if tpl is None:
         raise TemplateError(404, TemplateErrorCode.TEMPLATE_NOT_FOUND, "Template not found")
 
+    return tpl
+
+
+def create_dataset(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    folder_id: UUID,
+    template_id: UUID | None,
+    name: str,
+    description: str = "",
+    language: str = "",
+    commit: bool = True,
+) -> DatasetResponse:
+    tpl = validate_dataset_target(db,workspace_id=workspace_id,user_id=user_id,folder_id=folder_id,template_id=template_id)
     ds = Dataset(
         workspace_id=workspace_id,
         folder_id=folder_id,
@@ -112,7 +118,9 @@ def create_dataset(
         created_by=user_id,
     )
     db.add(ds)
-    db.commit()
+    db.flush()
+    if commit:
+        db.commit()
     return _to_dataset_response(db, ds)
 
 

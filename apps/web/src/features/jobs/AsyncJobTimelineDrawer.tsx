@@ -131,7 +131,7 @@ export function AsyncJobTimelineDrawer({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-[1px]">
+    <div id="nav-timeline" className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-[1px]">
       <div className="flex h-full w-full max-w-2xl flex-col bg-cedar-bg shadow-2xl border-l border-cedar-border">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-cedar-border bg-white px-5 py-4">
@@ -226,6 +226,7 @@ export function AsyncJobTimelineDrawer({
               return (
                 <div
                   key={job.id}
+                  id={isExpanded ? "nav-target-" + job.id : undefined}
                   className={`rounded-2xl border bg-white transition-all overflow-hidden ${
                     isExpanded
                       ? "border-cedar-primary/50 shadow-sm"

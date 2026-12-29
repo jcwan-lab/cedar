@@ -116,3 +116,4 @@ __all__ = [
     "WorkspaceMember",
     "WorkspaceModuleGrant",
 ]
+from apps.api.db.models import navigator as navigator

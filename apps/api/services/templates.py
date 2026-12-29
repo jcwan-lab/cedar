@@ -345,6 +345,7 @@ def create_project(
     actor_user_id: UUID,
     name: str,
     description: str,
+    *, commit: bool = True,
 ) -> ProjectResponse:
     project = Project(
         workspace_id=workspace_id,
@@ -353,7 +354,9 @@ def create_project(
         created_by=actor_user_id,
     )
     db.add(project)
-    db.commit()
+    db.flush()
+    if commit:
+        db.commit()
     return to_schema(project, ProjectResponse)
 
 

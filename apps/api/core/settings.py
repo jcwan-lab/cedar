@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from typing import Literal
+from uuid import UUID
 from dataclasses import dataclass, field
 from datetime import timedelta
 from functools import lru_cache
@@ -5,7 +8,7 @@ import os
 
 from apps.api.enums.mcp import MCPHttpMode
 
-CEDAR_VERSION = "1.0.2"
+CEDAR_VERSION = "1.0.3"
 DEFAULT_DATABASE_URL = "postgresql+psycopg://cedar:cedar_dev_password@127.0.0.1:5432/cedar"
 
 
@@ -181,7 +184,95 @@ class ArgoSettings:
 
 
 @dataclass(frozen=True)
+class ContextPolicy:
+    total: int = 32_000
+    system: int = 1_600
+    history: int = 3_200
+    working: int = 11_200
+    memory: int = 1_600
+    business: int = 4_800
+    tool: int = 4_800
+    reserved: int = 4_800
+    working_parts: tuple[int, int, int, int] = (2400, 6400, 1600, 800)
+    local_high: int = 80
+    local_target: int = 50
+    urgent: int = 10_080
+    global_high: int = 25_600
+    global_target: int = 19_200
+    borrow_percent: int = 150
+
+    @property
+    def valid(self) -> bool:
+        budgets = (self.system, self.history, self.working, self.memory, self.business, self.tool, self.reserved)
+        return (
+            min(*budgets, *self.working_parts) > 0
+            and sum(budgets) == self.total == 32_000 and self.reserved == 4_800
+            and sum(self.working_parts) == self.working
+            and 0 < self.local_target < self.local_high < 100
+            and self.working * self.local_high < self.urgent * 100 < self.working * 100
+            and 0 < self.global_target < self.global_high < self.total - self.reserved
+            and 100 <= self.borrow_percent <= 150
+        )
+
+
+@dataclass(frozen=True)
+class RedactedText:
+    """Reviewed text with exact, server-only placeholder bindings for search."""
+    text: str = field(repr=False)
+    bindings: tuple[tuple[str, str], ...] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class NavigatorSettings:
+    context: ContextPolicy = field(default_factory=ContextPolicy)
+    enabled: bool = False
+    request_timeout_seconds: int = 60
+    queries_per_minute: int = 30
+    concurrent_per_user: int = 2
+    generation_timeout_seconds: int = 30
+    workspace_daily_micros: int = 0
+    platform_daily_micros: int = 0
+    accounting_days: int = 90
+    model: str = "gemini-3.5-flash-lite"
+    key: str = field(default="", repr=False)
+    writes_enabled: bool = False
+    allow_model: bool = False
+    # Server-owned approval of each source. No client or environment switch grants text access.
+    review_text: Callable[
+        [UUID, UUID, Literal["current", "history", "reply"], str], str | RedactedText | None
+    ] | None = field(default=None, repr=False)
+
+    @property
+    def model_enabled(self) -> bool:
+        return bool(self.enabled and self.allow_model and self.key and self.context.valid
+            and self.model in {"gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"}
+            and min(self.workspace_daily_micros, self.platform_daily_micros) > 0)
+
+    @classmethod
+    def from_env(cls) -> "NavigatorSettings":
+        def amount(name: str) -> int:
+            try:
+                return max(0, _env_int("CEDAR_NAVIGATOR_" + name, 0))
+            except ValueError:
+                return 0
+
+        return cls(
+            enabled=bool(_env_bool("CEDAR_NAVIGATOR_ENABLED", False)),
+            writes_enabled=bool(_env_bool("CEDAR_NAVIGATOR_WRITES_ENABLED", False)),
+            allow_model=bool(_env_bool("CEDAR_NAVIGATOR_ALLOW_MODEL", False)),
+            key=os.getenv("GEMINI_API_KEY", "").strip(),
+            model=os.getenv("CEDAR_NAVIGATOR_MODEL", "gemini-3.5-flash-lite"),
+            workspace_daily_micros=amount("WORKSPACE_DAILY_MICROS"),
+            platform_daily_micros=amount("PLATFORM_DAILY_MICROS"),
+            queries_per_minute=amount("QUERIES_PER_MINUTE") or 30,
+            concurrent_per_user=amount("CONCURRENT_PER_USER") or 2,
+            accounting_days=max(1,amount("ACCOUNTING_DAYS") or 90),
+        )
+
+
+@dataclass(frozen=True)
 class AppSettings:
+    navigator: NavigatorSettings = field(default_factory=NavigatorSettings, kw_only=True)
     server: ServerSettings
     database: DatabaseSettings
     auth: AuthSettings
@@ -194,6 +285,7 @@ class AppSettings:
     def from_env(cls) -> "AppSettings":
         return cls(
             server=ServerSettings.from_env(),
+            navigator=NavigatorSettings.from_env(),
             database=DatabaseSettings.from_env(),
             auth=AuthSettings.from_env(),
             storage=StorageSettings.from_env(),

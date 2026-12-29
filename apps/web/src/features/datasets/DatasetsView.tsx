@@ -73,6 +73,7 @@ import { DatasetItemCanvasView } from "./DatasetItemCanvasView";
 import { DatasetVersionManagementView } from "./DatasetVersionManagementView";
 
 interface DatasetsViewProps {
+  onNavigatorVersion?: (id: string | null) => void;
   workspaceId: string;
   isAdmin?: boolean;
   canExport?: boolean;
@@ -111,6 +112,7 @@ function parseEnumMapParam(raw: string): Record<string, string> {
 }
 
 export function DatasetsView({
+  onNavigatorVersion,
   workspaceId,
   isAdmin = false,
   canExport = true,
@@ -250,7 +252,11 @@ export function DatasetsView({
         const urlDsId = params.get("datasetId");
         const urlVerId = params.get("versionId");
         if (urlDsId) {
-          const match = dRes.data.items.find(d => d.id === urlDsId);
+          let match = dRes.data.items.find(d => d.id === urlDsId);
+          if (!match) {
+            const result=await fetchDataset(workspaceId,urlDsId);
+            if(result.ok) match=result.data;
+          }
           if (match) {
             setSelectedFolderId(match.folder_id);
             setManagedDataset(match);
@@ -259,7 +265,11 @@ export function DatasetsView({
         } else if (urlVerId && vRes.ok) {
           const ver = vRes.data.find(v => v.id === urlVerId);
           if (ver) {
-            const match = dRes.data.items.find(d => d.id === ver.dataset_id);
+            let match = dRes.data.items.find(d => d.id === ver.dataset_id);
+            if (!match) {
+              const target = await fetchDataset(workspaceId, ver.dataset_id);
+              if (target.ok) match = target.data;
+            }
             if (match) {
               setSelectedFolderId(match.folder_id);
               setManagedDataset(match);
@@ -754,13 +764,14 @@ export function DatasetsView({
   if (managedDataset) {
     const latestDs = datasets.find(d => d.id === managedDataset.id) ?? managedDataset;
     return (
-      <div className="space-y-4">
+      <div id={"nav-target-"+latestDs.id} className="space-y-4">
         <DatasetVersionManagementView
           workspaceId={workspaceId}
           dataset={latestDs}
           versions={versions}
           templates={templates}
           initialVersionId={deepLinkVersionId}
+          onNavigatorVersion={onNavigatorVersion}
           locale={locale}
           onBack={() => {
             setManagedDataset(null);

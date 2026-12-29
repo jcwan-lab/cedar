@@ -1,13 +1,11 @@
-# CEDAR 1.0.2
+# CEDAR 1.0.3 · Navigator V1
 
-发布日期为 2026-12-22，对应标签为 `v1.0.2`。维护者已确认本机 Agent 真实会话验收通过。
+**尚未发布。** `release/1.0.3` 提供默认关闭的 Web 对话导航。当前可安装版本见 [1.0.2 发布记录](releases/1.0.2.md)。
 
-本次拆分工作流任务和执行记录，加入本机 MCP 执行诊断、Web 授权、PKCE 兑换与刷新令牌轮换。本机 MCP 已接入内置令牌，支持授权管理、撤销和逐请求复核。新增远程 MCP 配置离线检查，远程启动仍禁用。只支持[用户本地 Agent 直连](apps/mcp/local-agent.md)，提供六个可配置的只读工具，不提供项目级 Agent。
+本版可搜索 31 项双语指南，定位项目、任务、数据集和作业，诊断指定评估执行。支持跨页追问、已确认偏好和滚动压缩。单独开启写入后，可预览并确认创建标注项目、数据集和评估任务。MCP 仍限本机。
 
-从 1.0.1 升级开发环境时，先同步依赖，在隔离数据库验证 `d102_workflow_tasks` 和 `d103_oauth` 两项迁移。授权页面依赖 Web 构建产物。共享环境变更前需维护者评审。
+本地升级需依次应用 `d104_navigator`、`d105_navigator_usage`、`d106_navigator_topics` 和 `d107_navigator_actions`。仅打开 `CEDAR_NAVIGATOR_ENABLED` 即可使用本地查询。`CEDAR_NAVIGATOR_WRITES_ENABLED` 默认关闭。模型开关默认关闭。
 
-已统一应用内认证与业务查询的数据库配置。Python、API、CLI、MCP 握手、Web 和锁文件版本均为 1.0.2。
+隔离 PostgreSQL 离线回归 356 项通过（含两轮模拟与评分器测试），Web 构建和 Chrome 合成场景已通过。[第十二轮 Gemini 3.5 Flash-Lite 合成验收](harness/plan/release_1.0.3/gemini-round-12.md)在同一轮中严格通过 50/50，未触发兜底。已按工具拆分参数，分开校验能力查询与创建请求。合成创建题只验证补参。普通会话文本外发未开放，未部署。合并前仍需维护者评审。
 
-本地隔离 PostgreSQL 全量测试 200 项通过，Alembic 无模型差异，Web 类型检查和构建通过。本机开发库已完成 `c3e4a8d9f201 → d103_oauth` 升级核对，并通过本地 MCP SDK Host 跑通 OAuth 授权、令牌轮换、`inspect_attempt` 调用与撤销验证。
-
-[数据库隔离与版本核对](releases/1.0.2.md#数据库隔离与版本核对) · [完整发布说明](releases/1.0.2.md) · [版本索引](releases/README.md) · [验收清单](harness/plan/release_1.0.2/checklist.md)
+[完整发布说明](releases/1.0.3.md) · [版本索引](releases/README.md) · [验收证据和缺项](harness/plan/release_1.0.3/checklist.md#验收记录)

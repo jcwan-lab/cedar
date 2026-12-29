@@ -34,6 +34,10 @@ import { RunnersView } from "../evaluations/RunnersView";
 import { AsyncJobsProvider, useAsyncJobs } from "../jobs/AsyncJobsContext";
 import { ProjectsManagementView } from "../projects/ProjectsManagementView";
 import { MyTasksView } from "../tasks/MyTasksView";
+import { ExecutionSnapshot } from "../navigator/ExecutionSnapshot";
+import { Navigator } from "../navigator/Navigator";
+import { navigationQuery } from "../../core/navigation/navigator";
+import type { Action, EvaluationSelection } from "../../core/types/navigator";
 import { TemplatesView } from "../templates/TemplatesView";
 
 type NavKey = "tasks" | ModuleKey | "acl" | "platform_admin" | "cli";
@@ -43,6 +47,7 @@ interface WorkspaceShellProps {
   locale: Locale;
   apiStatus: ConnectionState;
   text: AppMessages;
+  search: string;
   pathname: string;
   onNavigate: (nextPath: string, replace?: boolean) => void;
   onLocaleChange: (locale: Locale) => void;
@@ -158,6 +163,7 @@ export function WorkspaceShell({
   apiStatus,
   text,
   pathname,
+  search,
   onNavigate,
   onLocaleChange,
   onSwitchWorkspace,
@@ -240,9 +246,32 @@ export function WorkspaceShell({
   }
 
   function selectNav(key: NavKey) {
-    if (activeNav !== key && !requestNavigation()) return;
+    if ((activeNav !== key || search) && !requestNavigation()) return;
     setActiveNav(key);
     onNavigate(NAV_PATHS[key], false);
+  }
+
+  // Drop the private panel and all pending callbacks on a cross-tab account change.
+  // Leave the current editor mounted so a dirty form is never discarded by another tab.
+  const [navigatorRevision, setNavigatorRevision] = useState(0);
+  useEffect(() => {
+    if (!session.navigator_enabled || typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("cedar.session");
+    channel.onmessage = () => setNavigatorRevision(value => value + 1);
+    return () => channel.close();
+  }, [session.navigator_enabled]);
+
+  const [navigatorVersion, setNavigatorVersion] = useState<string | null>(null);
+  const [selection, setSelection] = useState<EvaluationSelection | null>(null);
+
+  function navigatorAction(action: Action): boolean {
+    const query = navigationQuery(action);
+    if (query === null || action.destination === "jobs" || !isNavAllowed(action.destination)) return false;
+    const key = action.destination === "exports" && hasDatasetsModule ? "datasets" : action.destination;
+    if ((key !== activeNav || query !== search) && !requestNavigation()) return false;
+    setActiveNav(key);
+    onNavigate(NAV_PATHS[key] + query);
+    return true;
   }
 
   function navButton(key: NavKey, label: string, icon: ReactNode, badge?: string) {
@@ -309,7 +338,7 @@ export function WorkspaceShell({
             sidebarCollapsed ? "w-[68px]" : "w-[256px]"
           }`}
         >
-          <div className={`space-y-3 border-b border-cedar-separator ${sidebarCollapsed ? "px-2.5 py-3.5" : "p-4"}`}>
+          <header className={`space-y-3 border-b border-cedar-separator ${sidebarCollapsed ? "px-2.5 py-3.5" : "p-4"}`}>
             <div className={`flex items-center ${sidebarCollapsed ? "flex-col gap-2.5" : "justify-between"}`}>
               <div className="flex items-center gap-2.5">
                 <div className="relative">
@@ -358,6 +387,22 @@ export function WorkspaceShell({
               </div>
             </div>
 
+            {activeWorkspace && session.navigator_enabled && (
+              <Navigator
+                key={[session.user.id, activeWorkspace.id, activeWorkspace.modules.join(","), activeWorkspace.is_workspace_admin, navigatorRevision].join(":")}
+                workspace={activeWorkspace.id}
+                workspaceName={activeWorkspace.name}
+                pageName={activeNav==="tasks" ? isZh?"我的任务":"My tasks" :
+                  activeNav==="acl" ? isZh?"权限管理":"Access" :
+                  activeNav==="cli" || activeNav==="platform_admin" ? "" : text.moduleLabels[activeNav]}
+                locale={locale}
+                collapsed={sidebarCollapsed}
+                page={activeNav === "cli" || activeNav === "platform_admin" ? null : activeNav}
+                selection={activeNav === "evaluations" ? selection : null}
+                versionId={activeNav === "datasets" ? navigatorVersion : null}
+                navigate={navigatorAction}
+              />
+            )}
             {!sidebarCollapsed && (
               session.workspaces.length > 0 ? (
                 <CedarSelect
@@ -375,7 +420,7 @@ export function WorkspaceShell({
                 <div className="rounded-xl bg-cedar-surface-muted px-3 py-2 text-xs text-cedar-muted">{text.noWorkspace}</div>
               )
             )}
-          </div>
+          </header>
 
           <nav className={`flex-1 overflow-y-auto py-4 space-y-5 ${sidebarCollapsed ? "px-2" : "px-3"}`}>
             {activeWorkspace && (
@@ -514,20 +559,21 @@ export function WorkspaceShell({
         </aside>
 
         {/* Full-Width Scrollable Main Content */}
-        <main className="flex-1 min-w-0 overflow-y-auto px-8 py-7">
+        <main data-cedar-page={activeNav} className="flex-1 min-w-0 overflow-y-auto px-8 py-7">
           <div className="mx-auto w-full max-w-[1440px]">
             {activeNav === "tasks" && activeWorkspace && (
-              <MyTasksView key={activeWorkspace.id} workspaceId={activeWorkspace.id} locale={locale} />
+              <MyTasksView key={activeWorkspace.id + search} workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "projects" && activeWorkspace && (
-              <ProjectsManagementView workspaceId={activeWorkspace.id} locale={locale} />
+              <ProjectsManagementView key={activeWorkspace.id + search} workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "templates" && activeWorkspace && (
               <TemplatesView workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "datasets" && activeWorkspace && (
               <DatasetsView
-                key={activeWorkspace.id}
+                onNavigatorVersion={session.navigator_enabled ? setNavigatorVersion : undefined}
+                key={activeWorkspace.id + search}
                 workspaceId={activeWorkspace.id}
                 isAdmin={Boolean(activeWorkspace.is_workspace_admin || session.user.is_platform_admin)}
                 canExport={hasExportsModule}
@@ -541,7 +587,10 @@ export function WorkspaceShell({
               <RunnersView workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "evaluations" && activeWorkspace && (
-              <EvaluationsView key={activeWorkspace.id} workspaceId={activeWorkspace.id} locale={locale} />
+              new URLSearchParams(search).get("tab")==="snapshot" ?
+                <ExecutionSnapshot key={activeWorkspace.id+search} workspace={activeWorkspace.id} locale={locale}
+                 query={search} select={setSelection} back={()=>selectNav("evaluations")} /> :
+                <EvaluationsView key={activeWorkspace.id + search} onSelection={setSelection} workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "acl" && activeWorkspace && (
               <UserAclView

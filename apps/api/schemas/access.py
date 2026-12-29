@@ -30,6 +30,7 @@ class UserProfile(CedarSchema):
 
 
 class AuthSessionResponse(CedarSchema):
+    navigator_enabled: bool = False
     oauth_grants_url: str | None = None
     user: UserProfile
     client_type: ClientType

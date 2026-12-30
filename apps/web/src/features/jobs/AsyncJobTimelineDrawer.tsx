@@ -301,7 +301,7 @@ export function AsyncJobTimelineDrawer({
                         {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                       </span>
                     </button>
-                    <RecordId value={job.id} locale={locale} />
+                    <RecordId value={job.id} displayId={job.display_id} locale={locale} />
                   </div>
 
                   {/* Expanded Timeline Details */}

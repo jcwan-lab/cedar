@@ -32,7 +32,7 @@
 
 ## 📊 Development Progress & Current Capabilities
 
-**[1.0.3 release candidate](harness/plan/release_1.0.3/rc-acceptance.md)** · Dataset, project, task, export and other lists now show compact IDs. Hover for the full value or click to copy it. Navigator V1 has a frozen scope of 102 tools, including eight confirmed writes available outside test fixtures. Standard chat requires an approved text policy, daily limits and consent for each message. Live synthetic checks still show gaps in guidance, cross-page progress and summary retention. No deployment has taken place.
+**[1.0.3 release candidate](harness/plan/release_1.0.3/rc-acceptance.md)** · Project, dataset, task and export lists show permanent numbers such as **Project #12**. Click to copy the number. Each table has its own sequence. Existing links and API calls keep their UUIDs. Apply the [d110 migration](apps/api/db/migrations/versions/d110_display_ids.py) before upgrading the API and Web app. Navigator V1 has a frozen scope of 102 tools, including eight confirmed writes available outside test fixtures. Standard chat requires an approved text policy, daily limits and consent for each message. Live synthetic checks still show gaps in guidance, cross-page progress and summary retention. No deployment has taken place.
 
 Navigator chat now streams Markdown from Gemini through the API to the Web panel. You can stop generation while reading. Workspace facts and action cards appear after validation. If the connection drops, the panel checks the original request without submitting it again. See the [streaming contract](harness/plan/release_1.0.3/runtime.md#对话怎样流式返回).
 

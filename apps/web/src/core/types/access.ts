@@ -11,6 +11,7 @@ export interface HealthResponse {
 }
 
 export interface UserProfile {
+  display_id: number;
   id: string;
   username: string;
   is_active: boolean;
@@ -18,6 +19,7 @@ export interface UserProfile {
 }
 
 export interface WorkspaceSummary {
+  display_id: number;
   id: string;
   slug: string;
   name: string;

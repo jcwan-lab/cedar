@@ -102,6 +102,7 @@ export interface EvaluationSelection {
 type PublicInputs = { batch_size: number | null; concurrency: number | null };
 
 export interface EvaluationRef extends EvaluationSelection {
+  display_id: number | null;
   attempt_number: number | null;
   status: string;
   model: string | null;
@@ -166,6 +167,8 @@ export interface Memory {
 }
 
 export interface Resource {
+  display_id: number | null;
+  dataset_display_id: number | null;
   kind: "project" | "assignment" | "task" | "version" | "dataset" | "job";
   id: string;
   label: string;

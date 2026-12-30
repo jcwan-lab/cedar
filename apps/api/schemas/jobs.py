@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from apps.api.db.serialization import CedarSchema
+from apps.api.db.serialization import CedarSchema, DisplayId
 from apps.api.enums.jobs import BackgroundJobStatus, JobEventLevel, OutboxStatus
 
 
@@ -21,6 +21,7 @@ class BackgroundJobEventResponse(CedarSchema):
 
 
 class BackgroundJobResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     scope_key: str
     task_name: str

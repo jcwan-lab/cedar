@@ -96,6 +96,7 @@ def list_my_task_projects(
                 cancelled_cnt = sc.get(StepAttemptStatus.CANCELLED.value, 0)
                 step_dtos.append(
                     MyTaskStepSummary(
+                        display_id=st.display_id,
                         id=st.id,
                         step_order=st.step_order,
                         name=st.name,
@@ -112,6 +113,7 @@ def list_my_task_projects(
                 )
             batch_dtos.append(
                 MyTaskBatchSummary(
+                    display_id=batch.display_id,
                     id=batch.id,
                     name=batch.name,
                     template_version_id=tv.id,
@@ -127,6 +129,7 @@ def list_my_task_projects(
             continue
         result.append(
             MyTaskProjectResponse(
+                display_id=proj.display_id,
                 project_id=proj.id,
                 project_name=proj.name,
                 project_description=proj.description,
@@ -192,6 +195,7 @@ def list_my_claimed_tasks(
         seen_ids.add(att.id)
         items.append(
             MyClaimedTaskResponse(
+                display_id=att.display_id,
                 attempt_id=att.id,
                 work_item_id=wi.id,
                 source_item_id=src.id,
@@ -218,6 +222,7 @@ def list_my_claimed_tasks(
         seen_ids.add(att.id)
         items.append(
             MyClaimedTaskResponse(
+                display_id=att.display_id,
                 attempt_id=att.id,
                 work_item_id=wi.id,
                 source_item_id=src.id,

@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy import text
 
+from apps.api.db.display_ids import display_number
 from apps.api.core.errors import CedarError
 from apps.api.db.base import utcnow
 from apps.api.db.models.navigator import RunRow, ToolCallRow
@@ -369,7 +370,7 @@ def search_filter(
         ):
             raise Unavailable("invalid_source")
         query.keyword = dict(current.bindings).get(step.keyword, step.keyword)
-        if kind == "jobs":
+        if kind == "jobs" and display_number(query.keyword) is None:
             # The planner selected the job tool. Bind its literal ID after quote validation.
             try:
                 query.job_id = UUID(query.keyword)

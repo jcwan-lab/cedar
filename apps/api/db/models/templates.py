@@ -16,7 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from apps.api.db.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from apps.api.db.base import Base, CreatedAtMixin, DisplayIdMixin, TimestampMixin, UUIDPrimaryKeyMixin
 from apps.api.enums.templates import TemplateOwnership, TemplateRendererKey, TemplateVersionStatus
 
 _OWNERSHIP_SQL = ", ".join(f"'{v.value}'" for v in TemplateOwnership)
@@ -26,7 +26,7 @@ _RENDERER_SQL = ", ".join(f"'{v.value}'" for v in TemplateRendererKey)
 JSON_COLUMN = JSON().with_variant(JSONB, "postgresql")
 
 
-class Template(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Template(DisplayIdMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "templates"
     __table_args__ = (
         CheckConstraint(f"ownership IN ({_OWNERSHIP_SQL})", name="ck_templates_ownership"),
@@ -41,7 +41,7 @@ class Template(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     created_by: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
-class TemplateVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+class TemplateVersion(DisplayIdMixin, UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "template_versions"
     __table_args__ = (
         UniqueConstraint("template_id", "version", name="uq_template_versions_template_ver"),
@@ -64,7 +64,7 @@ class TemplateVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     created_by: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
-class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Project(DisplayIdMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "projects"
 
     workspace_id: Mapped[UUID] = mapped_column(
@@ -75,7 +75,7 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     created_by: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
-class Batch(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+class Batch(DisplayIdMixin, UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     # Explicit dataset re-acceptance fallback for annotation-only batches.
     reviewer_user_ids: Mapped[list[str]] = mapped_column(JSON_COLUMN, nullable=False, default=list)
     reviewer_group_ids: Mapped[list[str]] = mapped_column(JSON_COLUMN, nullable=False, default=list)

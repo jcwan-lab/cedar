@@ -1,7 +1,11 @@
 from collections.abc import Sequence
-from typing import Generic, TypeVar
+from typing import Annotated, Generic, TypeVar
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from apps.api.db.display_ids import MAX_DISPLAY_ID
+
+DisplayId = Annotated[int, Field(strict=True, ge=1, le=MAX_DISPLAY_ID)]
 
 T = TypeVar("T", bound=BaseModel)
 

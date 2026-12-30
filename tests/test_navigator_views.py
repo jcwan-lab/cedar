@@ -230,8 +230,18 @@ def test_views_and_replay(request: pytest.FixtureRequest, scenario: str) -> None
             )["text"]
         )
         with sessions() as db:
-            db.add(Project(workspace_id=ws, name="ASR Proj"))
+            number = str(empty.display_id)
+            numeric = Project(workspace_id=ws, name=number)
+            db.add_all([numeric, Project(workspace_id=ws, name="ASR Proj")])
             db.commit()
+        for keyword, expected_ids in [(number, {empty_id, str(numeric.id)}), (f"#{number}", {empty_id})]:
+            lookup = ask(
+                f"项目 {keyword} 进展如何", snapshot("runners", "runners"),
+                discover="projects", tool="get_project_overview", args=dict(keyword=keyword),
+            )["evidence"]
+            assert {row["id"] for row in lookup["resources"]} == expected_ids
+            if len(expected_ids) > 1:
+                assert lookup["decision"] == "AMBIGUOUS"
         result = ask(
             "ASR Proj 这个项目进展如何",
             snapshot("runners", "runners"),

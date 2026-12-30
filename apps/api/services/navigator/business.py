@@ -4,6 +4,7 @@ from math import isfinite
 from uuid import UUID
 from sqlalchemy import func, or_, select
 
+from apps.api.db.display_ids import number_or_name
 from apps.api.db.base import utcnow
 from apps.api.db.models.datasets import (
     Dataset,
@@ -81,14 +82,16 @@ def project_read(
         else None
     )
     pid = current.project_id if current else previous
-    stmt = select(Project.id, Project.name).where(Project.workspace_id == ws)
+    stmt = select(Project.id, Project.name, Project.display_id).where(Project.workspace_id == ws)
     if keyword:
-        stmt = stmt.where(func.lower(Project.name) == keyword.lower())
+        stmt = stmt.where(
+            number_or_name(keyword, Project.display_id, func.lower(Project.name) == keyword.lower())
+        )
     elif pid:
         stmt = stmt.where(Project.id == pid)
     projects = [
-        Resource(kind="project", id=k, label=n, observed_at=utcnow())
-        for k, n in db.execute(stmt.order_by(Project.name, Project.id).limit(10))
+        Resource(kind="project", id=k, display_id=display_id, label=n, observed_at=utcnow())
+        for k, n, display_id in db.execute(stmt.order_by(Project.name, Project.id).limit(10))
     ]
     ev = Evidence(
         requires=[D.PROJECTS], resources=projects, page=ask.page if current else None
@@ -454,21 +457,22 @@ def page_read(scope: Scope, ask: Ask, name: str, positions: list[int]) -> Result
         }.get(f.view)
         if not model:
             raise missing()
-        names = dict(
-            scope.db.execute(
-                select(model.id, User.username if model is User else model.name).where(
-                    model.id.in_(keys)
-                )
-            ).all()
-        )
+        names = {
+            key: (label, number)
+            for key, label, number in scope.db.execute(
+                select(model.id, User.username if model is User else model.name, model.display_id)
+                .where(model.id.in_(keys))
+            )
+        }
         for i, key in zip(indices, keys, strict=True):
             if key not in names:
                 raise missing()
-            lines.append(f"{i}. {names[key]}")
+            label, number = names[key]
+            lines.append(f"{i}. {label}")
             if f.view == "projects":
                 ev.resources.append(
                     Resource(
-                        kind="project", id=key, label=names[key], observed_at=utcnow()
+                        kind="project", id=key, display_id=number, label=label, observed_at=utcnow()
                     )
                 )
     return Result("\n".join(lines), ev, name)
@@ -607,7 +611,7 @@ def _read(
             )
         ds = get_dataset(db, ws, scope.user_id, f.object_id)
         ev.resources = [
-            Resource(kind="dataset", id=ds.id, label=ds.name, observed_at=utcnow())
+            Resource(kind="dataset", id=ds.id, display_id=ds.display_id, label=ds.name, observed_at=utcnow())
         ]
         if name == "get_dataset":
             text = (
@@ -768,6 +772,7 @@ def _read(
                 Resource(
                     kind="project" if D.ACL in scope.allowed else "assignment",
                     id=project.project_id,
+                    display_id=project.display_id,
                     label=project.project_name,
                     observed_at=utcnow(),
                 )

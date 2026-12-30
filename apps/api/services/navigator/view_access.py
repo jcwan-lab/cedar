@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import Select, func, select, or_
 
+from apps.api.db.display_ids import display_number
 from apps.api.db.models.access import WorkspaceMember
 from apps.api.db.models.datasets import (
     Dataset,
@@ -46,6 +47,7 @@ def registry_rows(
     if term:
         records = records.where(
             or_(
+                model.display_id == display_number(term),
                 func.lower(model.name).contains(term, autoescape=True),
                 func.lower(model.description).contains(term, autoescape=True),
             )

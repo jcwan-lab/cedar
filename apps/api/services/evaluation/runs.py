@@ -78,6 +78,7 @@ def to_run_response(db: Session, run: EvaluationTask) -> EvaluationRunResponse:
     attempt_dtos = [to_attempt_response(a) for a in attempts]
     latest = attempt_dtos[-1] if attempt_dtos else None
     return EvaluationRunResponse(
+        display_id=run.display_id,
         type=run.type,
         id=run.id,
         workspace_id=run.workspace_id,

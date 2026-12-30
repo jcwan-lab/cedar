@@ -359,6 +359,7 @@ def test_browser(monkeypatch: pytest.MonkeyPatch) -> None:
             )
         db.commit()
         old_job_id = str(old_job.id)
+        job_number = f"#{old_job.display_id}"
     plans: dict[str, gateway.Payload] = {
         "算 WER": dict(tool="navigate_to", feature_id="evaluations.create"),
         "如何发起评估": dict(tool="search_features", feature_id="evaluations.create"),
@@ -378,6 +379,7 @@ def test_browser(monkeypatch: pytest.MonkeyPatch) -> None:
         "查找项目 ASR Proj": dict(tool="search_projects", keyword="ASR Proj"),
         "我的预留任务": dict(tool="list_my_tasks", task_status="reserved"),
         "列出测试数据集": dict(tool="search_datasets", purpose="test"),
+        "异步任务 " + job_number: dict(tool="inspect_background_job", keyword=job_number),
         "异步任务 " + old_job_id: dict(tool="inspect_background_job", keyword=old_job_id),
         "训练导出": dict(tool="navigate_to", feature_id="exports.home"),
         "现在有几个 runner": dict(tool="list_runners"),
@@ -457,6 +459,7 @@ def test_browser(monkeypatch: pytest.MonkeyPatch) -> None:
                     reserved["id"],
                     project_id,
                     old_job_id,
+                    job_number,
                 ],
                 input=ALICE_TEST_PASSWORD,
                 text=True,

@@ -117,7 +117,7 @@ export function ModelsRegistryTab({ workspaceId, locale, models, onChanged }: Mo
                   <Cloud className="h-3.5 w-3.5 text-[#6366f1]" />
                 )}
                 <span className="font-semibold text-[#1e1b2e]">{v.version_label}</span>
-                <RecordId value={v.id} locale={locale} />
+                <RecordId value={v.id} displayId={v.display_id} locale={locale} />
                 <Chip
                   size="sm"
                   variant="soft"

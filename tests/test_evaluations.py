@@ -652,6 +652,8 @@ def test_e1_e2_e3_e5_argo_asr_evaluation_guards_idempotency_compare_and_cli(
         window = {**args, "created_from": item.created_at.isoformat(),
                   "created_before": page.items[-1].created_at.isoformat()}
         assert invoke_list_tasks(window, lambda _: user_id).items == [item]
+        by_number = invoke_list_tasks({**args, "query": f"#{run1['display_id']}"}, lambda _: user_id)
+        assert by_number.items == [item]
         assert not invoke_list_tasks({**args, "query": "%"}, lambda _: user_id).items
         assert not invoke_list_tasks({**args, "status": "failed"}, lambda _: user_id).items
         with pytest.raises(AccessError):

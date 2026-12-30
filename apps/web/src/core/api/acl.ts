@@ -3,6 +3,7 @@ import type { UserProfile, WorkspaceSummary } from "../types/access";
 import { apiRequest, type ApiResult } from "./client";
 
 export interface WorkspaceMemberRecord {
+  display_id: number;
   workspace_id: string;
   user_id: string;
   username: string;
@@ -11,6 +12,7 @@ export interface WorkspaceMemberRecord {
 }
 
 export interface WorkspaceGroupRecord {
+  display_id: number;
   id: string;
   workspace_id: string;
   name: string;
@@ -44,14 +46,14 @@ export function resetPlatformUserPassword(userId: string, password: string): Pro
   });
 }
 
-export function listPlatformWorkspaces(): Promise<ApiResult<Array<Pick<WorkspaceSummary, "id" | "slug" | "name">>>> {
+export function listPlatformWorkspaces(): Promise<ApiResult<Array<Pick<WorkspaceSummary, "id" | "display_id" | "slug" | "name">>>> {
   return apiRequest("/api/admin/workspaces");
 }
 
 export function createPlatformWorkspace(payload: {
   slug: string;
   name: string;
-}): Promise<ApiResult<Pick<WorkspaceSummary, "id" | "slug" | "name">>> {
+}): Promise<ApiResult<Pick<WorkspaceSummary, "id" | "display_id" | "slug" | "name">>> {
   return apiRequest("/api/admin/workspaces", { method: "POST", body: payload });
 }
 

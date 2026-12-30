@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import Field
 
 from apps.api.schemas.workflow import BatchStepInput
-from apps.api.db.serialization import CedarInputSchema, CedarSchema
+from apps.api.db.serialization import CedarInputSchema, CedarSchema, DisplayId
 from apps.api.enums.templates import (
     TemplateOwnership,
     TemplateRendererKey,
@@ -52,6 +52,7 @@ class ValidateSampleResponse(CedarSchema):
 
 
 class TemplateVersionResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     template_id: UUID
     version: int
@@ -67,6 +68,7 @@ class TemplateVersionResponse(CedarSchema):
 
 
 class TemplateResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     data_type: UUID
     workspace_id: UUID | None
@@ -87,6 +89,7 @@ class UpdateProjectRequest(CedarInputSchema):
 
 
 class ProjectResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     name: str
@@ -104,6 +107,7 @@ class CreateWorkflowBatchRequest(CreateBatchRequest):
 
 
 class BatchResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     project_id: UUID

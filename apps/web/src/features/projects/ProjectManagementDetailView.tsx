@@ -527,8 +527,9 @@ export function ProjectManagementDetailView({
             <div className="flex items-center gap-2">
               <FolderKanban className="h-4 w-4 text-cedar-primary" />
               <h1 className="text-lg font-bold tracking-tight text-cedar-ink">{project.name}</h1>
+              <RecordId value={project.id} displayId={project.display_id} locale={locale} />
             </div>
-            <p className="text-xs text-cedar-muted">{project.description || project.id}</p>
+            {project.description && <p className="text-xs text-cedar-muted">{project.description}</p>}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -722,7 +723,7 @@ export function ProjectManagementDetailView({
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-cedar-ink">{b.batch_name}</span>
-                        <RecordId value={b.batch_id} locale={locale} />
+                        <RecordId value={b.batch_id} displayId={b.display_id} locale={locale} />
                         <Chip size="sm" variant="soft" color={b.completion_rate >= 100 ? "success" : "accent"}>
                           {b.completion_rate}%
                         </Chip>
@@ -733,7 +734,7 @@ export function ProjectManagementDetailView({
                             <span className="rounded bg-cedar-surface-muted px-1.5 py-0.5 font-medium text-cedar-ink">
                               {s.name} ({s.kind})
                             </span>
-                            <RecordId value={s.id} locale={locale} />
+                            <RecordId value={s.id} displayId={s.display_id} locale={locale} />
                             {idx < b.steps.length - 1 && <span>→</span>}
                           </span>
                         ))}
@@ -903,7 +904,7 @@ export function ProjectManagementDetailView({
                       const canManage = row.status === "ready" || row.status === "in_progress";
                       return (
                         <tr key={row.attempt_id} className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle">
-                          <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={row.attempt_id} locale={locale} /></td>
+                          <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={row.attempt_id} displayId={row.display_id} locale={locale} /></td>
                           <td className="px-4 py-3 font-mono font-semibold text-cedar-ink">{row.stable_sample_key}</td>
                           <td className="px-4 py-3">
                             <div className="font-medium text-cedar-ink">{row.batch_name}</div>
@@ -984,7 +985,7 @@ export function ProjectManagementDetailView({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-bold text-cedar-ink">{item.stable_sample_key}</span>
-                        <RecordId value={item.source_item_id} locale={locale} />
+                        <RecordId value={item.source_item_id} displayId={item.display_id} locale={locale} />
                         <Chip size="sm" variant="soft">{item.batch_name}</Chip>
                         <Chip size="sm" variant="soft" color={statusChipColor(item.current_status)}>
                           {item.current_status}

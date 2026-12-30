@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
-const [port, task, attempt, second, version, reserved, project, oldJob] = process.argv.slice(2);
+const [port, task, attempt, second, version, reserved, project, oldJob, jobNumber] = process.argv.slice(2);
 const profile = task === "zoom" ? fs.mkdtempSync(path.join(os.tmpdir(), "cedar-zoom-")) : null;
 const options = {
   channel: "chrome",
@@ -74,13 +74,16 @@ try {
   const panel = page.locator(".cedar-nav");
   const open = async () => page.getByRole("button", { name: "CEDAR Navigator", exact: true }).click();
   const verifyId = async (id) => {
-    const button = page.locator('button[aria-label^="复制完整 ID"][title*="' + id + '"]').first();
+    const button = page.locator('button[aria-label^="复制编号"][title*="' + id + '"]').first();
     await button.waitFor();
-    assert.ok((await button.textContent()).includes(id.slice(0, 8) + "…" + id.slice(-4)));
+    const number = await button.locator("bdi").innerText();
+    assert.match(number, /^#[1-9][0-9]*$/);
+    await page.evaluate(() => { window.copiedRecord = null; });
     const before = page.url();
     await button.click();
-    await page.waitForFunction((value) => window.copiedRecord === value, id);
+    await page.waitForFunction((value) => window.copiedRecord === value, number.slice(1));
     assert.equal(page.url(), before);
+    return number;
   };
   const checkPlacement = async (trigger, menu) => {
     const field = await trigger.boundingBox();
@@ -513,7 +516,12 @@ try {
     assert.ok(queued.resource_id && queued.resource_id !== queued.labels.job_id);
     await page.goto(root + "/projects?projectId=" + second);
     await page.getByText("导出与回归 (Export)", { exact: true }).first().click();
-    await verifyId(queued.resource_id);
+    const exportNumber = await verifyId(queued.resource_id);
+    const taskFilter = page.getByLabel("导出任务编号");
+    await taskFilter.fill("#9007199254740991");
+    await page.getByText("没有匹配该编号的导出任务。").waitFor();
+    await taskFilter.fill(exportNumber.slice(1));
+    await page.locator('button[title*="' + queued.resource_id + '"]').waitFor();
   } else if (task === "actions") {
     await open();
     await send("先创建标注项目，然后创建数据集，然后发起评估");
@@ -925,7 +933,13 @@ try {
     await open();
     await checkOrder("Runner 数量", "已发布版本", "新建 Runner");
     await page.locator('a[href="/projects"]').click();
-    await verifyId(project);
+    const projectNumber = await verifyId(project);
+    const filter = page.getByPlaceholder("搜索项目名称或编号...");
+    await filter.fill("#9007199254740991");
+    await page.locator('button[title*="' + project + '"]').waitFor({state:"hidden"});
+    await filter.fill(projectNumber);
+    await page.locator('button[title*="' + project + '"]').waitFor();
+    await filter.clear();
     await mainView
       .getByText(/ASR Proj/)
       .first()
@@ -988,7 +1002,13 @@ try {
     await panel.getByTitle("重置尺寸").click();
     await page.locator('a[href="/datasets"]').click();
     await mainView.getByText("ASR Benchmarks", { exact: true }).first().click();
-    await verifyId(reserved);
+    const datasetNumber = await verifyId(reserved);
+    const datasetSearch = page.getByPlaceholder("搜索数据集名称或编号...");
+    await datasetSearch.fill("#9007199254740991");
+    await mainView.getByText("未找到匹配的数据集。").waitFor();
+    await datasetSearch.fill(datasetNumber);
+    await mainView.getByText("Speech Benchmark", { exact: true }).first().waitFor();
+    await datasetSearch.clear();
     await mainView.getByText("Speech Benchmark", { exact: true }).first().click();
     await mainView.getByText(/工作区草稿 ·/).click();
     await checkOrder("数据集概况", "样本列表", "冻结数据集");
@@ -1321,14 +1341,15 @@ try {
     await page.goForward();
     await page.locator("#queue-" + reserved).waitFor();
     await open();
-    await send("异步任务 " + oldJob);
+    await send("异步任务 " + jobNumber);
     await panel
       .locator("article")
       .last()
-      .getByRole("button", { name: new RegExp(oldJob.slice(0, 8)) })
+      .getByRole("button", { name: new RegExp(jobNumber + "\\b") })
       .click();
     await page.getByLabel("Close timeline").waitFor();
     await page.locator("#nav-target-" + oldJob).waitFor();
+    assert.equal(await verifyId(oldJob), jobNumber);
     await page.keyboard.press("Control+k");
     await panel.getByRole("button", { name: "返回作业" }).waitFor();
     const selectedJob = page.waitForResponse(

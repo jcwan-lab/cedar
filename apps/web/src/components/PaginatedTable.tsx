@@ -1,4 +1,4 @@
-import { RecordId } from "./RecordId";
+import { matchesDisplayId, RecordId } from "./RecordId";
 import { CedarSelect } from "./CedarSelect";
 import { usePageLayer } from "../features/navigator/PageState";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -39,7 +39,7 @@ interface PaginatedTableProps<T> {
 
 const PAGE_SIZES = [10, 20, 50];
 
-export function PaginatedTable<T>({
+export function PaginatedTable<T extends { display_id: number }>({
   navigatorView,
   navigatorFolder,
   navigatorAttempt,
@@ -60,7 +60,7 @@ export function PaginatedTable<T>({
   isLoading = false,
 }: PaginatedTableProps<T>) {
   const columns: TableColumnDef<T>[] = [
-    { key: "id", header: "ID", width: "1%", render: row => <RecordId value={rowKey(row)} locale={locale} /> },
+    { key: "id", header: "ID", width: "1%", render: row => <RecordId displayId={row.display_id} value={rowKey(row)} locale={locale} /> },
     ...dataColumns,
   ];
   const [innerPage, setInnerPage] = useState(1);
@@ -74,7 +74,7 @@ export function PaginatedTable<T>({
   const filtered = useMemo(() => {
     if (!searchFilter || !query.trim()) return rows;
     const q = query.trim().toLowerCase();
-    return rows.filter(r => searchFilter(r, q));
+    return rows.filter(r => matchesDisplayId(r.display_id, q) || searchFilter(r, q));
   }, [rows, query, searchFilter]);
 
   const totalCount = serverTotal ?? filtered.length;

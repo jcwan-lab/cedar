@@ -3,9 +3,10 @@
 from uuid import UUID
 
 from sqlalchemy import Select, func, or_, select
+from apps.api.db.display_ids import display_number
 from apps.api.db.models.datasets import Dataset, DatasetVersion, ExportRecord
 from apps.api.db.models.access import User, WorkspaceMember
-from apps.api.db.models.workflow import WorkspaceGroup
+from apps.api.db.models.workflow import SourceItem, WorkspaceGroup
 from apps.api.db.models.evaluation import EvaluationTask, EvaluationPrediction
 from apps.api.db.models.runner import WorkflowAttempt
 from apps.api.db.models.templates import Project, Template
@@ -83,9 +84,11 @@ def samples(
             scope.db.scalars(stmt.where(p.source_item_id.in_(window.rows)))
         ) == set(window.rows)
     if window.query:
-        stmt = stmt.where(
-            func.lower(p.stable_sample_key).contains(
-                window.query.strip().lower(), autoescape=True
+        q = window.query.strip().lower()
+        stmt = stmt.join(SourceItem, SourceItem.id == p.source_item_id).where(
+            or_(
+                SourceItem.display_id == display_number(q),
+                func.lower(p.stable_sample_key).contains(q, autoescape=True),
             )
         )
     return (
@@ -131,6 +134,7 @@ def visible(scope: Scope, focus: TableFocus | ExportsFocus, replay: bool) -> boo
                 User, User.id == ExportRecord.requested_by
             ).where(
                 or_(
+                    ExportRecord.display_id == display_number(q),
                     func.lower(ExportRecord.recipe_name).contains(q, autoescape=True),
                     func.lower(User.username).contains(q, autoescape=True),
                 )
@@ -161,6 +165,7 @@ def visible(scope: Scope, focus: TableFocus | ExportsFocus, replay: bool) -> boo
                 WorkflowAttempt, WorkflowAttempt.id == EvaluationTask.latest_attempt_id
             ).where(
                 or_(
+                    EvaluationTask.display_id == display_number(q),
                     *(
                         func.lower(column).contains(q, autoescape=True)
                         for column in (
@@ -187,6 +192,7 @@ def visible(scope: Scope, focus: TableFocus | ExportsFocus, replay: bool) -> boo
             .order_by(User.username)
         )
         key = User.id
+        number = User.display_id
         name = User.username
     elif focus.view == "groups":
         listing = (
@@ -195,6 +201,7 @@ def visible(scope: Scope, focus: TableFocus | ExportsFocus, replay: bool) -> boo
             .order_by(WorkspaceGroup.name)
         )
         key = WorkspaceGroup.id
+        number = WorkspaceGroup.display_id
         name = WorkspaceGroup.name
     elif focus.view == "projects":
         listing = (
@@ -203,6 +210,7 @@ def visible(scope: Scope, focus: TableFocus | ExportsFocus, replay: bool) -> boo
             .order_by(Project.created_at, Project.id)
         )
         key = Project.id
+        number = Project.display_id
         name = Project.name
     else:
         listing = (
@@ -216,13 +224,14 @@ def visible(scope: Scope, focus: TableFocus | ExportsFocus, replay: bool) -> boo
             .order_by(Template.ownership, Template.created_at, Template.id)
         )
         key = Template.id
+        number = Template.display_id
         name = Template.name
     if replay:
         return set(scope.db.scalars(listing.where(key.in_(window.rows)))) == set(
             window.rows
         )
     if q:
-        listing = listing.where(func.lower(name).contains(q, autoescape=True))
+        listing = listing.where(or_(number == display_number(q), func.lower(name).contains(q, autoescape=True)))
     return (
         list(scope.db.scalars(listing.offset(offset).limit(window.size))) == window.rows
     )

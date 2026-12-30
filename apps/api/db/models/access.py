@@ -14,7 +14,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from apps.api.db.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from apps.api.db.base import Base, CreatedAtMixin, DisplayIdMixin, TimestampMixin, UUIDPrimaryKeyMixin
 from apps.api.enums.access import ClientType, ModuleKey, OneTimeTokenPurpose
 
 _MODULE_SQL_LIST = ", ".join(f"'{m.value}'" for m in ModuleKey)
@@ -22,7 +22,7 @@ _CLIENT_TYPE_SQL_LIST = ", ".join(f"'{c.value}'" for c in ClientType)
 _TOKEN_PURPOSE_SQL_LIST = ", ".join(f"'{p.value}'" for p in OneTimeTokenPurpose)
 
 
-class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class User(DisplayIdMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "users"
 
     username: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
@@ -31,7 +31,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_platform_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
-class Workspace(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+class Workspace(DisplayIdMixin, UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "workspaces"
 
     slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)

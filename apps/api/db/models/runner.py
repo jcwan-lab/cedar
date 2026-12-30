@@ -8,11 +8,11 @@ from sqlalchemy import DateTime, Enum, ForeignKey, ForeignKeyConstraint, Index, 
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 
-from apps.api.db.base import Base, utcnow
+from apps.api.db.base import Base, DisplayIdMixin, utcnow
 from apps.api.enums.runner import WorkflowTaskType
 
 
-class Runner(Base):
+class Runner(DisplayIdMixin, Base):
     __tablename__ = "runners"
     __table_args__ = (
         UniqueConstraint("workspace_id", "name", name="uq_runners_ws_name"),
@@ -26,7 +26,7 @@ class Runner(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
-class RunnerVersion(Base):
+class RunnerVersion(DisplayIdMixin, Base):
     __tablename__ = "runner_versions"
     __table_args__ = (
         UniqueConstraint("runner_id", "version", name="uq_runner_versions_num"),
@@ -54,7 +54,7 @@ class RunnerVersion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
-class WorkflowTask(Base):
+class WorkflowTask(DisplayIdMixin, Base):
     __tablename__ = "workflow_tasks"
     __table_args__ = (
         Index("ix_workflow_tasks_ws_status", "workspace_id", "status"),

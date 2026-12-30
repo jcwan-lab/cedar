@@ -291,8 +291,9 @@ def list_dataset_version_members_with_diff(
             base_digests[bm.source_item_id] = bm.sample_digest
 
     current_members = list(
-        db.scalars(
-            select(VersionMember)
+        db.execute(
+            select(VersionMember, SourceItem.display_id)
+            .join(SourceItem, SourceItem.id == VersionMember.source_item_id)
             .where(VersionMember.version_id == version.id)
             .order_by(VersionMember.stable_sample_key.asc())
         ).all()
@@ -303,7 +304,7 @@ def list_dataset_version_members_with_diff(
     cnt_modified = 0
     cnt_added = 0
 
-    for vm in current_members:
+    for vm, source_number in current_members:
         base_digest = base_digests.get(vm.source_item_id)
         if base_digest is None:
             status_val = MemberDiffStatus.ADDED
@@ -317,6 +318,8 @@ def list_dataset_version_members_with_diff(
 
         enriched.append(
             VersionMemberDiffItemResponse(
+                display_id=source_number,
+                membership_display_id=vm.display_id,
                 membership_id=vm.id,
                 source_item_id=vm.source_item_id,
                 stable_sample_key=vm.stable_sample_key,
@@ -337,7 +340,8 @@ def list_dataset_version_members_with_diff(
         filtered = [
             item
             for item in filtered
-            if q in item.stable_sample_key.lower()
+            if q.removeprefix("#") in (str(item.display_id), str(item.membership_display_id))
+            or q in item.stable_sample_key.lower()
             or q in str(item.source_item_id).lower()
             or q in str(item.membership_id).lower()
         ]
@@ -417,6 +421,7 @@ def get_dataset_item_lineage(
         ann_payload = graph_map[rev.id] if rev.id in graph_map else dict(rev.payload or {})
         memberships.append(
             ItemMembershipHistoryEntry(
+                membership_display_id=vm.display_id,
                 version_id=dv.id,
                 version_number=dv.version_number,
                 version_label=f"v{dv.version_number}",

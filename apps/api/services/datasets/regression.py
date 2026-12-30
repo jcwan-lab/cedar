@@ -64,6 +64,7 @@ def _dataset_has_draft(db: Session, ds: Dataset) -> bool:
 def _to_dataset_response(db: Session, ds: Dataset) -> DatasetResponse:
     count = db.scalar(select(func.count(DatasetMember.id)).where(DatasetMember.dataset_id == ds.id)) or 0
     return DatasetResponse(
+        display_id=ds.display_id,
         id=ds.id,
         workspace_id=ds.workspace_id,
         folder_id=ds.folder_id,
@@ -565,6 +566,7 @@ def publish_dataset_version(
 
     db.commit()
     return DatasetVersionResponse(
+        display_id=version.display_id,
         id=version.id,
         workspace_id=version.workspace_id,
         dataset_id=version.dataset_id,
@@ -614,6 +616,7 @@ def list_dataset_versions(
         count = db.scalar(select(func.count(VersionMember.id)).where(VersionMember.version_id == ver.id)) or 0
         out.append(
             DatasetVersionListItemResponse(
+                display_id=ver.display_id,
                 id=ver.id,
                 dataset_id=ds.id,
                 dataset_name=ds.name,
@@ -665,6 +668,7 @@ def get_dataset_version(
         for vm, rev in vms
     ]
     return DatasetVersionResponse(
+        display_id=version.display_id,
         id=version.id,
         workspace_id=version.workspace_id,
         dataset_id=version.dataset_id,
@@ -732,6 +736,7 @@ def list_dataset_items(
         v_label = f"v{ver.version_number}"
         return [
             DatasetItemDetailResponse(
+                display_id=src.display_id,
                 template_version_id=vm.template_version_id,
                 source_item_id=src.id,
                 stable_sample_key=src.stable_sample_key,
@@ -787,6 +792,7 @@ def list_dataset_items(
         )
         items.append(
             DatasetItemDetailResponse(
+                display_id=src.display_id,
                 source_item_id=src.id,
                 stable_sample_key=src.stable_sample_key,
                 accepted_revision_id=rev.id,

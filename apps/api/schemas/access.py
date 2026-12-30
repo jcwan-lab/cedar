@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from apps.api.db.serialization import CedarInputSchema, CedarSchema
+from apps.api.db.serialization import CedarInputSchema, CedarSchema, DisplayId
 from apps.api.enums.access import ClientType, ModuleKey, OneTimeTokenPurpose
 
 
@@ -15,6 +15,7 @@ class LoginRequest(CedarInputSchema):
 
 
 class WorkspaceSummary(CedarSchema):
+    display_id: DisplayId
     id: UUID
     slug: str
     name: str
@@ -23,6 +24,7 @@ class WorkspaceSummary(CedarSchema):
 
 
 class UserProfile(CedarSchema):
+    display_id: DisplayId
     id: UUID
     username: str
     is_active: bool
@@ -83,6 +85,7 @@ class CreateWorkspaceRequest(CedarInputSchema):
 
 
 class WorkspaceResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     slug: str
     name: str
@@ -98,6 +101,7 @@ class SetWorkspaceModulesRequest(CedarInputSchema):
 
 
 class WorkspaceMemberResponse(CedarSchema):
+    display_id: DisplayId
     workspace_id: UUID
     user_id: UUID
     username: str

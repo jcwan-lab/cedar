@@ -70,6 +70,7 @@ def build_attempt_response(
     draft = load_draft(db, attempt_draft_key(attempt))
 
     return StepAttemptResponse(
+        display_id=attempt.display_id,
         id=attempt.id,
         workspace_id=attempt.workspace_id,
         batch_id=attempt.batch_id,

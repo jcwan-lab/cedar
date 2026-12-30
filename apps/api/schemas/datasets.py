@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
 
-from apps.api.db.serialization import CedarInputSchema, CedarSchema
+from apps.api.db.serialization import CedarInputSchema, CedarSchema, DisplayId
 from apps.api.enums.datasets import (
     DatasetPurpose,
     ExportFormat,
@@ -37,6 +37,7 @@ class GrantFolderMemberRequest(CedarInputSchema):
 
 
 class DatasetFolderResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     parent_id: UUID | None
@@ -67,6 +68,7 @@ class UpdateDatasetRequest(CedarInputSchema):
 
 
 class DatasetResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     folder_id: UUID
@@ -133,6 +135,7 @@ class DatasetDraftReviewResult(CedarSchema):
 
 
 class DatasetItemDetailResponse(CedarSchema):
+    display_id: DisplayId
     review: DatasetDraftReviewInfo | None = None
     template_version_id: UUID
     source_item_id: UUID
@@ -180,6 +183,7 @@ class VersionMemberResponse(CedarSchema):
 
 
 class DatasetVersionListItemResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     dataset_id: UUID
     dataset_name: str
@@ -193,6 +197,7 @@ class DatasetVersionListItemResponse(CedarSchema):
 
 
 class DatasetVersionResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     dataset_id: UUID
@@ -222,6 +227,7 @@ class CreateExportRequest(CedarInputSchema):
 
 
 class ExportRecordResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     dataset_version_id: UUID
@@ -259,6 +265,7 @@ class CreateProjectExportTaskRequest(CedarInputSchema):
 
 
 class ProjectExportTaskResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     project_id: UUID
@@ -367,6 +374,8 @@ class DatasetVersionLineageResponse(CedarSchema):
 
 
 class VersionMemberDiffItemResponse(CedarSchema):
+    display_id: DisplayId
+    membership_display_id: DisplayId
     membership_id: UUID
     source_item_id: UUID
     stable_sample_key: str
@@ -402,6 +411,7 @@ class DatasetVersionMembersPageResponse(CedarSchema):
 
 
 class ItemMembershipHistoryEntry(CedarSchema):
+    membership_display_id: DisplayId
     version_id: UUID
     version_number: int
     version_label: str

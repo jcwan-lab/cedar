@@ -13,6 +13,7 @@ export interface BackgroundJobEvent {
 }
 
 export interface BackgroundJob {
+  display_id: number;
   id: string;
   scope_key: string;
   task_name: string;

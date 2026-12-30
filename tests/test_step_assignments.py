@@ -96,6 +96,9 @@ def test_step_membership_visibility_replacement_and_review() -> None:
         queues = base + "/tasks/projects"
         assert client.get(queues, headers=admin).json() == []
         q = client.get(queues, headers=first["headers"]).json()
+        assert q[0]["display_id"] == client.get(base + "/projects", headers=admin).json()[0]["display_id"]
+        assert q[0]["batches"][0]["display_id"] == result.json()["display_id"]
+        assert q[0]["batches"][0]["steps"][0]["display_id"] == steps[0]["display_id"]
         assert [b["name"] for b in q[0]["batches"]] == ["One"]
         assert len(q[0]["batches"][0]["steps"]) == 1
         assert [
@@ -118,10 +121,13 @@ def test_step_membership_visibility_replacement_and_review() -> None:
             path + "/claims/next", json=claim, headers=first["headers"]
         ).json()["attempts"][0]
         assert client.delete(roster + "/" + uid, headers=admin).is_success
-        assert (
-            len(client.get(base + "/tasks/claimed", headers=first["headers"]).json())
-            == 1
-        )
+        claimed = client.get(base + "/tasks/claimed", headers=first["headers"]).json()
+        assert len(claimed) == 1
+        details = client.get(
+            project + "/details", headers=admin, params={"search": f"#{old['display_id']}"}
+        ).json()
+        assert [row["attempt_id"] for row in details["tasks"]] == [old["id"]]
+        assert details["tasks"][0]["display_id"] == claimed[0]["display_id"] == old["display_id"]
         assignment = {"assigned_user_ids": [alternate]}
         patch = path + "/steps/" + sid
         assert (

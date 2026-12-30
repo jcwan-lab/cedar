@@ -35,7 +35,8 @@ def test_readonly_resource_search() -> None:
                         template_id=UUID(env["asr_tpl_id"]),
                     )
                 )
-            db.add(Project(name="hidden", workspace_id=ws))
+            hidden = Project(name="hidden", workspace_id=ws)
+            db.add(hidden)
             job = BackgroundJob(
                 scope_key=workspace_scope_key(ws),
                 task_name="fixture",
@@ -48,6 +49,11 @@ def test_readonly_resource_search() -> None:
             db.add(job)
             db.commit()
             job_id = job.id
+            dataset = db.get(Dataset, UUID(env["dataset_id"]))
+            assert dataset
+            dataset_number = f"#{dataset.display_id}"
+            job_number = f"#{job.display_id}"
+            hidden_number = f"#{hidden.display_id}"
         version = 1
 
         absent_job = uuid4()
@@ -62,6 +68,9 @@ def test_readonly_resource_search() -> None:
             9: dict(tool="inspect_background_job", keyword=str(job_id)),
             10: dict(tool="inspect_background_job", keyword=str(absent_job)),
             11: dict(tool="inspect_background_job", keyword="not-an-id"),
+            12: dict(tool="inspect_background_job", keyword=job_number),
+            13: dict(tool="search_projects", keyword=hidden_number),
+            14: dict(tool="search_datasets", keyword=dataset_number),
         }
 
         def ask(text: str, **extra: object) -> Message:
@@ -101,6 +110,12 @@ def test_readonly_resource_search() -> None:
         assert selected.search and selected.search.job_id == job_id
         assert not ask(f"查询作业 {absent_job}").evidence.resources
         assert not ask("查询作业 not-an-id").evidence.resources
+        numbered = ask(f"查询作业 {job_number}").evidence.resources
+        assert [(r.id, r.label) for r in numbered] == [(job_id, job_number)]
+        assert not ask(f"查找项目 {hidden_number}").evidence.resources
+        versions = ask(f"查找数据集 {dataset_number}").evidence.resources
+        assert versions and all(v.dataset_display_id == dataset.display_id for v in versions)
+        assert all(v.display_id for v in versions)
         for page, error in [("datasets", 404), ("tasks", 422)]:
             invalid = client.post(
                 path + "/messages",

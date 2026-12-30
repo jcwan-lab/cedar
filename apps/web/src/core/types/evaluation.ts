@@ -7,6 +7,7 @@ import type {
 } from "../enums";
 
 export interface RunnerVersionSummary {
+  display_id: number;
   id: string;
   workspace_id: string;
   runner_id: string;
@@ -29,6 +30,7 @@ export interface RunnerVersionSummary {
 }
 
 export interface RunnerSummary {
+  display_id: number;
   id: string;
   workspace_id: string;
   name: string;
@@ -38,6 +40,7 @@ export interface RunnerSummary {
 }
 
 export interface ModelVersionSummary {
+  display_id: number;
   id: string;
   workspace_id: string;
   model_id: string;
@@ -51,6 +54,7 @@ export interface ModelVersionSummary {
 }
 
 export interface ModelSummary {
+  display_id: number;
   id: string;
   workspace_id: string;
   name: string;
@@ -76,6 +80,7 @@ export interface EvaluationMetric {
 }
 
 export interface EvaluationPrediction {
+  display_id: number;
   source_item_id: string;
   stable_sample_key: string;
   accepted_revision_id: string;
@@ -105,6 +110,7 @@ export interface EvaluationAttempt {
 }
 
 export interface EvaluationRunSummary {
+  display_id: number;
   type: typeof WORKFLOW_TASK_TYPES.EVALUATION;
   id: string;
   workspace_id: string;

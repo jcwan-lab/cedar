@@ -1,4 +1,4 @@
-import { RecordId } from "../../components/RecordId";
+import { matchesDisplayId, RecordId } from "../../components/RecordId";
 import { usePageLayer } from "../navigator/PageState";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Input, Switch, Tabs } from "@heroui/react";
@@ -129,6 +129,7 @@ export function DatasetsView({
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [wsMembers, setWsMembers] = useState<WorkspaceMemberRecord[]>([]);
   const [folderSearch, setFolderSearch] = useState("");
+  const [datasetSearch, setDatasetSearch] = useState("");
   const [pendingAnswers, setPendingAnswers] = useState<{ id: string; key: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -589,11 +590,12 @@ export function DatasetsView({
           ? allItems
           : allItems.filter(
               d =>
+                matchesDisplayId(d.display_id, q) ||
                 d.name.toLowerCase().includes(q) ||
                 d.description.toLowerCase().includes(q) ||
                 (d.language ?? "").toLowerCase().includes(q),
             );
-        return { folder, items: matchedItems, visible: folderMatches || matchedItems.length > 0 };
+        return { folder, items: matchedItems, visible: folderMatches || matchesDisplayId(folder.display_id, q) || matchedItems.length > 0 };
       })
       .filter(g => g.visible);
   }, [folders, datasets, folderSearch, templateNameById]);
@@ -727,7 +729,12 @@ export function DatasetsView({
     [folders, selectedFolder],
   );
 
-  const expanded = folderDatasets.filter(d => expandedDatasets[d.id]);
+  useEffect(() => setDatasetSearch(""), [selectedFolderId]);
+  const datasetQuery = datasetSearch.trim().toLowerCase();
+  const visibleDatasets = datasetQuery
+    ? folderDatasets.filter(d => matchesDisplayId(d.display_id, datasetQuery) || d.name.toLowerCase().includes(datasetQuery))
+    : folderDatasets;
+  const expanded = visibleDatasets.filter(d => expandedDatasets[d.id]);
   const activeRow = expanded.length === 1 ? expanded[0] : null;
   const focusedDataset = activeCanvasItem?.dataset ?? managedDataset ?? activeRow;
   const rowVersions = versions.filter(v => v.dataset_id===activeRow?.id).sort((a,b)=>b.version_number-a.version_number);
@@ -918,8 +925,8 @@ export function DatasetsView({
                 onChange={e => setFolderSearch(e.target.value)}
                 placeholder={
                   isZh
-                    ? "按目录名、绑定模板、数据集名称或语言搜索..."
-                    : "Search folders, bound templates, datasets, or languages..."
+                    ? "搜索目录、模板、数据集、编号或语言..."
+                    : "Search folders, templates, datasets, IDs or languages..."
                 }
                 className="w-full pl-8"
               />
@@ -995,6 +1002,7 @@ export function DatasetsView({
                     </button>
 
                     <div className="flex flex-wrap items-center gap-3 shrink-0">
+                      <RecordId value={folder.id} displayId={folder.display_id} locale={locale} />
                       <div className="flex items-center gap-3 text-xs text-cedar-muted tabular-nums">
                         <span>
                           <strong className="text-cedar-ink">{stats.datasetCount}</strong>{" "}
@@ -1114,7 +1122,7 @@ export function DatasetsView({
                   <h1 className="text-lg font-bold tracking-tight text-cedar-ink">
                     {selectedFolder.name}
                   </h1>
-                  <RecordId value={selectedFolder.id} locale={locale} />
+                  <RecordId value={selectedFolder.id} displayId={selectedFolder.display_id} locale={locale} />
                   {selectedFolder.template_id && templateNameById.get(selectedFolder.template_id) ? (
                     <Chip size="sm" variant="soft" color="accent">
                       {isZh
@@ -1292,9 +1300,18 @@ export function DatasetsView({
 
             {/* TAB 1: DATASETS IN THIS FOLDER */}
             <Tabs.Panel id="datasets" className="pt-4">
-              {folderDatasets.length === 0 ? (
+              <Input
+                className="mb-3 w-full max-w-xs"
+                aria-label={isZh ? "查找数据集" : "Find a dataset"}
+                placeholder={isZh ? "搜索数据集名称或编号..." : "Search dataset name or ID..."}
+                value={datasetSearch}
+                onChange={event => setDatasetSearch(event.target.value)}
+              />
+              {visibleDatasets.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-cedar-border bg-cedar-surface py-12 text-center text-xs text-cedar-subtle">
-                  {isZh
+                  {datasetQuery
+                    ? (isZh ? "未找到匹配的数据集。" : "No matching datasets.")
+                    : isZh
                     ? "该目录下暂无数据集，点击右上角「新建数据集」开始创建。"
                     : "No datasets in this folder yet. Click 'New Dataset' above to create one."}
                 </div>
@@ -1313,7 +1330,7 @@ export function DatasetsView({
                       </tr>
                     </thead>
                     <tbody>
-                      {folderDatasets.map(d => {
+                      {visibleDatasets.map(d => {
                         const isExpanded = Boolean(expandedDatasets[d.id]);
                         const dsVersions = versions
                           .filter(v => v.dataset_id === d.id)
@@ -1331,7 +1348,7 @@ export function DatasetsView({
                         return (
                           <Fragment key={d.id}>
                             <tr className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors">
-                              <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={d.id} locale={locale} /></td>
+                              <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={d.id} displayId={d.display_id} locale={locale} /></td>
                               <td className="px-5 py-3">
                                 <div className="flex items-center gap-2">
                                   <button
@@ -1361,7 +1378,7 @@ export function DatasetsView({
                                 </div>
                                 {activeVersion && (
                                   <div className="ml-8 flex items-center gap-1 text-[11px] text-cedar-muted">
-                                    {isZh ? "版本 ID" : "Version ID"} <RecordId value={activeVersion.id} locale={locale} />
+                                    {isZh ? "版本 ID" : "Version ID"} <RecordId value={activeVersion.id} displayId={activeVersion.display_id} locale={locale} />
                                   </div>
                                 )}
                               </td>

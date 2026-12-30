@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
+from apps.api.db.display_ids import display_number, number_or_name
 from apps.api.db.base import utcnow
 from apps.api.db.models.datasets import Dataset, DatasetVersion, VersionMember
 from apps.api.db.models.jobs import BackgroundJob
@@ -59,23 +60,27 @@ def search(scope: Scope, query: Search) -> Evidence:
     ws, now = scope.workspace_id, utcnow()
     cards: list[Resource] = []
     required: list[Destination] = []
+    number = display_number(query.keyword)
     if query.kind == "projects":
         management = Destination.PROJECTS in scope.allowed
-        projects = select(Project.id, Project.name).where(Project.workspace_id == ws)
+        projects = select(Project.id, Project.name, Project.display_id).where(Project.workspace_id == ws)
         if not management:
             projects = projects.where(project_filter(scope))
         if query.keyword:
             projects = projects.where(
-                Project.name.icontains(query.keyword, autoescape=True)
+                number_or_name(
+                    query.keyword, Project.display_id, Project.name.icontains(query.keyword, autoescape=True)
+                )
             )
         required.append(Destination.PROJECTS if management else Destination.TASKS)
-        for pid, name in scope.db.execute(
+        for pid, name, project_number in scope.db.execute(
             projects.order_by(Project.name, Project.id).offset(query.offset).limit(11)
         ):
             cards.append(
                 Resource(
                     kind="project" if management else "assignment",
                     id=pid,
+                    display_id=project_number,
                     label=name,
                     observed_at=now,
                 )
@@ -83,7 +88,7 @@ def search(scope: Scope, query: Search) -> Evidence:
     elif query.kind == "tasks":
         required.append(Destination.TASKS)
         tasks = (
-            select(StepAttempt.id, Batch.name, StepAttempt.status)
+            select(StepAttempt.id, Batch.name, StepAttempt.status, StepAttempt.display_id)
             .join(Batch, Batch.id == StepAttempt.batch_id)
             .where(
                 StepAttempt.workspace_id == ws,
@@ -91,6 +96,8 @@ def search(scope: Scope, query: Search) -> Evidence:
                 lease_filter(scope),
             )
         )
+        if query.keyword:
+            tasks = tasks.where(StepAttempt.display_id == number)
         if query.task_status:
             tasks = tasks.where(
                 StepAttempt.status
@@ -100,7 +107,7 @@ def search(scope: Scope, query: Search) -> Evidence:
                     else StepAttemptStatus.IN_PROGRESS
                 )
             )
-        for tid, name, status in scope.db.execute(
+        for tid, name, status, task_number in scope.db.execute(
             tasks.order_by(StepAttempt.updated_at.desc(), StepAttempt.id)
             .offset(query.offset)
             .limit(11)
@@ -109,6 +116,7 @@ def search(scope: Scope, query: Search) -> Evidence:
                 Resource(
                     kind="task",
                     id=tid,
+                    display_id=task_number,
                     label=name,
                     detail="reserved"
                     if status == StepAttemptStatus.READY
@@ -130,7 +138,9 @@ def search(scope: Scope, query: Search) -> Evidence:
             select(
                 Dataset.id,
                 Dataset.name,
+                Dataset.display_id,
                 DatasetVersion.id,
+                DatasetVersion.display_id,
                 DatasetVersion.version_number,
                 DatasetVersion.purpose,
                 members,
@@ -147,11 +157,13 @@ def search(scope: Scope, query: Search) -> Evidence:
         )
         if query.keyword:
             datasets = datasets.where(
-                Dataset.name.icontains(query.keyword, autoescape=True)
+                number_or_name(
+                    query.keyword, Dataset.display_id, Dataset.name.icontains(query.keyword, autoescape=True)
+                )
             )
         if query.purpose:
             datasets = datasets.where(DatasetVersion.purpose == query.purpose)
-        for did, name, vid, num, purpose, count in scope.db.execute(
+        for did, name, dataset_number, vid, version_display_id, num, purpose, count in scope.db.execute(
             datasets.order_by(
                 Dataset.name, Dataset.id, DatasetVersion.version_number.desc()
             )
@@ -162,6 +174,8 @@ def search(scope: Scope, query: Search) -> Evidence:
                 Resource(
                     kind="version" if vid else "dataset",
                     id=vid or did,
+                    display_id=version_display_id if vid else dataset_number,
+                    dataset_display_id=dataset_number if vid else None,
                     label=name,
                     detail=f"v{num} · {purpose} · n={count}" if vid else "",
                     observed_at=now,
@@ -172,15 +186,18 @@ def search(scope: Scope, query: Search) -> Evidence:
         required.append(Destination.JOBS)
         jobs = select(
             BackgroundJob.id,
+            BackgroundJob.display_id,
             BackgroundJob.status,
             BackgroundJob.progress_percent,
             BackgroundJob.last_error_code,
         ).where(BackgroundJob.scope_key == workspace_scope_key(ws))
         if query.job_id:
             jobs = jobs.where(BackgroundJob.id == query.job_id)
+        if query.keyword:
+            jobs = jobs.where(BackgroundJob.display_id == number)
         if query.failed:
             jobs = jobs.where(BackgroundJob.status == BackgroundJobStatus.FAILED)
-        for jid, state, progress, error_code in scope.db.execute(
+        for jid, job_number, state, progress, error_code in scope.db.execute(
             jobs.order_by(BackgroundJob.created_at.desc(), BackgroundJob.id)
             .offset(query.offset)
             .limit(11)
@@ -200,7 +217,8 @@ def search(scope: Scope, query: Search) -> Evidence:
                 Resource(
                     kind="job",
                     id=jid,
-                    label=str(jid)[:8],
+                    display_id=job_number,
+                    label=f"#{job_number}",
                     detail=f"{BackgroundJobStatus(state)} · {progress}%{category}",
                     observed_at=now,
                 )

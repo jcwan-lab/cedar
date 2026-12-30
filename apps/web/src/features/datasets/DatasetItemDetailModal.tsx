@@ -146,7 +146,7 @@ export function DatasetItemDetailModal({
               </Chip>
             </div>
             <p className="text-xs text-cedar-muted">
-              Membership {item.membership_id.slice(0, 8)} · Item {item.source_item_id.slice(0, 8)}
+              Membership #{item.membership_display_id} · Item #{item.display_id}
             </p>
           </div>
         </div>
@@ -218,9 +218,9 @@ export function DatasetItemDetailModal({
                 {isZh ? "不可变成员快照（Immutable Membership）" : "Immutable Membership"}
               </div>
               <dl className="grid grid-cols-[110px_1fr] gap-y-2.5 text-xs">
-                <dt className="text-cedar-muted">Item ID</dt>
+                <dt className="text-cedar-muted">Item UUID</dt>
                 <dd className="font-mono text-cedar-ink break-all">{item.source_item_id}</dd>
-                <dt className="text-cedar-muted">Membership ID</dt>
+                <dt className="text-cedar-muted">Membership UUID</dt>
                 <dd className="font-mono text-cedar-ink break-all">{item.membership_id}</dd>
                 <dt className="text-cedar-muted">Item Kind</dt>
                 <dd className="font-medium text-cedar-ink">dataset_items</dd>
@@ -273,7 +273,7 @@ export function DatasetItemDetailModal({
                               {m.diff_status.toUpperCase()}
                             </Chip>
                             <span className="font-mono text-[11px] text-cedar-muted">
-                              Membership {m.membership_id.slice(0, 8)}
+                              Membership #{m.membership_display_id}
                             </span>
                             {isCurrent && (
                               <Chip size="sm" variant="soft" color="accent">

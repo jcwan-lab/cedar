@@ -115,6 +115,7 @@ def get_project_overview(db: Session, *, workspace_id: UUID, project_id: UUID) -
     for s in steps:
         steps_by_batch[s.batch_id].append(
             BatchStepBrief(
+                display_id=s.display_id,
                 id=s.id,
                 assigned_user_ids=s.assigned_user_ids,
                 assigned_group_ids=s.assigned_group_ids,
@@ -184,6 +185,7 @@ def get_project_overview(db: Session, *, workspace_id: UUID, project_id: UUID) -
 
         batch_rows.append(
             ProjectBatchProgressResponse(
+                display_id=b.display_id,
                 batch_id=b.id,
                 reviewer_user_ids=b.reviewer_user_ids,
                 reviewer_group_ids=b.reviewer_group_ids,
@@ -361,7 +363,8 @@ def get_project_details(
 
         uname = user_map.get(a.lease_holder_id) if a.lease_holder_id else None
         if q and not (
-            q in src.stable_sample_key.lower()
+            q.removeprefix("#") == str(a.display_id)
+            or q in src.stable_sample_key.lower()
             or q in batch.name.lower()
             or q in step.name.lower()
             or (uname and q in uname.lower())
@@ -371,6 +374,7 @@ def get_project_details(
         payload_rev_id = a.submitted_revision_id or a.input_revision_id or accepted_map.get(src.id)
         task_rows.append(
             ProjectTaskDetailRow(
+                display_id=a.display_id,
                 attempt_id=a.id,
                 work_item_id=wi.id,
                 source_item_id=src.id,
@@ -448,6 +452,7 @@ def get_project_details(
 
         data_rows.append(
             ProjectDataDetailRow(
+                display_id=src.display_id,
                 source_item_id=src.id,
                 stable_sample_key=src.stable_sample_key,
                 batch_id=batch.id,

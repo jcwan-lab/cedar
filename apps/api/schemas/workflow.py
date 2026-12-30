@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
 
-from apps.api.db.serialization import CedarInputSchema, CedarSchema
+from apps.api.db.serialization import CedarInputSchema, CedarSchema, DisplayId
 from apps.api.enums.workflow import (
     ActivitySignalType,
     ClaimMode,
@@ -28,6 +28,7 @@ class WorkspaceGroupMemberActionRequest(CedarInputSchema):
 
 
 class WorkspaceGroupResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     name: str
@@ -111,6 +112,7 @@ class UpdateBatchStepRequest(CedarInputSchema):
 
 
 class BatchStepResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     batch_id: UUID
     step_order: int
@@ -154,6 +156,7 @@ class ClaimNextRequest(CedarInputSchema):
 
 
 class StepAttemptResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     batch_id: UUID
@@ -260,6 +263,7 @@ class ActiveTimeSummaryResponse(CedarSchema):
 
 
 class MyTaskStepSummary(CedarSchema):
+    display_id: DisplayId
     id: UUID
     step_order: int = 1
     name: str
@@ -275,6 +279,7 @@ class MyTaskStepSummary(CedarSchema):
 
 
 class MyClaimedTaskResponse(CedarSchema):
+    display_id: DisplayId
     attempt_id: UUID
     work_item_id: UUID
     source_item_id: UUID
@@ -295,6 +300,7 @@ class MyClaimedTaskResponse(CedarSchema):
 
 
 class MyTaskBatchSummary(CedarSchema):
+    display_id: DisplayId
     id: UUID
     name: str
     template_version_id: UUID
@@ -306,6 +312,7 @@ class MyTaskBatchSummary(CedarSchema):
 
 
 class MyTaskProjectResponse(CedarSchema):
+    display_id: DisplayId
     project_id: UUID
     project_name: str
     project_description: str
@@ -313,6 +320,7 @@ class MyTaskProjectResponse(CedarSchema):
 
 
 class BatchStepBrief(CedarSchema):
+    display_id: DisplayId
     assigned_user_ids: list[str]
     assigned_group_ids: list[str]
     id: UUID
@@ -327,6 +335,7 @@ class BatchStepBrief(CedarSchema):
 
 
 class ProjectBatchProgressResponse(CedarSchema):
+    display_id: DisplayId
     reviewer_user_ids: list[str]
     reviewer_group_ids: list[str]
     batch_id: UUID
@@ -367,6 +376,7 @@ class ProjectOverviewResponse(CedarSchema):
 
 
 class ProjectTaskDetailRow(CedarSchema):
+    display_id: DisplayId
     attempt_id: UUID
     work_item_id: UUID
     source_item_id: UUID
@@ -403,6 +413,7 @@ class ProjectDataWorkflowTrailEntry(CedarSchema):
 
 
 class ProjectDataDetailRow(CedarSchema):
+    display_id: DisplayId
     source_item_id: UUID
     stable_sample_key: str
     batch_id: UUID

@@ -1,4 +1,4 @@
-import { RecordId } from "../../components/RecordId";
+import { matchesDisplayId, RecordId } from "../../components/RecordId";
 import { usePageLayer, useLocalLinks } from "../navigator/PageState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Card, Chip, Input } from "@heroui/react";
@@ -56,9 +56,9 @@ interface MyTasksViewProps {
 }
 
 interface ActiveQueueSelection {
-  project: MyTaskProject;
-  batch: MyTaskBatchSummary;
-  step: MyTaskStepSummary;
+  project: Pick<MyTaskProject, "project_name">;
+  batch: Pick<MyTaskBatchSummary, "id" | "name" | "annotation_schema">;
+  step: Pick<MyTaskStepSummary, "id" | "name">;
 }
 
 const INACTIVITY_THRESHOLD_MS = 180_000; // 3 minutes
@@ -283,17 +283,27 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
     return () => window.clearInterval(timer);
   }, [workspaceId, activeAttempt?.id, activeAttempt?.lease_generation]);
 
+  const taskQuery = search.trim().toLowerCase();
+  const visibleClaims = claimedTasks.filter(item =>
+    !taskQuery || matchesDisplayId(item.display_id, taskQuery) ||
+    [item.project_name, item.batch_name, item.step_name, item.stable_sample_key].some(
+      field => field.toLowerCase().includes(taskQuery),
+    ),
+  );
+
   const filteredProjects = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return projects;
     return projects.filter(
       p =>
+        matchesDisplayId(p.display_id, q) ||
         p.project_name.toLowerCase().includes(q) ||
         p.batches.some(
           b =>
+            matchesDisplayId(b.display_id, q) ||
             b.name.toLowerCase().includes(q) ||
             b.template_name.toLowerCase().includes(q) ||
-            b.steps.some(s => s.name.toLowerCase().includes(q)),
+            b.steps.some(s => matchesDisplayId(s.display_id, q) || s.name.toLowerCase().includes(q)),
         ),
     );
   }, [projects, search]);
@@ -393,34 +403,9 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
     const step = batch?.steps.find(s => s.id === item.step_id);
 
     const queue: ActiveQueueSelection = {
-      project: proj ?? {
-        project_id: item.project_id,
-        project_name: item.project_name,
-        project_description: "",
-        batches: [],
-      },
-      batch: batch ?? {
-        id: item.batch_id,
-        name: item.batch_name,
-        template_version_id: "",
-        template_name: item.template_name,
-        renderer_key: item.renderer_key,
-        annotation_schema: item.annotation_schema,
-        total_items: 1,
-        steps: [],
-      },
-      step: step ?? {
-        id: item.step_id,
-        step_order: 1,
-        name: item.step_name,
-        kind: item.step_kind,
-        total_count: 1,
-        ready_count: 0,
-        in_progress_count: 1,
-        completed_count: 0,
-        returned_count: 0,
-        cancelled_count: 0,
-      },
+      project: proj ?? { project_name: item.project_name },
+      batch: batch ?? { id: item.batch_id, name: item.batch_name, annotation_schema: item.annotation_schema },
+      step: step ?? { id: item.step_id, name: item.step_name },
     };
 
     const res = await openReserved(workspaceId, item.batch_id, item.attempt_id);
@@ -734,7 +719,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                   >
                     {item.stable_sample_key}
                   </button>
-                  <RecordId value={item.id} locale={locale} />
+                  <RecordId value={item.id} displayId={item.display_id} locale={locale} />
                 </div>
               ))}
             </div>
@@ -777,7 +762,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
               <Chip size="sm" variant="soft" color="accent">
                 {activeAttempt.stable_sample_key}
               </Chip>
-              <RecordId value={activeAttempt.id} locale={locale} />
+              <RecordId value={activeAttempt.id} displayId={activeAttempt.display_id} locale={locale} />
               <Chip size="sm" variant="soft">
                 Round {activeAttempt.round}
               </Chip>
@@ -927,7 +912,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8e8aa6]" />
           <Input
             className="w-full pl-9"
-            placeholder={isZh ? "搜索项目、批次或步骤..." : "Search project, batch, or step..."}
+            placeholder={isZh ? "搜索任务编号、项目、批次或步骤..." : "Search task ID, project, batch, or step..."}
             value={search}
             onChange={e => {
               setSearch(e.target.value);
@@ -947,13 +932,13 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
       )}
 
       {/* Persistent My Claimed Tasks (In-Progress Leases + Active Reservations) */}
-      {claimedTasks.length > 0 && (
+      {visibleClaims.length > 0 && (
         <div className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Layers className="h-4 w-4 text-cedar-primary" />
               <h2 className="text-sm font-bold text-cedar-ink">
-                {isZh ? `我已领取的任务 (${claimedTasks.length})` : `My Claimed Tasks (${claimedTasks.length})`}
+                {isZh ? `我已领取的任务 (${visibleClaims.length})` : `My Claimed Tasks (${visibleClaims.length})`}
               </h2>
               <span className="text-xs text-cedar-muted">
                 {isZh ? "点击任意一条直接进入标注或审核" : "Click any item to resume annotating or reviewing"}
@@ -961,7 +946,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
             </div>
           </div>
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
-            {claimedTasks.map(item => {
+            {visibleClaims.map(item => {
               const isInProg = item.claim_state === "in_progress";
               return (
                 <div
@@ -975,7 +960,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                       <span className="truncate font-mono text-xs font-bold text-cedar-ink">
                         {item.stable_sample_key}
                       </span>
-                      <RecordId value={item.attempt_id} locale={locale} />
+                      <RecordId value={item.attempt_id} displayId={item.display_id} locale={locale} />
                       <Chip size="sm" variant="soft" color={isInProg ? "warning" : "accent"}>
                         {isInProg
                           ? isZh ? "进行中" : "In Progress"
@@ -1085,7 +1070,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                       </Chip>
                     </div>
                   </button>
-                  <RecordId value={project.project_id} locale={locale} />
+                  <RecordId value={project.project_id} displayId={project.display_id} locale={locale} />
                 </div>
 
                 {/* Level 2: Expanded Batches & Per-Step Progress List */}
@@ -1101,7 +1086,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-semibold text-[#1e1b2e]">{batch.name}</span>
-                              <RecordId value={batch.id} locale={locale} />
+                              <RecordId value={batch.id} displayId={batch.display_id} locale={locale} />
                               <Chip size="sm" variant="soft">
                                 {batch.template_name}
                               </Chip>
@@ -1146,7 +1131,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                                       <Chip size="sm" variant="soft" color={meta.color} className="shrink-0">
                                         {meta.label}
                                       </Chip>
-                                      <RecordId value={step.id} locale={locale} />
+                                      <RecordId value={step.id} displayId={step.display_id} locale={locale} />
                                     </div>
                                   </div>
 

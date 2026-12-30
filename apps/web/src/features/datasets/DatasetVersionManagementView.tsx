@@ -1,4 +1,4 @@
-import { RecordId } from "../../components/RecordId";
+import { matchesDisplayId, RecordId } from "../../components/RecordId";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Chip, Input } from "@heroui/react";
 import {
@@ -170,6 +170,7 @@ export function DatasetVersionManagementView({
     if (!q) return draftItems;
     return draftItems.filter(
       item =>
+        matchesDisplayId(item.display_id, q) ||
         item.stable_sample_key.toLowerCase().includes(q) ||
         item.source_item_id.toLowerCase().includes(q),
     );
@@ -230,7 +231,7 @@ export function DatasetVersionManagementView({
               </h1>
             </div>
             <p className="text-xs text-cedar-muted">
-              {dataset.name} · Dataset {dataset.id.slice(0, 8)}
+              {dataset.name} · <RecordId value={dataset.id} displayId={dataset.display_id} locale={locale} />
             </p>
           </div>
         </div>
@@ -469,7 +470,7 @@ export function DatasetVersionManagementView({
                               {item.draft_version > 0 ? `draft v${item.draft_version}` : isZh ? "未修改" : "Clean"}
                             </Chip>
                             <span className="text-[11px] text-cedar-subtle">
-                              Item <RecordId value={item.source_item_id} locale={locale} />
+                              Item <RecordId value={item.source_item_id} displayId={item.display_id} locale={locale} />
                             </span>
                           </div>
                         </div>
@@ -653,7 +654,7 @@ export function DatasetVersionManagementView({
                               {item.diff_status.toUpperCase()}
                             </Chip>
                             <span className="text-[11px] text-cedar-subtle">
-                              Membership <RecordId value={item.membership_id} locale={locale} /> · Item <RecordId value={item.source_item_id} locale={locale} />
+                              Membership <RecordId value={item.membership_id} displayId={item.membership_display_id} locale={locale} /> · Item <RecordId value={item.source_item_id} displayId={item.display_id} locale={locale} />
                             </span>
                           </div>
                           <div className="font-mono text-[11px] text-cedar-muted truncate">

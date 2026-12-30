@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import literal, or_, select
 from sqlalchemy.orm import Session
 
+from apps.api.db.display_ids import number_or_name
 from apps.api.db.models.datasets import Dataset, DatasetVersion
 from apps.api.db.models.evaluation import EvaluationTask
 from apps.api.db.models.runner import WorkflowTask
@@ -55,10 +56,11 @@ def list_workflow_tasks(
     if request.created_before:
         statement = statement.where(WorkflowTask.created_at < request.created_before)
     if request.query:
-        statement = statement.where(or_(
+        names = or_(
             runner.icontains(request.query, autoescape=True),
             model.icontains(request.query, autoescape=True),
-        ))
+        )
+        statement = statement.where(number_or_name(request.query, WorkflowTask.display_id, names))
 
     rows = db.execute(
         statement.order_by(WorkflowTask.created_at.desc(), WorkflowTask.id.desc())

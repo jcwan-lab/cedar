@@ -20,6 +20,7 @@ import type {
 import { apiRequest, apiUploadBinary, type ApiResult } from "./client";
 
 export interface MyTaskStepSummary {
+  display_id: number;
   id: string;
   step_order: number;
   name: string;
@@ -35,6 +36,7 @@ export interface MyTaskStepSummary {
 }
 
 export interface MyClaimedTask {
+  display_id: number;
   attempt_id: string;
   work_item_id: string;
   source_item_id: string;
@@ -55,6 +57,7 @@ export interface MyClaimedTask {
 }
 
 export interface MyTaskBatchSummary {
+  display_id: number;
   id: string;
   name: string;
   template_version_id: string;
@@ -66,6 +69,7 @@ export interface MyTaskBatchSummary {
 }
 
 export interface MyTaskProject {
+  display_id: number;
   project_id: string;
   project_name: string;
   project_description: string;
@@ -297,6 +301,7 @@ export function submitReviewApi(
 }
 
 export interface ProjectBatchProgress {
+  display_id: number;
   batch_id: string;
   batch_name: string;
   template_version_id: string;
@@ -315,6 +320,7 @@ export interface ProjectBatchProgress {
   reviewer_user_ids: string[];
   reviewer_group_ids: string[];
   steps: Array<{
+    display_id: number;
     assigned_user_ids: string[];
     assigned_group_ids: string[];
     id: string;
@@ -349,6 +355,7 @@ export interface ProjectOverview {
 }
 
 export interface ProjectTaskDetailRow {
+  display_id: number;
   attempt_id: string;
   work_item_id: string;
   source_item_id: string;
@@ -385,6 +392,7 @@ export interface ProjectDataWorkflowTrailEntry {
 }
 
 export interface ProjectDataDetailRow {
+  display_id: number;
   source_item_id: string;
   stable_sample_key: string;
   batch_id: string;

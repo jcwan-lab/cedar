@@ -301,7 +301,7 @@ export function ProjectsManagementView({ workspaceId, locale, isWorkspaceAdmin }
         rowKey={p => p.id}
         columns={projectColumns}
         locale={locale}
-        searchPlaceholder={isZh ? "搜索项目名称..." : "Search projects..."}
+        searchPlaceholder={isZh ? "搜索项目名称或编号..." : "Search project name or ID..."}
         searchFilter={(p, q) => p.name.toLowerCase().includes(q)}
       />
 

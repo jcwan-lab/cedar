@@ -1,6 +1,7 @@
 import type { DatasetPurpose, ExportFormat, ExportStatus, ProjectExportMode } from "../enums";
 
 export interface DatasetFolder {
+  display_id: number;
   id: string;
   workspace_id: string;
   parent_id: string | null;
@@ -12,6 +13,7 @@ export interface DatasetFolder {
 }
 
 export interface DatasetSummary {
+  display_id: number;
   id: string;
   workspace_id: string;
   folder_id: string;
@@ -30,6 +32,7 @@ export interface DatasetItemPage {
 }
 
 export interface DatasetItemDetail {
+  display_id: number;
   review: {
     draft_version_id: string;
     can_review: boolean;
@@ -54,6 +57,7 @@ export interface DatasetListResponse {
 }
 
 export interface DatasetVersionListItem {
+  display_id: number;
   id: string;
   dataset_id: string;
   dataset_name: string;
@@ -67,6 +71,7 @@ export interface DatasetVersionListItem {
 }
 
 export interface DatasetVersionSummary {
+  display_id: number;
   id: string;
   workspace_id: string;
   dataset_id: string;
@@ -82,6 +87,7 @@ export interface DatasetVersionSummary {
 }
 
 export interface ExportRecordSummary {
+  display_id: number;
   id: string;
   dataset_version_id: string;
   requested_by: string | null;
@@ -102,6 +108,7 @@ export interface ExportRecordSummary {
 }
 
 export interface ProjectExportTask {
+  display_id: number;
   id: string;
   workspace_id: string;
   project_id: string;
@@ -194,6 +201,8 @@ export interface DatasetVersionLineage {
 export type MemberDiffStatus = "added" | "modified" | "unchanged";
 
 export interface VersionMemberDiffItem {
+  display_id: number;
+  membership_display_id: number;
   membership_id: string;
   source_item_id: string;
   stable_sample_key: string;
@@ -227,6 +236,7 @@ export interface DatasetVersionMembersPage {
 }
 
 export interface ItemMembershipHistoryEntry {
+  membership_display_id: number;
   version_id: string;
   version_number: number;
   version_label: string;

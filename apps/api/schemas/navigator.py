@@ -12,7 +12,7 @@ from pydantic import (
 )
 
 from apps.api.schemas.navigator_extra import WebCommand
-from apps.api.db.serialization import CedarInputSchema, CedarSchema
+from apps.api.db.serialization import CedarInputSchema, CedarSchema, DisplayId
 from apps.api.enums.navigator import Destination, Feedback, Preference, RunState
 from apps.api.schemas.navigator_views import PageContext as PageContext, Quick, Counts
 from apps.api.schemas.datasets import CreateDatasetRequest
@@ -348,6 +348,7 @@ class PublicInputs(CedarSchema):
 
 
 class EvaluationRef(CedarSchema):
+    display_id: DisplayId | None = None
     task_id: UUID
     attempt_id: UUID | None
     attempt_number: int | None
@@ -363,6 +364,8 @@ class EvaluationRef(CedarSchema):
 
 
 class Resource(CedarSchema):
+    display_id: DisplayId | None = None
+    dataset_display_id: DisplayId | None = None
     kind: Literal["project", "assignment", "task", "dataset", "version", "job"]
     id: UUID
     label: str

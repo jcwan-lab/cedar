@@ -18,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from apps.api.db.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from apps.api.db.base import Base, CreatedAtMixin, DisplayIdMixin, TimestampMixin, UUIDPrimaryKeyMixin
 from apps.api.enums.datasets import DatasetPurpose, ExportFormat, ExportStatus, ProjectExportMode
 
 JSON_COLUMN = JSON().with_variant(JSONB, "postgresql")
@@ -28,7 +28,7 @@ def _sql_in(enum_cls: type) -> str:
     return ", ".join(f"'{m.value}'" for m in enum_cls)
 
 
-class DatasetFolder(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class DatasetFolder(DisplayIdMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "dataset_folders"
 
     workspace_id: Mapped[UUID] = mapped_column(
@@ -62,7 +62,7 @@ class DatasetFolderMember(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     granted_by: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
-class Dataset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class Dataset(DisplayIdMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "datasets"
 
     workspace_id: Mapped[UUID] = mapped_column(
@@ -112,7 +112,7 @@ class DatasetDraftReview(CreatedAtMixin, Base):
     revision_id: Mapped[UUID | None] = mapped_column(ForeignKey("annotation_revisions.id", ondelete="RESTRICT"))
 
 
-class DatasetVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+class DatasetVersion(DisplayIdMixin, UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "dataset_versions"
     __table_args__ = (
         UniqueConstraint("dataset_id", "version_number", name="uq_dataset_versions_ds_num"),
@@ -143,7 +143,7 @@ class DatasetVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     published_by: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
-class VersionMember(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+class VersionMember(DisplayIdMixin, UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "version_members"
     __table_args__ = (
         UniqueConstraint("version_id", "source_item_id", name="uq_version_members_ver_src"),
@@ -167,7 +167,7 @@ class VersionMember(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     sample_digest: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
-class ExportRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class ExportRecord(DisplayIdMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "export_records"
     __table_args__ = (
         CheckConstraint(f"export_format IN ({_sql_in(ExportFormat)})", name="ck_export_records_format"),
@@ -200,7 +200,7 @@ class ExportRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-class ProjectExportTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class ProjectExportTask(DisplayIdMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "project_export_tasks"
     __table_args__ = (
         CheckConstraint(f"mode IN ({_sql_in(ProjectExportMode)})", name="ck_project_export_tasks_mode"),

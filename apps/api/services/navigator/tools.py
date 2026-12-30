@@ -178,6 +178,7 @@ def evaluation_ref(
     )
     model = run.request_snapshot.get("model_name")
     return EvaluationRef(
+        display_id=run.display_id,
         task_id=task_id,
         submitted=public_inputs(run.request_snapshot.get("inputs")),
         observed=public_inputs(run.inputs),
@@ -384,7 +385,7 @@ def diagnose(
                     )
                 if version.sources and Destination.PROJECTS in scope.allowed:
                     projects = scope.db.execute(
-                        select(Project.id, Project.name)
+                        select(Project.id, Project.name, Project.display_id)
                         .where(
                             Project.workspace_id == scope.workspace_id,
                             Project.id.in_(
@@ -396,9 +397,9 @@ def diagnose(
                     )
                     evidence.resources = [
                         Resource(
-                            kind="project", id=pid, label=name, observed_at=utcnow()
+                            kind="project", id=pid, display_id=number, label=name, observed_at=utcnow()
                         )
-                        for pid, name in projects
+                        for pid, name, number in projects
                     ]
                     evidence.requires.append(Destination.PROJECTS)
                     answer += (
@@ -674,7 +675,7 @@ def resource_result(scope: Scope, query: Search, zh: bool) -> Result:
         if found.resources
         else ("没有匹配的可见记录。" if zh else "No visible matches.")
     )
-    if query.kind == "jobs" and not found.resources and not query.job_id:
+    if query.kind == "jobs" and not found.resources and not query.job_id and not query.keyword:
         guide = get_feature_guide(
             scope.allowed,
             "zh-CN" if zh else "en",
@@ -698,6 +699,7 @@ def version_details(scope: Scope, version_id: UUID, zh: bool) -> Result:
     card = Resource(
         kind="version",
         id=version_id,
+        display_id=scope.db.scalar(select(DatasetVersion.display_id).where(DatasetVersion.id == version_id)),
         label=trace.dataset_name,
         observed_at=utcnow(),
         detail=f"v{trace.version_number} · {trace.purpose} · n={trace.member_count}",

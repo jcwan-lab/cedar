@@ -45,6 +45,7 @@ def _to_version_response(row: TemplateVersion) -> TemplateVersionResponse:
 
 def _to_template_response(template: Template, versions: list[TemplateVersion]) -> TemplateResponse:
     return TemplateResponse(
+        display_id=template.display_id,
         id=template.id,
         data_type=template.id,
         workspace_id=template.workspace_id,
@@ -464,6 +465,7 @@ def create_batch(
     else:
         db.flush()
     return BatchResponse(
+        display_id=batch.display_id,
         id=batch.id,
         workspace_id=batch.workspace_id,
         project_id=batch.project_id,
@@ -489,6 +491,7 @@ def list_project_batches(db: Session, workspace_id: UUID, project_id: UUID) -> l
     ).all()
     return [
         BatchResponse(
+            display_id=batch.display_id,
             id=batch.id,
             workspace_id=batch.workspace_id,
             project_id=batch.project_id,

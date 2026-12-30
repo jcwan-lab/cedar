@@ -7,6 +7,7 @@ import type {
 } from "../enums";
 
 export interface ProjectSummary {
+  display_id: number;
   id: string;
   workspace_id: string;
   name: string;
@@ -15,6 +16,7 @@ export interface ProjectSummary {
 }
 
 export interface BatchSummary {
+  display_id: number;
   id: string;
   workspace_id: string;
   project_id: string;
@@ -27,6 +29,7 @@ export interface BatchSummary {
 }
 
 export interface BatchStep {
+  display_id: number;
   id: string;
   batch_id: string;
   step_order: number;
@@ -56,6 +59,7 @@ export interface DraftSnapshot {
 }
 
 export interface StepAttempt {
+  display_id: number;
   id: string;
   workspace_id: string;
   batch_id: string;

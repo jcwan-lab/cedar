@@ -8,7 +8,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from apps.api.db.base import Base
+from apps.api.db.base import Base, DisplayIdMixin
 from apps.api.db.models.runner import Runner as Runner, RunnerVersion as RunnerVersion, WorkflowAttempt, WorkflowTask
 from apps.api.enums.runner import WorkflowTaskType
 
@@ -17,7 +17,7 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-class Model(Base):
+class Model(DisplayIdMixin, Base):
     __tablename__ = "models"
     __table_args__ = (
         UniqueConstraint("workspace_id", "name", name="uq_models_ws_name"),
@@ -31,7 +31,7 @@ class Model(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
-class ModelVersion(Base):
+class ModelVersion(DisplayIdMixin, Base):
     __tablename__ = "model_versions"
     __table_args__ = (
         UniqueConstraint("model_id", "version_label", name="uq_model_versions_label"),

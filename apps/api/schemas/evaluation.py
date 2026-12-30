@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import Field
 
 from apps.api.enums.runner import WorkflowTaskType
-from apps.api.db.serialization import CedarInputSchema, CedarSchema
+from apps.api.db.serialization import CedarInputSchema, CedarSchema, DisplayId
 from apps.api.enums.evaluation import (
     EvaluationRunStatus,
     MetricDirection,
@@ -33,6 +33,7 @@ class CreateRunnerVersionRequest(CedarInputSchema):
 
 
 class RunnerVersionResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     runner_id: UUID
@@ -55,6 +56,7 @@ class RunnerVersionResponse(CedarSchema):
 
 
 class RunnerResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     name: str
@@ -78,6 +80,7 @@ class CreateModelVersionRequest(CedarInputSchema):
 
 
 class ModelVersionResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     model_id: UUID
@@ -91,6 +94,7 @@ class ModelVersionResponse(CedarSchema):
 
 
 class ModelResponse(CedarSchema):
+    display_id: DisplayId
     id: UUID
     workspace_id: UUID
     name: str
@@ -123,6 +127,7 @@ class EvaluationMetricResponse(CedarSchema):
 
 
 class EvaluationPredictionResponse(CedarSchema):
+    display_id: DisplayId
     source_item_id: UUID
     stable_sample_key: str
     accepted_revision_id: UUID
@@ -152,6 +157,7 @@ class EvaluationAttemptResponse(CedarSchema):
 
 
 class EvaluationRunResponse(CedarSchema):
+    display_id: DisplayId
     type: Literal[WorkflowTaskType.EVALUATION]
     id: UUID
     workspace_id: UUID

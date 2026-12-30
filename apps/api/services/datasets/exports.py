@@ -70,6 +70,7 @@ def _to_export_response(
     if progress_percent is None:
         progress_percent = 100 if record.status == ExportStatus.READY.value else 0
     return ExportRecordResponse(
+        display_id=record.display_id,
         id=record.id,
         workspace_id=record.workspace_id,
         dataset_version_id=record.dataset_version_id,

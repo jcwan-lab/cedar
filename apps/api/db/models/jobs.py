@@ -17,7 +17,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from apps.api.db.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from apps.api.db.base import Base, CreatedAtMixin, DisplayIdMixin, TimestampMixin, UUIDPrimaryKeyMixin
 from apps.api.enums.jobs import BackgroundJobStatus, JobEventLevel, OutboxStatus
 
 _JOB_STATUS_SQL = ", ".join(f"'{s.value}'" for s in BackgroundJobStatus)
@@ -26,7 +26,7 @@ _JOB_EVENT_LEVEL_SQL = ", ".join(f"'{s.value}'" for s in JobEventLevel)
 JSON_COLUMN = JSON().with_variant(JSONB, "postgresql")
 
 
-class BackgroundJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class BackgroundJob(DisplayIdMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "background_jobs"
     __table_args__ = (
         UniqueConstraint("scope_key", "task_name", "idempotency_key", name="uq_background_jobs_idempotency"),

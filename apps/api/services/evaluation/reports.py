@@ -11,6 +11,7 @@ from apps.api.core.errors import EvaluationError
 from apps.api.core.storage import get_object_storage
 from apps.api.db.models.datasets import Dataset, DatasetVersion
 from apps.api.db.models.runner import WorkflowAttempt
+from apps.api.db.models.workflow import SourceItem
 from apps.api.db.models.evaluation import (
     EvaluationMetric,
     EvaluationPrediction,
@@ -138,8 +139,9 @@ def get_evaluation_report(
         ).all()
     )
     predictions = list(
-        db.scalars(
-            select(EvaluationPrediction)
+        db.execute(
+            select(EvaluationPrediction, SourceItem.display_id)
+            .join(SourceItem, SourceItem.id == EvaluationPrediction.source_item_id)
             .where(EvaluationPrediction.attempt_id == attempt.id)
             .order_by(EvaluationPrediction.stable_sample_key.asc())
         ).all()
@@ -169,6 +171,7 @@ def get_evaluation_report(
         ],
         predictions=[
             EvaluationPredictionResponse(
+                display_id=source_number,
                 source_item_id=p.source_item_id,
                 stable_sample_key=p.stable_sample_key,
                 accepted_revision_id=p.accepted_revision_id,
@@ -177,7 +180,7 @@ def get_evaluation_report(
                 sample_metrics=dict(p.sample_metrics),
                 is_empty_prediction=p.is_empty_prediction,
             )
-            for p in predictions
+            for p, source_number in predictions
         ],
         metrics_download_url=metrics_url,
         predictions_download_url=preds_url,

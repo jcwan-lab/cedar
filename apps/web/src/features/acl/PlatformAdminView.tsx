@@ -29,7 +29,7 @@ export function PlatformAdminView({ locale, onWorkspacesChanged }: PlatformAdmin
     { label: isZh ? "工作区管理" : "Workspaces", visit: () => selectTab("workspaces") },
   ], [isZh]));
   const [users, setUsers] = useState<UserProfile[]>([]);
-  const [workspaces, setWorkspaces] = useState<Array<{ id: string; slug: string; name: string }>>([]);
+  const [workspaces, setWorkspaces] = useState<Array<{ id: string; display_id: number; slug: string; name: string }>>([]);
   const [error, setError] = useState<string | null>(null);
 
   // Create User Modal
@@ -173,7 +173,7 @@ export function PlatformAdminView({ locale, onWorkspacesChanged }: PlatformAdmin
     },
   ];
 
-  const wsColumns: TableColumnDef<{ id: string; slug: string; name: string }>[] = [
+  const wsColumns: TableColumnDef<{ id: string; display_id: number; slug: string; name: string }>[] = [
     {
       key: "name",
       header: isZh ? "工作区名称" : "Workspace",

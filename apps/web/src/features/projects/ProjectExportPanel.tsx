@@ -1,4 +1,4 @@
-import { RecordId } from "../../components/RecordId";
+import { matchesDisplayId, RecordId } from "../../components/RecordId";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Input, Switch } from "@heroui/react";
 import {
@@ -78,6 +78,10 @@ export function ProjectExportPanel({
   const [preview, setPreview] = useState<ProjectDetails | null>(null);
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
   const [tasks, setTasks] = useState<ProjectExportTask[]>([]);
+  const [taskSearch, setTaskSearch] = useState("");
+  const visibleTasks = taskSearch.trim()
+    ? tasks.filter(task => matchesDisplayId(task.display_id, taskSearch.trim()))
+    : tasks;
   const [loadingTasks, setLoadingTasks] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -169,6 +173,7 @@ export function ProjectExportPanel({
     if (created.job_id) {
       trackJob(created.job_id);
     }
+    setTaskSearch("");
     setTasks(prev => [created, ...prev.filter(t => t.id !== created.id)]);
     setNotice({
       text:
@@ -430,10 +435,17 @@ export function ProjectExportPanel({
               {isZh ? "导出任务列表 (Export Tasks)" : "Export Tasks"}
             </h3>
             <Chip size="sm" variant="soft">
-              {tasks.length}
+              {visibleTasks.length}
             </Chip>
           </div>
           <div className="flex items-center gap-2">
+            <Input
+              aria-label={isZh ? "导出任务编号" : "Export task ID"}
+              placeholder={isZh ? "按任务编号查找" : "Find by task ID"}
+              className="w-36"
+              value={taskSearch}
+              onChange={event => setTaskSearch(event.target.value)}
+            />
             <Button size="sm" variant="ghost" onPress={() => openTimeline(null)}>
               <Clock className="h-3.5 w-3.5" />
               {isZh ? "统一任务时间线" : "Async Timeline"}
@@ -464,16 +476,18 @@ export function ProjectExportPanel({
               </tr>
             </thead>
             <tbody>
-              {tasks.length === 0 ? (
+              {visibleTasks.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-cedar-subtle">
-                    {isZh
+                    {taskSearch.trim()
+                      ? (isZh ? "没有匹配该编号的导出任务。" : "No matching export task ID.")
+                      : isZh
                       ? "暂无导出任务。在上方配置筛选条件后选择 Download 或 Migrate 即可创建异步任务。"
                       : "No export tasks yet. Configure filters above and launch a Download or Migrate task."}
                   </td>
                 </tr>
               ) : (
-                tasks.map(task => {
+                visibleTasks.map(task => {
                   const liveJob = task.job_id ? jobsById.get(task.job_id) : undefined;
                   const liveProgress = liveJob ? liveJob.progress_percent : task.progress_percent;
                   const effectiveStatus: ExportStatus =
@@ -495,7 +509,7 @@ export function ProjectExportPanel({
                       key={task.id}
                       className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors"
                     >
-                      <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={task.id} locale={locale} /></td>
+                      <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={task.id} displayId={task.display_id} locale={locale} /></td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <Chip

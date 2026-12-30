@@ -53,6 +53,7 @@ def _to_group_response(db: Session, group: WorkspaceGroup) -> WorkspaceGroupResp
         ).all()
     )
     return WorkspaceGroupResponse(
+        display_id=group.display_id,
         id=group.id,
         workspace_id=group.workspace_id,
         name=group.name,

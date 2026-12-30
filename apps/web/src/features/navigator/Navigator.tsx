@@ -952,10 +952,11 @@ export function Navigator({
                           >
                             <ArrowRight className="float-right text-cedar-primary" size={16} />
                             <strong>
-                              {i + 1}. {item.label}
+                              {i + 1}. {item.label}{item.dataset_display_id && ` #${item.dataset_display_id}`}
                             </strong>
                             <p className="text-xs text-cedar-muted">
-                              {item.detail} · {item.id.slice(0, 8)}
+                              {item.detail}
+                              {item.kind !== "job" && item.display_id && `${item.detail ? " · " : ""}#${item.display_id}`}
                             </p>
                           </button>
                         ))}
@@ -988,10 +989,11 @@ export function Navigator({
                           <div className="nav-card" key={ref.task_id + ref.attempt_id}>
                             <strong>
                               {message.evidence.ordered && index + 1 + ". "}
-                              {ref.model || ref.task_id.slice(0, 8)}
+                              {ref.model || (locale === "zh-CN" ? "评估任务" : "Evaluation")}
                             </strong>
                             <p className="text-xs text-cedar-muted">
-                              {ref.task_id.slice(0, 8)} · #{ref.attempt_number ?? "—"} · {ref.status}
+                              {ref.display_id && `#${ref.display_id} · `}
+                              {locale === "zh-CN" ? "执行" : "Attempt"} #{ref.attempt_number ?? "—"} · {ref.status}
                             </p>
                             <p className="text-xs text-cedar-muted">
                               {new Date(ref.observed_at).toLocaleString(locale)}

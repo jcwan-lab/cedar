@@ -11,6 +11,7 @@ export interface ValidationIssue {
 }
 
 export interface TemplateVersion {
+  display_id: number;
   id: string;
   template_id: string;
   version: number;
@@ -26,6 +27,7 @@ export interface TemplateVersion {
 }
 
 export interface TemplateItem {
+  display_id: number;
   id: string;
   data_type: string;
   workspace_id: string | null;

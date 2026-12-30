@@ -98,6 +98,7 @@ def _hydrate_project_export_tasks(
         )
         results.append(
             ProjectExportTaskResponse(
+                display_id=t.display_id,
                 id=t.id,
                 workspace_id=t.workspace_id,
                 project_id=t.project_id,

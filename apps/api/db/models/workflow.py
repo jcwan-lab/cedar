@@ -18,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from apps.api.db.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from apps.api.db.base import Base, CreatedAtMixin, DisplayIdMixin, TimestampMixin, UUIDPrimaryKeyMixin
 from apps.api.enums.workflow import (
     ClaimMode,
     DraftModule,
@@ -34,7 +34,7 @@ def _sql_in(enum_cls: type) -> str:
     return ", ".join(f"'{m.value}'" for m in enum_cls)
 
 
-class WorkspaceGroup(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class WorkspaceGroup(DisplayIdMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "workspace_groups"
 
     workspace_id: Mapped[UUID] = mapped_column(
@@ -126,7 +126,7 @@ class ArchivedAssignment(TypedDict):
     groups: list[str]
 
 
-class BatchStep(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+class BatchStep(DisplayIdMixin, UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "batch_steps"
     __table_args__ = (
         UniqueConstraint("batch_id", "step_order", name="uq_batch_steps_order"),
@@ -152,7 +152,7 @@ class BatchStep(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     inactivity_threshold_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=180)
 
 
-class SourceItem(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+class SourceItem(DisplayIdMixin, UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "source_items"
     __table_args__ = (
         UniqueConstraint("batch_id", "stable_sample_key", name="uq_source_items_batch_key"),
@@ -211,7 +211,7 @@ class AnnotationRevision(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     author_id: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
-class StepAttempt(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class StepAttempt(DisplayIdMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "step_attempts"
     __table_args__ = (
         UniqueConstraint("work_item_id", "step_id", "round", name="uq_step_attempts_item_step_round"),

@@ -130,6 +130,7 @@ def list_user_workspaces(
             modules = [k for k in ORDERED_MODULE_KEYS if k.value in allowed]
         summaries.append(
             WorkspaceSummary(
+                display_id=workspace.display_id,
                 id=workspace.id,
                 slug=workspace.slug,
                 name=workspace.name,
@@ -404,6 +405,7 @@ def _get_workspace_member_response(db: Session, workspace_id: UUID, user_id: UUI
         )
         modules = [k for k in ORDERED_MODULE_KEYS if k.value in granted]
     return WorkspaceMemberResponse(
+        display_id=user.display_id,
         workspace_id=workspace_id,
         user_id=user.id,
         username=user.username,
@@ -762,6 +764,7 @@ def list_workspace_members(db: Session, workspace_id: UUID) -> list[WorkspaceMem
         )
         out.append(
             WorkspaceMemberResponse(
+                display_id=user.display_id,
                 workspace_id=workspace_id,
                 user_id=user.id,
                 username=user.username,

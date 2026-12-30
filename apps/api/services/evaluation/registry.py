@@ -47,6 +47,7 @@ def _extract_bound_model_id(resource_preset: dict[str, Any] | None) -> UUID | No
 
 def _to_runner_version(rv: RunnerVersion) -> RunnerVersionResponse:
     return RunnerVersionResponse(
+        display_id=rv.display_id,
         id=rv.id,
         workspace_id=rv.workspace_id,
         runner_id=rv.runner_id,
@@ -78,6 +79,7 @@ def _to_runner(db: Session, runner: Runner) -> RunnerResponse:
         ).all()
     )
     return RunnerResponse(
+        display_id=runner.display_id,
         id=runner.id,
         workspace_id=runner.workspace_id,
         name=runner.name,
@@ -331,6 +333,7 @@ def publish_runner_version(
 
 def _to_model_version(mv: ModelVersion) -> ModelVersionResponse:
     return ModelVersionResponse(
+        display_id=mv.display_id,
         id=mv.id,
         workspace_id=mv.workspace_id,
         model_id=mv.model_id,
@@ -353,6 +356,7 @@ def _to_model(db: Session, model: Model) -> ModelResponse:
         ).all()
     )
     return ModelResponse(
+        display_id=model.display_id,
         id=model.id,
         workspace_id=model.workspace_id,
         name=model.name,

@@ -48,7 +48,7 @@ class ListWorkflowTasksInput(PageInput):
     status: WorkflowTaskStatus | None = None
     created_from: AwareDatetime | None = Field(default=None, description="Inclusive creation time with timezone.")
     created_before: AwareDatetime | None = Field(default=None, description="Exclusive creation time with timezone.")
-    query: str | None = Field(default=None, min_length=1, max_length=128, description="Runner or model name fragment.")
+    query: str | None = Field(default=None, min_length=1, max_length=128, description="Runner or model name fragment, or # followed by an exact task number.")
 
     @model_validator(mode="after")
     def validate_range(self) -> Self:

@@ -70,6 +70,7 @@ def _to_folder_response(
         ).all()
     )
     return DatasetFolderResponse(
+        display_id=folder.display_id,
         id=folder.id,
         workspace_id=folder.workspace_id,
         parent_id=folder.parent_id,

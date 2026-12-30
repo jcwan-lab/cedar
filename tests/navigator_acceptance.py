@@ -814,8 +814,8 @@ def test_export_browser(monkeypatch: pytest.MonkeyPatch) -> None:
     from apps.api.services.navigator.protocol import ModelRoute
 
     assert "cedar-test." in os.environ["CEDAR_DATABASE_URL"]
-    monkeypatch.setenv("CEDAR_NAVIGATOR_ENABLED", "true")
-    monkeypatch.setenv("CEDAR_NAVIGATOR_WRITES_ENABLED", "true")
+    monkeypatch.delenv("CEDAR_NAVIGATOR_ENABLED", raising=False)
+    monkeypatch.delenv("CEDAR_NAVIGATOR_WRITES_ENABLED", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-browser-only")
     monkeypatch.setenv("CEDAR_NAVIGATOR_ALLOW_MODEL", "true")
     clear_settings_cache()

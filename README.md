@@ -37,11 +37,11 @@
 - **Share a record by number.** Project, dataset, task and export lists display stable numeric IDs. Each table has its own sequence, so include the record type, such as **dataset 2**. Existing UUID links and API references still work.
 - **Download exports.** Choose a frozen dataset version and use Quick download to retrieve the latest ready ZIP or configure a new export. You can also select a version, project or batch in Navigator, reuse a file or confirm a new export, and download it in chat. Evaluation downloads are tied to the selected attempt.
 
-### Navigator V1 · experimental, disabled by default
+### Navigator V1 · experimental
 
-When [Navigator](harness/plan/release_1.0.3/README.md) is enabled, open it from the right edge or press Ctrl/⌘ K. Ask about the current page, check project progress or investigate an evaluation. Chat streams Markdown in the language of your question. Shortcuts follow your page and permissions. Saving a preference requires confirmation.
+[Navigator](harness/plan/release_1.0.3/README.md) is on by default in the current source tree. Open it from the right edge of your workspace or press Ctrl/⌘ K. Shortcuts follow your page and permissions. Set `CEDAR_NAVIGATOR_ENABLED=false` to disable it. The published `v1.0.3` tag still requires an explicit `true`.
 
-Model access and assistant writes have separate switches. Without a model, use the page shortcuts. Enabled write actions require a preview and confirmation. [Synthetic model tests](harness/plan/release_1.0.3/rc-acceptance.md) still show errors in guide selection, cross-page references and repeated summarization. Verify the target before confirming an action.
+Standard deployments keep model access and assistant writes off by default. Page shortcuts work without a model. For chat in [local development](dev/README.md#本机使用-navigator), use a local database and set `GEMINI_API_KEY`. [Synthetic tests](harness/plan/release_1.0.3/rc-acceptance.md) still show errors in guide selection, cross-page references and repeated summaries. Check the target before confirming an action.
 
 ### Connecting your local agent
 
@@ -126,6 +126,18 @@ Beyond the traditional Web UI and HTTP API, CEDAR provides a zero-dependency, cr
 - **Automate bulk data management**: Offload repetitive operations—such as batch filtering, version verification, dataset curation, exports, and evaluation checks—to the Agent, keeping humans focused on high-value labeling and review in the Web UI.
 
 👉 See [CLI Guide](apps/cli/README.md).
+
+### 5. CEDAR Navigator brings actions into the conversation
+
+With a model connected, ask about progress on the current project, investigate an evaluation, or download data in chat. Try the following with an ID from your dataset list.
+
+> Download dataset 2 for me.
+
+1. **Check the dataset.** Navigator opens a **Dataset export** card in the same conversation. Check the dataset ID and name, then select a frozen version.
+2. **Choose a file.** Click **Download** to reuse a ready export. For a new file, choose the format and whether to include attachments, then click **Preview export**.
+3. **Start the export.** Check the scope and click **Confirm export & download**. Only this click creates a job. The card tracks progress and the browser downloads the ZIP when it is ready. You can stay in the conversation.
+
+For annotation projects, filter by batch and annotation status in chat. Downloads use your existing Web permissions. Without a model, open Navigator on the dataset or project page and click **Export & download** to open the same card.
 
 ---
 

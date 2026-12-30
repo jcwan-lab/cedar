@@ -228,7 +228,7 @@ class NavigatorSettings:
     # Explicitly injected by isolated acceptance fixtures, never read from a client or environment.
     isolated_actions: bool = False
     context: ContextPolicy = field(default_factory=ContextPolicy)
-    enabled: bool = False
+    enabled: bool = True
     request_timeout_seconds: int = 60
     queries_per_minute: int = 30
     concurrent_per_user: int = 2
@@ -266,7 +266,7 @@ class NavigatorSettings:
             review_text=review_screened_text if screened else None,
             requires_external_consent=screened,
             generated_history_only=screened,
-            enabled=bool(_env_bool("CEDAR_NAVIGATOR_ENABLED", False)),
+            enabled=bool(_env_bool("CEDAR_NAVIGATOR_ENABLED", cls.enabled)),
             writes_enabled=bool(_env_bool("CEDAR_NAVIGATOR_WRITES_ENABLED", False)),
             allow_model=bool(_env_bool("CEDAR_NAVIGATOR_ALLOW_MODEL", False)),
             key=os.getenv("GEMINI_API_KEY", "").strip(),

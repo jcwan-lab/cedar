@@ -440,8 +440,14 @@ def test_cancel_during_tool_and_replay(monkeypatch: pytest.MonkeyPatch) -> None:
         assert len(client.get(path + "/messages").json()) == 3
 
 
-def test_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("CEDAR_NAVIGATOR_ENABLED")
+@pytest.mark.parametrize("enabled", [True, False], ids=["default", "opt-out"])
+def test_navigator_web_availability(monkeypatch: pytest.MonkeyPatch, enabled: bool) -> None:
+    if enabled:
+        monkeypatch.delenv("CEDAR_NAVIGATOR_ENABLED")
+    else:
+        monkeypatch.setenv("CEDAR_NAVIGATOR_ENABLED", "false")
+    for flag in ("ALLOW_MODEL", "WRITES_ENABLED"):
+        monkeypatch.delenv("CEDAR_NAVIGATOR_" + flag, raising=False)
     clear_settings_cache()
     with TestClient(create_app()) as client:
         env = _setup_asr_eval_fixture(client)
@@ -449,9 +455,15 @@ def test_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
             "/api/auth/login",
             json={"username": "alice", "password": ALICE_TEST_PASSWORD, "client_type": "web"},
         )
-        assert not response.json()["navigator_enabled"]
+        assert response.json()["navigator_enabled"] is enabled
         base = f"/api/workspaces/{env['ws_id']}"
-        assert client.get(base + "/navigator/capabilities").status_code == 404
+        capabilities = client.get(base + "/navigator/capabilities")
+        if enabled:
+            assert capabilities.status_code == 200
+            assert capabilities.json()["model_enabled"] is False
+            assert capabilities.json()["operations"] == []
+        else:
+            assert capabilities.status_code == 404
         assert client.get(base + "/evaluations").status_code == 200
 
 

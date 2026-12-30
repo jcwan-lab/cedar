@@ -4,7 +4,7 @@
 
 ## 本机使用 Navigator
 
-先按下文准备依赖并将隔离开发库升级到当前版本。在仓库根目录的 `.env.local` 配置 `CEDAR_NAVIGATOR_ENABLED=true` 和 `GEMINI_API_KEY`，再运行 `./dev/start.sh`。写入需单独开启 `CEDAR_NAVIGATOR_WRITES_ENABLED=true`，每次仍要预览、人工确认。
+先按下文准备依赖并将隔离开发库升级到当前版本。当前源码默认显示 Navigator，若要关闭可设置 `CEDAR_NAVIGATOR_ENABLED=false`。从旧版配置复制过该变量时，请删除显式的 `false` 或改为 `true`。在仓库根目录的 `.env.local` 配置 `GEMINI_API_KEY` 后运行 `./dev/start.sh`，即可在本机体验自然语言对话。助手写入需单独开启 `CEDAR_NAVIGATOR_WRITES_ENABLED=true`，每次仍要预览、人工确认。
 
 [本机入口](navigator_api.py)仅对回环地址或本机 Unix socket 数据库提供聊天策略。发送问题会调用 Gemini 3.5 Flash-Lite，包括为计数、规划和摘要发送问题、获准的近期问题、页面类型、工具契约、结构化结果和偏好。请勿输入私密信息。常见凭据和邮箱会被拦截，筛查无法识别全部敏感内容。旧离线问题、表单、快捷操作文本和工具展示原文不随历史重发。
 

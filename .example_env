@@ -57,12 +57,11 @@ CEDAR_BROKER_URL=
 # 启用每分钟投递链路探针时填 1
 CEDAR_SCHEDULER_PROBE=
 
-# 使用 .env 去构建以上真实的环境变量
-
-# Optional API-only Navigator. Keep disabled until data owners approve outbound scope.
+# Navigator is available in the Web workspace by default. Set false to hide it.
+# Keep model access off until data owners approve outbound scope.
 # Standard chat requires screened-v1, explicit per-message consent and both daily budgets.
 # Amounts are millionths of USD. Zero blocks model use.
-CEDAR_NAVIGATOR_ENABLED=false
+CEDAR_NAVIGATOR_ENABLED=true
 CEDAR_NAVIGATOR_WRITES_ENABLED=false
 CEDAR_NAVIGATOR_ALLOW_MODEL=false
 CEDAR_NAVIGATOR_TEXT_POLICY=
@@ -70,3 +69,5 @@ CEDAR_NAVIGATOR_MODEL=gemini-3.5-flash-lite
 CEDAR_NAVIGATOR_WORKSPACE_DAILY_MICROS=0
 CEDAR_NAVIGATOR_PLATFORM_DAILY_MICROS=0
 GEMINI_API_KEY=
+
+# 本地开发时，请在 .env.local 中填写以上环境变量的实际值。

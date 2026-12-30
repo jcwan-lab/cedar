@@ -2,6 +2,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from navigator_script import scripted
 from test_evaluations import TEST_DATABASE_URL, _setup_asr_eval_fixture
 from test_evaluations import clean_eval_db as clean_eval_db
 from test_navigator import enable_navigator as enable_navigator
@@ -49,19 +50,35 @@ def test_readonly_resource_search() -> None:
             job_id = job.id
         version = 1
 
+        absent_job = uuid4()
+        calls = {
+            1: dict(tool="search_datasets", keyword="zznavfixture"),
+            3: dict(tool="search_datasets", keyword="zznavfixture-6"),
+            4: dict(tool="search_datasets", purpose="test"),
+            5: dict(tool="search_projects", keyword="hidden"),
+            6: dict(tool="inspect_background_job", failed=True),
+            7: dict(tool="list_my_tasks", task_status="reserved"),
+            8: dict(tool="get_dataset_version"),
+            9: dict(tool="inspect_background_job", keyword=str(job_id)),
+            10: dict(tool="inspect_background_job", keyword=str(absent_job)),
+            11: dict(tool="inspect_background_job", keyword="not-an-id"),
+        }
+
         def ask(text: str, **extra: object) -> Message:
             nonlocal version
-            res = client.post(
-                path + "/messages",
-                headers=headers,
-                json={
-                    "text": text,
-                    "version": version,
-                    "language": "zh-CN",
-                    "request_id": str(uuid4()),
-                    **extra,
-                },
-            )
+            with scripted(client, *([calls[version]] if version in calls else [])):
+                res = client.post(
+                    path + "/messages",
+                    headers=headers,
+                    json={
+                        "text": text,
+                        "allow_model": version in calls,
+                        "version": version,
+                        "language": "zh-CN",
+                        "request_id": str(uuid4()),
+                        **extra,
+                    },
+                )
             assert res.status_code == 200, res.text
             version += 1
             assert "sensitive" not in res.text
@@ -79,6 +96,11 @@ def test_readonly_resource_search() -> None:
         assert not ask("我的预留任务").evidence.resources
         attached = ask("当前版本有多少条样本", page={"page": "datasets", "version_id": env["test_ver_id"]})
         assert attached.evidence.resources[0].id == UUID(env["test_ver_id"])
+        selected = ask(f"查询作业 {job_id}").evidence
+        assert [r.id for r in selected.resources] == [job_id]
+        assert selected.search and selected.search.job_id == job_id
+        assert not ask(f"查询作业 {absent_job}").evidence.resources
+        assert not ask("查询作业 not-an-id").evidence.resources
         for page, error in [("datasets", 404), ("tasks", 422)]:
             invalid = client.post(
                 path + "/messages",
@@ -144,27 +166,16 @@ def test_final_actions(monkeypatch: pytest.MonkeyPatch) -> None:
         headers = login(client)
         url = f"/api/workspaces/{ws}/navigator/conversations"
         corpus = Path(__file__).parent / "fixtures/navigator/acceptance-v1.tsv"
-        wrong: list[str] = []
+        # Alias search remains available only through the explicit product directory.
         for line in corpus.read_text().splitlines():
             target, *questions = line.split("\t")
-            path = url + "/" + client.post(url, headers=headers).json()["id"]
-            for version, question in enumerate(questions, 1):
-                res = client.post(
-                    path + "/messages",
+            for i, question in enumerate(questions):
+                res = client.get(
+                    url.removesuffix("/conversations") + "/features",
+                    params={"q": question, "language": "en" if i < 2 else "zh-CN", "page": "tasks"},
                     headers=headers,
-                    json={
-                        "text": question,
-                        "version": version,
-                        "language": "en" if version < 3 else "zh-CN",
-                        "request_id": str(uuid4()),
-                        "page": {"page": "tasks"},
-                    },
                 )
-                assert res.status_code == 200, res.text
-                msg = Message.model_validate(res.json()["answer"])
-                if not msg.evidence.features or msg.evidence.features[0].id != target:
-                    wrong.append(question)
-        assert not wrong
+                assert res.is_success and res.json()[0]["id"] == target, question
 
 
 def test_topics_and_actual_capacity() -> None:
@@ -188,15 +199,27 @@ def test_topics_and_actual_capacity() -> None:
         path = threads + "/" + client.post(threads, headers=headers).json()["id"]
 
         def title(query: str, version: int) -> str:
-            reply = client.post(
-                path + "/messages",
-                headers=headers,
-                json={"version": version, "request_id": str(uuid4()), "text": query, "language": "en"},
-            )
+            with scripted(
+                client,
+                dict(
+                    tool="navigate_to", feature_id=["evaluations.create", "evaluations.report"][version - 1]
+                ),
+            ):
+                reply = client.post(
+                    path + "/messages",
+                    headers=headers,
+                    json={
+                        "version": version,
+                        "request_id": str(uuid4()),
+                        "text": query,
+                        "language": "en",
+                        "allow_model": True,
+                    },
+                )
             return Message.model_validate(reply.json()["answer"]).evidence.features[0].title
 
-        assert title("发起评估", 1) == "Start evaluation"
-        assert title("评估报告", 2) == "Evaluation report"
+        assert title("发起评估", 1) == "发起评估"
+        assert title("Evaluation report", 2) == "Evaluation report"
         with get_session_factory(TEST_DATABASE_URL)() as db:
             member = db.scalar(
                 select(WorkspaceMember).where(

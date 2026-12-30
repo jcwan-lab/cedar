@@ -34,7 +34,6 @@ from apps.api.enums.workflow import (
     ActivitySignalType,
     ClaimMode,
     DraftModule,
-    ProjectRole,
     StepAttemptStatus,
     StepKind,
     WorkItemLifecycle,
@@ -94,7 +93,6 @@ def test_job_enums_stay_in_sync_between_api_and_web() -> None:
 def test_workflow_enums_stay_in_sync_between_api_and_web() -> None:
     ts_source = WEB_WORKFLOW_ENUMS.read_text(encoding="utf-8")
 
-    assert _extract_ts_object_values(ts_source, "PROJECT_ROLES") == {v.value for v in ProjectRole}
     assert _extract_ts_object_values(ts_source, "STEP_KINDS") == {v.value for v in StepKind}
     assert _extract_ts_object_values(ts_source, "CLAIM_MODES") == {v.value for v in ClaimMode}
     assert _extract_ts_object_values(ts_source, "WORK_ITEM_LIFECYCLES") == {v.value for v in WorkItemLifecycle}

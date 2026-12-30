@@ -27,7 +27,7 @@ from apps.api.core.settings import clear_settings_cache
 from apps.api.core.storage import LocalFilesystemS3Storage, S3ObjectStorage, get_object_storage
 from apps.api.db.models.access import AccessAuditLog, OneTimeAuthToken
 from apps.api.db.models.datasets import DatasetFolderMember, ExportRecord
-from apps.api.db.models.workflow import ProjectMemberRole, StepAttempt, StepReservation, WorkspaceGroupMember
+from apps.api.db.models.workflow import BatchStep, StepAttempt, StepReservation, WorkspaceGroupMember
 from apps.api.db.session import get_engine, get_session_factory
 from apps.api.enums.access import AuditAction, OneTimeTokenPurpose
 from apps.api.enums.datasets import ExportStatus
@@ -589,9 +589,6 @@ def test_p0_member_removal_cleanup_and_my_tasks_eligibility_without_projects_mod
         proj = client.post(f"/api/workspaces/{ws_id}/projects", json={"name": "P1"}, headers=admin_h).json()
         grp = client.post(f"/api/workspaces/{ws_id}/groups", json={"name": "Annotators"}, headers=admin_h).json()
         client.post(f"/api/workspaces/{ws_id}/groups/{grp['id']}/members", json={"user_id": ann1["id"]}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/groups", json={"group_id": grp["id"], "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/members", json={"user_id": ann1["id"], "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/members", json={"user_id": ann2["id"], "role": "annotator"}, headers=admin_h)
 
         folder = client.post(f"/api/workspaces/{ws_id}/dataset-folders", json={"name": "F1"}, headers=admin_h).json()
         client.post(f"/api/workspaces/{ws_id}/dataset-folders/{folder['id']}/members", json={"user_id": ann1["id"]}, headers=admin_h)
@@ -608,7 +605,7 @@ def test_p0_member_removal_cleanup_and_my_tasks_eligibility_without_projects_mod
                     {
                         "name": "Annotate",
                         "kind": "annotate",
-                        "allowed_role": "annotator",
+                        "assigned_user_ids": [ann1["id"], ann2["id"]],
                         "claim_mode": "batch_reserve",
                         "max_reserved_per_user": 3,
                     }
@@ -662,7 +659,7 @@ def test_p0_member_removal_cleanup_and_my_tasks_eligibility_without_projects_mod
             headers=ann1_h,
         )
 
-        # P0-2b: Remove ann1 from workspace -> cleans up folder/group/project roles, leases, and reservations
+        # P0-2b: Remove ann1 from workspace -> cleans up folder/group/step assignments, leases, and reservations
         rem = client.delete(f"/api/workspaces/{ws_id}/members/{ann1['id']}", headers=admin_h)
         assert rem.status_code == 204, rem.text
 
@@ -670,7 +667,7 @@ def test_p0_member_removal_cleanup_and_my_tasks_eligibility_without_projects_mod
         try:
             assert db.scalar(select(DatasetFolderMember).where(DatasetFolderMember.user_id == UUID(ann1["id"]))) is None
             assert db.scalar(select(WorkspaceGroupMember).where(WorkspaceGroupMember.user_id == UUID(ann1["id"]))) is None
-            assert db.scalar(select(ProjectMemberRole).where(ProjectMemberRole.user_id == UUID(ann1["id"]))) is None
+            assert all(ann1["id"] not in step.assigned_user_ids for step in db.scalars(select(BatchStep)))
             att0 = db.get(StepAttempt, UUID(attempts[0]["id"]))
             assert att0 is not None
             assert att0.status == StepAttemptStatus.READY.value
@@ -737,15 +734,13 @@ def test_p0_lineage_isolation_export_reauth_and_p1_dataset_move(clean_db: None) 
         client.post(f"/api/workspaces/{ws_id}/templates/{tpl['id']}/versions/{tv_id}/publish", headers=admin_h)
 
         proj = client.post(f"/api/workspaces/{ws_id}/projects", json={"name": "P-DS"}, headers=admin_h).json()
-        for role in ("annotator", "reviewer"):
-            client.post(f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/members", json={"user_id": admin["id"], "role": role}, headers=admin_h)
         batch = client.post(f"/api/workspaces/{ws_id}/projects/{proj['id']}/batches", json={"name": "B-DS", "template_version_id": tv_id}, headers=admin_h).json()
         steps = client.post(
             f"/api/workspaces/{ws_id}/batches/{batch['id']}/steps",
             json={
                 "steps": [
-                    {"name": "Ann", "kind": "annotate", "allowed_role": "annotator"},
-                    {"name": "Rev", "kind": "review", "allowed_role": "reviewer", "allow_self_review": True},
+                    {"name": "Ann", "kind": "annotate", "assigned_user_ids": [admin["id"]]},
+                    {"name": "Rev", "kind": "review", "assigned_user_ids": [admin["id"]], "allow_self_review": True},
                 ]
             },
             headers=admin_h,
@@ -895,8 +890,6 @@ def test_p0_dialogue_details_and_project_export_include_graph_snapshot(clean_db:
         dlg_tv_id = dlg_tpl["versions"][0]["id"]
 
         proj = client.post(f"/api/workspaces/{ws_id}/projects", json={"name": "Dialogue Proj"}, headers=admin_h).json()
-        for role in ("annotator", "reviewer"):
-            client.post(f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/members", json={"user_id": admin["id"], "role": role}, headers=admin_h)
         batch = client.post(
             f"/api/workspaces/{ws_id}/projects/{proj['id']}/batches",
             json={"name": "Dlg Batch", "template_version_id": dlg_tv_id},
@@ -906,8 +899,8 @@ def test_p0_dialogue_details_and_project_export_include_graph_snapshot(clean_db:
             f"/api/workspaces/{ws_id}/batches/{batch['id']}/steps",
             json={
                 "steps": [
-                    {"name": "Annotate", "kind": "annotate", "allowed_role": "annotator"},
-                    {"name": "Review", "kind": "review", "allowed_role": "reviewer", "allow_self_review": True},
+                    {"name": "Annotate", "kind": "annotate", "assigned_user_ids": [admin["id"]]},
+                    {"name": "Review", "kind": "review", "assigned_user_ids": [admin["id"]], "allow_self_review": True},
                 ]
             },
             headers=admin_h,
@@ -1047,15 +1040,13 @@ def test_p0_runners_module_gating_and_eval_yaml_retry_and_http_argo_integration(
         client.post(f"/api/workspaces/{ws_id}/templates/{tpl['id']}/versions/{tv_id}/publish", headers=admin_h)
 
         proj = client.post(f"/api/workspaces/{ws_id}/projects", json={"name": "Eval Proj"}, headers=admin_h).json()
-        for role in ("annotator", "reviewer"):
-            client.post(f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/members", json={"user_id": admin["id"], "role": role}, headers=admin_h)
         batch = client.post(f"/api/workspaces/{ws_id}/projects/{proj['id']}/batches", json={"name": "EB", "template_version_id": tv_id}, headers=admin_h).json()
         steps = client.post(
             f"/api/workspaces/{ws_id}/batches/{batch['id']}/steps",
             json={
                 "steps": [
-                    {"name": "Ann", "kind": "annotate", "allowed_role": "annotator"},
-                    {"name": "Rev", "kind": "review", "allowed_role": "reviewer", "allow_self_review": True},
+                    {"name": "Ann", "kind": "annotate", "assigned_user_ids": [admin["id"]]},
+                    {"name": "Rev", "kind": "review", "assigned_user_ids": [admin["id"]], "allow_self_review": True},
                 ]
             },
             headers=admin_h,

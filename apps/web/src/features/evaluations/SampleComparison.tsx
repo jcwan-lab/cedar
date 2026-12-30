@@ -1,3 +1,5 @@
+import { CedarSelect } from "../../components/CedarSelect";
+import { usePageLayer } from "../navigator/PageState";
 import { useEffect, useMemo, useState } from "react";
 import { StructuredFields } from "../../components/StructuredDataDisplay";
 import { fetchDatasetItem } from "../../core/api/datasets";
@@ -57,16 +59,29 @@ export function SampleComparison({ result, workspaceId, locale }: {
     })).filter(row => filter === "all" || row.change === filter);
   }, [left.predictions, right.predictions, metric, higher, filter, result.comparable]);
   const current = rows.find(r => r.key === selected);
+  usePageLayer({
+    view: "compare",
+    pair: [left, right].map(side => ({ task_id: side.run.id, attempt_id: side.attempt.id })),
+    sample_id: (current?.a ?? current?.b)?.source_item_id,
+  }, undefined, 5);
   return <section className="space-y-3">
     {result.changed_inputs.map(k => <p key={k}><strong>{k}</strong> {JSON.stringify(left.run.inputs[k]) ?? "—"} → {JSON.stringify(right.run.inputs[k]) ?? "—"}</p>)}
     <h3 className="font-semibold">{zh ? "逐样本对比" : "Sample comparison"}</h3>
     <div className="flex gap-3">
-      <select aria-label={zh ? "指标" : "Metric"} value={metric} onChange={e => { setMetric(e.target.value); setPage(0); }}>
-        {metrics.map(m => <option key={m.metric_key}>{m.metric_key}</option>)}
-      </select>
-      {result.comparable && <select aria-label={zh ? "变化" : "Change"} value={filter} onChange={e => { setFilter(e.target.value); setPage(0); }}>
-        {Object.entries(labels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-      </select>}
+      <CedarSelect
+        ariaLabel={zh ? "指标" : "Metric"}
+        value={metric}
+        onChange={value => { setMetric(value); setPage(0); }}
+        options={metrics.map(m => ({ value: m.metric_key, label: m.metric_key }))}
+      />
+      {result.comparable && (
+        <CedarSelect
+          ariaLabel={zh ? "变化" : "Change"}
+          value={filter}
+          onChange={value => { setFilter(value); setPage(0); }}
+          options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
+        />
+      )}
     </div>
     <ul>{rows.slice(page * 20, page * 20 + 20).map(row => <li key={row.key}><button type="button" className="w-full flex justify-between py-1 text-left"
       onClick={() => setSelected(row.key)}><span className="underline">{row.key}</span>{result.comparable && <span>{labels[row.change]}</span>}</button></li>)}</ul>

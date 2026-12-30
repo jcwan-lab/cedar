@@ -249,9 +249,6 @@ def test_asr_general_label_7_step_end_to_end() -> None:
             headers=admin_h,
         ).json()
         proj_id = proj["id"]
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": ann1_id, "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": ann2_id, "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": rev1_id, "role": "reviewer"}, headers=admin_h)
 
         # Create 2 parallel Batches (Batch-Train & Batch-Test)
         def _create_asr_batch(name: str) -> tuple[str, str, str]:
@@ -264,8 +261,8 @@ def test_asr_general_label_7_step_end_to_end() -> None:
                 f"/api/workspaces/{ws_id}/batches/{b['id']}/steps",
                 json={
                     "steps": [
-                        {"name": "ASR Listen & Transcribe", "kind": "annotate", "allowed_role": "annotator"},
-                        {"name": "ASR QA Review", "kind": "review", "allowed_role": "reviewer", "allow_self_review": False},
+                        {"name": "ASR Listen & Transcribe", "kind": "annotate", "assigned_user_ids": [ann1_id, ann2_id]},
+                        {"name": "ASR QA Review", "kind": "review", "assigned_user_ids": [rev1_id], "allow_self_review": False},
                     ]
                 },
                 headers=admin_h,

@@ -2,6 +2,16 @@
 
 在一个终端运行 `./dev/start.sh` 即可启动 API 和 Web。调试后台任务时加上 `--with-jobs`。日志按服务名显示，按一次 Ctrl+C 就能停止本次启动的整组服务。如果其中一个服务进程退出，启动器也会停止其余服务。
 
+## 本机使用 Navigator
+
+先按下文准备依赖并将隔离开发库升级到当前版本。在仓库根目录的 `.env.local` 配置 `CEDAR_NAVIGATOR_ENABLED=true` 和 `GEMINI_API_KEY`，再运行 `./dev/start.sh`。写入需单独开启 `CEDAR_NAVIGATOR_WRITES_ENABLED=true`，每次仍要预览、人工确认。
+
+[本机入口](navigator_api.py)仅对回环地址或本机 Unix socket 数据库提供聊天策略。发送问题会调用 Gemini 3.5 Flash-Lite，包括为计数、规划和摘要发送问题、获准的近期问题、页面类型、工具契约、结构化结果和偏好。请勿输入私密信息。常见凭据和邮箱会被拦截，筛查无法识别全部敏感内容。旧离线问题、表单、快捷操作文本和工具展示原文不随历史重发。
+
+未指定额度时，工作区与全局分别按 UTC 日限 100,000 微美元（各 0.10 美元，取更严格的限制）。可用 `CEDAR_NAVIGATOR_WORKSPACE_DAILY_MICROS`、`CEDAR_NAVIGATOR_PLATFORM_DAILY_MICROS` 调整。任一额度为 0、缺少密钥或设置 `CEDAR_NAVIGATOR_ALLOW_MODEL=false` 均只保留快捷操作。其他部署入口不会加载本机策略。
+
+标准 API 与 Compose 不会自动加载回环开发配置。审核与逐条同意见[候选版外发边界](../harness/plan/release_1.0.3/rc-acceptance.md#标准-api-如何控制外发)。
+
 ## 首次准备
 
 安装 Python 3.12、uv、Node.js 22.12+ 和 npm。在仓库根目录执行以下命令，之后只有依赖变化时才需要重新安装。

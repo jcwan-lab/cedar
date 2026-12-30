@@ -8,24 +8,20 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from apps.api.core.errors import WorkflowError
-from apps.api.db.models.access import WorkspaceMember
+from apps.api.services.groups import assigned_step_filter
 from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.templates import Batch, Project, Template, TemplateVersion
 from apps.api.db.models.workflow import (
     AcceptedItem,
     AnnotationRevision,
     BatchStep,
-    ProjectGroupRole,
-    ProjectMemberRole,
     SourceItem,
     StepAttempt,
     StepReservation,
     WorkItem,
-    WorkspaceGroup,
-    WorkspaceGroupMember,
 )
 from apps.api.enums.templates import TemplateRendererKey
-from apps.api.enums.workflow import ClaimMode, ProjectRole, StepAttemptStatus, StepKind, WorkflowErrorCode
+from apps.api.enums.workflow import ClaimMode, StepAttemptStatus, StepKind, WorkflowErrorCode
 from apps.api.schemas.workflow import (
     MyClaimedTaskResponse,
     MyTaskBatchSummary,
@@ -40,77 +36,23 @@ def list_my_task_projects(
     workspace_id: UUID,
     user_id: UUID,
 ) -> list[MyTaskProjectResponse]:
-    """Return projects this member participates in (direct or group roles; workspace admins see all)."""
-    ws_member = db.scalar(
-        select(WorkspaceMember).where(
-            WorkspaceMember.workspace_id == workspace_id,
-            WorkspaceMember.user_id == user_id,
-        )
-    )
-    if ws_member is None:
-        return []
-
-    # Collect user's roles per project (direct + group inherited)
-    roles_by_project: dict[UUID, set[str]] = {}
-
-    direct_rows = db.execute(
-        select(ProjectMemberRole.project_id, ProjectMemberRole.role)
-        .join(Project, Project.id == ProjectMemberRole.project_id)
-        .where(
-            Project.workspace_id == workspace_id,
-            ProjectMemberRole.user_id == user_id,
-        )
-    ).all()
-    for pid, role in direct_rows:
-        roles_by_project.setdefault(pid, set()).add(role)
-
-    group_ids = list(
-        db.scalars(
-            select(WorkspaceGroupMember.group_id)
-            .join(WorkspaceGroup, WorkspaceGroup.id == WorkspaceGroupMember.group_id)
-            .where(
-                WorkspaceGroup.workspace_id == workspace_id,
-                WorkspaceGroupMember.user_id == user_id,
-            )
-        ).all()
-    )
-    if group_ids:
-        grp_rows = db.execute(
-            select(ProjectGroupRole.project_id, ProjectGroupRole.role)
-            .join(Project, Project.id == ProjectGroupRole.project_id)
-            .where(
-                Project.workspace_id == workspace_id,
-                ProjectGroupRole.group_id.in_(group_ids),
-            )
-        ).all()
-        for pid, role in grp_rows:
-            roles_by_project.setdefault(pid, set()).add(role)
-
-    if ws_member.is_workspace_admin:
-        projects = list(
-            db.scalars(
-                select(Project).where(Project.workspace_id == workspace_id).order_by(Project.created_at.desc())
-            ).all()
-        )
-    else:
-        if not roles_by_project:
-            return []
-        projects = list(
-            db.scalars(
-                select(Project)
-                .where(Project.workspace_id == workspace_id, Project.id.in_(roles_by_project.keys()))
-                .order_by(Project.created_at.desc())
-            ).all()
-        )
+    """Only include the caller's assigned steps, including for administrators."""
+    assigned = assigned_step_filter(workspace_id, user_id)
+    visible = select(Batch.project_id).join(BatchStep).where(Batch.workspace_id == workspace_id, assigned)
+    projects = db.scalars(select(Project).where(
+        Project.workspace_id == workspace_id, Project.id.in_(visible),
+    ).order_by(Project.created_at.desc()))
 
     result: list[MyTaskProjectResponse] = []
     for proj in projects:
-        proj_roles = roles_by_project.get(proj.id, set())
         batch_rows = db.execute(
             select(Batch, TemplateVersion, Template)
             .join(TemplateVersion, TemplateVersion.id == Batch.template_version_id)
             .join(Template, Template.id == TemplateVersion.template_id)
-            .where(Batch.project_id == proj.id, Batch.workspace_id == workspace_id)
+            .where(
+                Batch.project_id == proj.id, Batch.workspace_id == workspace_id,
+                Batch.id.in_(select(BatchStep.batch_id).where(assigned)),
+            )
             .order_by(Batch.created_at.desc())
         ).all()
 
@@ -128,10 +70,12 @@ def list_my_task_projects(
             steps = list(
                 db.scalars(
                     select(BatchStep)
-                    .where(BatchStep.batch_id == batch.id)
+                    .where(BatchStep.batch_id == batch.id, assigned)
                     .order_by(BatchStep.step_order.asc())
                 ).all()
             )
+            if not steps:
+                continue
             # Group attempt counts by (step_id, status) — strictly aggregate counts, never expose assignees
             status_rows = db.execute(
                 select(StepAttempt.step_id, StepAttempt.status, func.count(StepAttempt.id))
@@ -144,9 +88,6 @@ def list_my_task_projects(
 
             step_dtos: list[MyTaskStepSummary] = []
             for st in steps:
-                # Filter steps to roles the user actually holds (or show all for workspace admin)
-                if not ws_member.is_workspace_admin and st.allowed_role not in proj_roles:
-                    continue
                 sc = counts_by_step.get(st.id, {})
                 ready_cnt = sc.get(StepAttemptStatus.READY.value, 0)
                 in_prog_cnt = sc.get(StepAttemptStatus.IN_PROGRESS.value, 0)
@@ -159,7 +100,6 @@ def list_my_task_projects(
                         step_order=st.step_order,
                         name=st.name,
                         kind=StepKind(st.kind),
-                        allowed_role=ProjectRole(st.allowed_role),
                         claim_mode=ClaimMode(st.claim_mode),
                         max_reserved_per_user=st.max_reserved_per_user,
                         total_count=total_items,
@@ -183,13 +123,13 @@ def list_my_task_projects(
                 )
             )
 
-        ordered_roles = [ProjectRole(r) for r in sorted(proj_roles)]
+        if not batch_dtos:
+            continue
         result.append(
             MyTaskProjectResponse(
                 project_id=proj.id,
                 project_name=proj.name,
                 project_description=proj.description,
-                roles=ordered_roles,
                 batches=batch_dtos,
             )
         )
@@ -216,6 +156,7 @@ def list_my_claimed_tasks(
         .join(Template, Template.id == TemplateVersion.template_id)
         .where(
             StepAttempt.workspace_id == workspace_id,
+            assigned_step_filter(workspace_id, user_id),
             StepAttempt.status == StepAttemptStatus.IN_PROGRESS.value,
             StepAttempt.lease_holder_id == user_id,
             StepAttempt.lease_expires_at > now,
@@ -235,6 +176,7 @@ def list_my_claimed_tasks(
         .join(Template, Template.id == TemplateVersion.template_id)
         .where(
             StepAttempt.workspace_id == workspace_id,
+            assigned_step_filter(workspace_id, user_id),
             StepAttempt.status == StepAttemptStatus.READY.value,
             StepReservation.user_id == user_id,
             StepReservation.released_at.is_(None),

@@ -55,7 +55,7 @@ def list_evaluation_runs(
                 EvaluationTask.workspace_id == workspace_id,
                 Dataset.folder_id.in_(visible_folders),
             )
-            .order_by(EvaluationTask.created_at.desc())
+            .order_by(EvaluationTask.created_at.desc(), EvaluationTask.id)
         ).all()
     )
     return [to_run_response(db, r) for r in runs]

@@ -63,7 +63,7 @@ def assert_active_lease_holder(
     ):
         raise WorkflowError(409, WorkflowErrorCode.ATTEMPT_TERMINATED, "Attempt is already terminated")
 
-    eligible = get_eligible_user_ids_for_step(db, attempt.workspace_id, batch.project_id, step)
+    eligible = get_eligible_user_ids_for_step(db, attempt.workspace_id, step)
     if user_id not in eligible:
         raise WorkflowError(403, WorkflowErrorCode.NOT_ELIGIBLE, "User is no longer eligible for this step")
 

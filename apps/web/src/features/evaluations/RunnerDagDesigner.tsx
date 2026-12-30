@@ -1,3 +1,4 @@
+import { useLocalLinks } from "../navigator/PageState";
 import { useMemo, useState } from "react";
 import { Button, Chip, Input } from "@heroui/react";
 import {
@@ -244,6 +245,54 @@ export function RunnerDagDesigner({
   const [notice, setNotice] = useState<string | null>(null);
 
   const selectedNode = useMemo(() => nodes.find(n => n.id === selectedId) ?? nodes[0] ?? null, [nodes, selectedId]);
+  useLocalLinks(useMemo(() => [{
+    label: isZh ? "检查依赖" : "Check dependencies",
+    visit: () => {
+      const unresolved = new Map(nodes.map(n => [n.id, new Set(n.dependencies)]));
+      const ready = nodes.filter(n => !n.dependencies.length).map(n => n.id);
+      while (ready.length) {
+        const id = ready.pop()!;
+        unresolved.delete(id);
+        unresolved.forEach((deps, key) => {
+          if (deps.delete(id) && !deps.size) ready.push(key);
+        });
+      }
+      const repeated = nodes.length - new Set(nodes.map(n => sanitizeStepName(n.name))).size;
+      setNotice(isZh
+        ? `画布共 ${nodes.length} 个节点，${unresolved.size} 个节点依赖缺失或受循环影响，${repeated} 个节点重名。`
+        : `${nodes.length} nodes, ${unresolved.size} blocked by missing or cyclic dependencies, ${repeated} duplicate names.`);
+    },
+  }, {
+    label: isZh ? "兼容模板" : "Compatible template",
+    visit: () => {
+      const tpl = templates.find(t => t.id === templateId);
+      const versions = compatibleVersions.map(v => "v" + v).join(", ") || (isZh ? "全部版本" : "All versions");
+      setNotice(tpl ? tpl.name + " · " + versions : isZh ? "请选择模板。" : "Select a template.");
+    },
+  }, ...(sourceVersion ? [{
+    label: isZh ? "版本差异" : "Version changes",
+    visit: () => {
+      const original = parseSpecToNodes(sourceVersion.workflow_template_spec);
+      const snapshot = (items: DagNodeDef[]) => {
+        const names = new Map(items.map(item => [item.id, item.name]));
+        return new Map(items.map(item => [item.name, JSON.stringify([
+          item.image, item.command, item.dependencies.map(id => names.get(id)).sort(),
+        ])]));
+      };
+      const before = snapshot(original);
+      const after = snapshot(nodes);
+      if (after.size !== nodes.length || before.size !== original.length) {
+        setNotice(isZh ? "存在重名节点，无法按名称对比。" : "Duplicate node names prevent comparison.");
+        return;
+      }
+      const added = nodes.filter(n => !before.has(n.name)).length;
+      const removed = original.filter(n => !after.has(n.name)).length;
+      const changed = nodes.filter(n => before.has(n.name) && before.get(n.name) !== after.get(n.name)).length;
+      setNotice(isZh
+        ? `与 v${sourceVersion.version} 对比，节点新增 ${added}、移除 ${removed}、镜像、命令或依赖变化 ${changed}。`
+        : `Compared with v${sourceVersion.version}: ${added} added, ${removed} removed, ${changed} with changed image, command or dependencies.`);
+    },
+  }] : [])], [isZh, nodes, sourceVersion, templates, templateId, compatibleVersions]));
   const layout = useMemo(() => computeLayeredLayout(nodes), [nodes]);
 
   const edges = useMemo(() => {

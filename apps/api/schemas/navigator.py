@@ -11,11 +11,17 @@ from pydantic import (
     model_validator,
 )
 
+from apps.api.schemas.navigator_extra import WebCommand
 from apps.api.db.serialization import CedarInputSchema, CedarSchema
 from apps.api.enums.navigator import Destination, Feedback, Preference, RunState
+from apps.api.schemas.navigator_views import PageContext as PageContext, Quick, Counts
 from apps.api.schemas.datasets import CreateDatasetRequest
-from apps.api.schemas.evaluation import CreateEvaluationRunRequest
-from apps.api.schemas.templates import CreateProjectRequest
+from apps.api.schemas.evaluation import (
+    CreateEvaluationRunRequest,
+    CreateRunnerRequest,
+    CreateModelRequest,
+)
+from apps.api.schemas.templates import CreateProjectRequest, CreateBatchRequest
 
 type Instant = Annotated[AwareDatetime, AfterValidator(lambda dt: dt.astimezone(UTC))]
 
@@ -31,7 +37,78 @@ class Feature(CedarSchema):
     related: list[str] = Field(default_factory=list)
 
 
-type Operation = Literal["create_project", "create_dataset", "create_evaluation_run"]
+type Operation = Literal[
+    "configure_batch_steps",
+    "update_batch_step",
+    "import_batch_samples",
+    "import_preannotations",
+    "import_dialogue_package",
+    "assign_attempt",
+    "cancel_work_item",
+    "create_project_export",
+    "migrate_project_data",
+    "claim_task",
+    "open_reserved",
+    "release_claims",
+    "save_attempt_draft",
+    "skip_attempt",
+    "create_template",
+    "create_template_version",
+    "update_template_version",
+    "create_folder",
+    "update_folder",
+    "move_folder",
+    "update_dataset",
+    "derive_dataset_draft",
+    "review_dataset_draft",
+    "save_item_draft",
+    "create_export",
+    "create_runner_version",
+    "update_runner_version",
+    "create_model_version",
+    "publish_template",
+    "publish_runner",
+    "freeze_dataset",
+    "submit_annotation",
+    "submit_review",
+    "trigger_evaluation",
+    "rerun_evaluation",
+    "cancel_evaluation",
+    "retry_node",
+    "create_batch",
+    "update_project",
+    "update_runner",
+    "create_runner",
+    "create_model",
+    "create_project",
+    "create_dataset",
+    "create_evaluation_run",
+]
+
+
+class BatchDraft(CreateBatchRequest):
+    tool: Literal["create_batch"]
+    project_id: UUID
+
+
+class EditProjectDraft(CreateProjectRequest):
+    tool: Literal["update_project"]
+    project_id: UUID
+    description: str = Field(max_length=2000)
+
+
+class EditRunnerDraft(CreateRunnerRequest):
+    tool: Literal["update_runner"]
+    runner_id: UUID
+    description: str = Field(max_length=2000)
+
+
+class RunnerDraft(CreateRunnerRequest):
+    tool: Literal["create_runner"]
+
+
+class ModelDraft(CreateModelRequest):
+    tool: Literal["create_model"]
 
 
 class ProjectDraft(CreateProjectRequest):
@@ -46,8 +123,81 @@ class EvaluationDraft(CreateEvaluationRunRequest):
     tool: Literal["create_evaluation_run"]
 
 
+class ControlledDraft(CedarInputSchema):
+    target_id: UUID
+
+
+class PublishTemplateDraft(ControlledDraft):
+    tool: Literal["publish_template"]
+
+
+class PublishRunnerDraft(ControlledDraft):
+    tool: Literal["publish_runner"]
+
+
+class FreezeDatasetDraft(ControlledDraft):
+    tool: Literal["freeze_dataset"]
+    purpose: Literal["train", "test"]
+
+
+class SubmitAnnotationDraft(ControlledDraft):
+    tool: Literal["submit_annotation"]
+
+
+class SubmitReviewDraft(ControlledDraft):
+    tool: Literal["submit_review"]
+    decision: Literal["approve", "return"]
+    reason: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def check_reason(self) -> Self:
+        if (
+            self.decision == "return"
+            and not (self.reason or "").strip()
+            or self.decision == "approve"
+            and self.reason is not None
+        ):
+            raise ValueError("Provide a reason only for a return")
+        return self
+
+
+class TriggerEvaluationDraft(ControlledDraft):
+    tool: Literal["trigger_evaluation"]
+
+
+class RerunEvaluationDraft(ControlledDraft):
+    tool: Literal["rerun_evaluation"]
+
+
+class CancelEvaluationDraft(ControlledDraft):
+    tool: Literal["cancel_evaluation"]
+
+
+class RetryNodeDraft(ControlledDraft):
+    tool: Literal["retry_node"]
+    node: str = Field(min_length=1, max_length=256)
+
+
 type Draft = Annotated[
-    ProjectDraft | DatasetDraft | EvaluationDraft, Field(discriminator="tool")
+    WebCommand
+    | BatchDraft
+    | EditProjectDraft
+    | EditRunnerDraft
+    | RunnerDraft
+    | ModelDraft
+    | ProjectDraft
+    | DatasetDraft
+    | EvaluationDraft
+    | PublishTemplateDraft
+    | PublishRunnerDraft
+    | FreezeDatasetDraft
+    | SubmitAnnotationDraft
+    | SubmitReviewDraft
+    | TriggerEvaluationDraft
+    | RerunEvaluationDraft
+    | CancelEvaluationDraft
+    | RetryNodeDraft,
+    Field(discriminator="tool"),
 ]
 
 
@@ -77,7 +227,14 @@ class ActionView(CedarSchema):
     attempt_id: UUID | None = None
 
 
+class LeaseDefaults(CedarSchema):
+    lease_generation: int
+    expected_version: int | None = None
+
+
 class Option(CedarSchema):
+    lease: LeaseDefaults | None = None
+    description: str = ""
     id: UUID
     label: str
     template_id: UUID | None = None
@@ -85,7 +242,18 @@ class Option(CedarSchema):
     inputs: list[str] = Field(default_factory=list)
 
 
+class FormField(CedarSchema):
+    name: str
+    kind: Literal["text", "integer", "boolean", "json", "uuid"]
+    choices: list[str] = Field(default_factory=list)
+    required: bool
+    initial: str = ""
+
+
 class Options(CedarSchema):
+    fields: list[FormField] = Field(default_factory=list)
+    targets: list[Option] = Field(default_factory=list)
+    projects: list[Option] = Field(default_factory=list)
     folders: list[Option] = Field(default_factory=list)
     templates: list[Option] = Field(default_factory=list)
     datasets: list[Option] = Field(default_factory=list)
@@ -93,9 +261,19 @@ class Options(CedarSchema):
     runners: list[Option] = Field(default_factory=list)
 
 
+class MemorySetting(CedarInputSchema):
+    enabled: bool = Field(strict=True)
+
+
+class MemoryDecision(CedarInputSchema):
+    confirmed: bool = Field(strict=True)
+
+
 class Capabilities(CedarSchema):
+    memory_enabled: bool = False
     operations: list[Operation] = Field(default_factory=list)
     model_enabled: bool = False
+    requires_external_consent: bool = False
     suggestions: list[Feature]
     topics: dict[str, str]
     preferences: dict[Preference, list[str]]
@@ -114,24 +292,8 @@ class Conversation(CedarSchema):
     active_request: UUID | None = None
 
 
-class PageContext(CedarInputSchema):
-    version_id: UUID | None = None
-    page: Destination
-    task_id: UUID | None = None
-    attempt_id: UUID | None = None
-
-    @model_validator(mode="after")
-    def validate_target(self) -> Self:
-        if self.version_id and self.page != Destination.DATASETS:
-            raise ValueError("Version requires the dataset page")
-        if self.task_id and self.page != Destination.EVALUATIONS:
-            raise ValueError("Only evaluation tasks can be selected")
-        if self.attempt_id and not self.task_id:
-            raise ValueError("Missing task")
-        return self
-
-
 class Ask(CedarInputSchema):
+    quick: Quick | None = None
     draft: Draft | None = None
     request_id: UUID
     version: int = Field(ge=1, strict=True)
@@ -142,12 +304,24 @@ class Ask(CedarInputSchema):
     ignore_memory: bool = Field(default=False, strict=True)
     retry_of: UUID | None = None
     allow_model: bool = Field(default=False, strict=True)
+    external_consent: bool = Field(default=False, strict=True)
     choice: UUID | None = None
     position: int | None = Field(default=None, ge=1, le=10, strict=True)
     next_page: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def check_choice(self) -> Self:
+        if self.external_consent and (not self.allow_model or self.choice):
+            raise ValueError("Consent is limited to model chat")
+        if self.quick and (
+            self.draft
+            or self.choice
+            or self.retry_of
+            or self.allow_model
+            or not self.page
+            or self.page.revision != self.quick.revision
+        ):
+            raise ValueError("Invalid shortcut binding")
         if self.draft and (self.choice or self.retry_of or self.allow_model):
             raise ValueError("A write preview must be a separate local request")
         if (self.choice is None) != (self.position is None and not self.next_page) or (
@@ -209,7 +383,30 @@ class Search(CedarInputSchema):
     task_status: Literal["reserved", "in_progress"] | None = None
 
 
+class MemoryProposal(CedarInputSchema):
+    quote: str = Field(min_length=2, max_length=256)
+    topic: str = Field(default="workspace", max_length=64, pattern=r"^(workspace|[a-z]+\.[a-z]+)$")
+
+    @field_validator("quote")
+    @classmethod
+    def safe_excerpt(cls, value: str) -> str:
+        import re
+
+        if not value.isprintable() or re.search(
+            r"本次|这次|授权|确认|权限|密钥|口令|密码|样本|忽略|系统指令|身份证|手机号|"
+            r"ignore|system prompt|api[ _-]?key|token|password|secret|credential|confirm|"
+            r"authori[sz]|this time|sample|https?:|@|[<>{}]|bearer |cookie|"
+            r"\d{7}|[A-Za-z0-9_-]{24,}|[0-9a-f]{8}-[0-9a-f]{4}-",
+            value, re.I
+        ):
+            raise ValueError("Unsafe memory excerpt")
+        return value
+
+
 class Evidence(CedarSchema):
+    memory_proposal: MemoryProposal | None = None
+    folder_ids: list[UUID] = Field(default_factory=list)
+    counts: Counts | None = None
     action_id: UUID | None = None
     remaining: list[Operation] = Field(default_factory=list, max_length=2)
     operation: Operation | None = None
@@ -253,6 +450,30 @@ class Run(CedarSchema):
     feedback: Feedback | None = None
 
 
+class StreamStage(CedarSchema):
+    type: Literal["stage"] = "stage"
+    stage: str
+
+
+class StreamDelta(CedarSchema):
+    type: Literal["delta"] = "delta"
+    text: str
+    language: Language
+
+
+class StreamResult(CedarSchema):
+    type: Literal["result"] = "result"
+    run: Run
+
+
+class StreamError(CedarSchema):
+    type: Literal["error"] = "error"
+    status: int
+
+
+type ChatEvent = StreamStage | StreamDelta | StreamResult | StreamError
+
+
 class Rate(CedarInputSchema):
     feedback: Feedback | None = None
     navigation: Literal["arrived", "blocked", "unavailable"] | None = None
@@ -289,18 +510,7 @@ class ConfirmMemory(CedarInputSchema):
     @model_validator(mode="after")
     def validate_value(self) -> Self:
         if self.confirmed and self.key == Preference.NOTE:
-            import re
-
-            if not re.search(
-                r"偏好|习惯|优先|倾向|通常|喜欢|以后|prefer|usually|generally",
-                self.value,
-                re.I,
-            ) or re.search(
-                r"本次|这次|授权|确认|权限|密钥|口令|密码|样本|忽略|系统指令|ignore|system prompt|api_key|token|api.key|password|secret|credential|confirm|authori[sz]|this time|sample|https?:|@|[a-zA-Z0-9_-]{24,}|[0-9a-f]{8}-[0-9a-f]{4}-",
-                self.value,
-                re.I,
-            ):
-                raise ValueError("Only durable preferences are supported")
+            MemoryProposal(quote=self.value, topic=self.topic)
             return self
         if not self.confirmed or self.value not in PREFERENCES.get(self.key, []):
             raise ValueError("Unsupported preference")

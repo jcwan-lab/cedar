@@ -8,6 +8,8 @@ from apps.api.core.deps import get_current_auth
 from apps.api.db.session import get_db
 from apps.api.enums.access import ModuleKey
 from apps.api.schemas.workflow import (
+    WorkflowOptions,
+    StepAssignment,
     ActiveTimeSummaryResponse,
     AssignAttemptRequest,
     BatchStepResponse,
@@ -35,9 +37,12 @@ from apps.api.schemas.workflow import (
 )
 from apps.api.services.access import (
     AuthenticatedContext,
+    assert_workspace_admin,
     assert_workspace_member,
     assert_workspace_module_access,
 )
+from apps.api.services.templates import workflow_options
+from apps.api.services.workflow.setup import set_batch_reviewers
 from apps.api.services.workflow import (
     assign_attempt,
     cancel_work_item,
@@ -66,6 +71,28 @@ from apps.api.services.workflow.management import (
 )
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["workflow"])
+
+
+@router.get("/workflow/options", response_model=WorkflowOptions)
+def get_workflow_options(
+    workspace_id: UUID,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> WorkflowOptions:
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
+    return workflow_options(db, workspace_id)
+
+
+@router.put("/batches/{batch_id}/dataset-reviewers", status_code=status.HTTP_204_NO_CONTENT)
+def put_batch_reviewers(
+    workspace_id: UUID,
+    batch_id: UUID,
+    payload: StepAssignment,
+    auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    assert_workspace_admin(db, auth.user.id, workspace_id)
+    set_batch_reviewers(db, workspace_id, batch_id, payload)
 
 
 @router.get("/tasks/projects", response_model=list[MyTaskProjectResponse])
@@ -157,7 +184,7 @@ def get_batch_steps(
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[BatchStepResponse]:
-    assert_workspace_member(db, auth.user.id, workspace_id)
+    assert_workspace_module_access(db, auth.user.id, workspace_id, ModuleKey.PROJECTS)
     return list_batch_steps(db, workspace_id, batch_id)
 
 
@@ -176,6 +203,7 @@ def patch_batch_step(
         workspace_id=workspace_id,
         batch_id=batch_id,
         step_id=step_id,
+        assignment=payload.assignment,
         claim_mode=payload.claim_mode,
         max_reserved_per_user=payload.max_reserved_per_user,
         lease_seconds=payload.lease_seconds,

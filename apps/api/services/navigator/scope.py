@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from sqlalchemy import select
@@ -16,6 +17,7 @@ from apps.api.db.models.access import (
 from apps.api.enums.access import ClientType, ModuleKey
 from apps.api.enums.navigator import Destination
 from apps.api.services.access import AuthenticatedContext
+from apps.api.schemas.navigator import ChatEvent
 
 
 def missing() -> CedarError:
@@ -23,7 +25,9 @@ def missing() -> CedarError:
 
 
 def conflict() -> CedarError:
-    return CedarError(409, "navigator.conflict", "Refresh and review the latest version")
+    return CedarError(
+        409, "navigator.conflict", "Refresh and review the latest version"
+    )
 
 
 @dataclass(frozen=True)
@@ -34,6 +38,7 @@ class Scope:
     member_id: UUID
     allowed: set[Destination]
     settings: NavigatorSettings
+    emit: Callable[[ChatEvent], None] | None = None
 
     @property
     def user_id(self) -> UUID:
@@ -44,11 +49,14 @@ class Scope:
         current = authorize(self.db, self.workspace_id, self.auth, self.settings)
         if self.member_id != current.member_id:
             raise missing()
-        return current
+        return replace(current, emit=self.emit)
 
 
 def authorize(
-    db: Session, workspace_id: UUID, auth: AuthenticatedContext, settings: NavigatorSettings
+    db: Session,
+    workspace_id: UUID,
+    auth: AuthenticatedContext,
+    settings: NavigatorSettings,
 ) -> Scope:
     if not settings.enabled:
         raise missing()
@@ -91,4 +99,9 @@ def authorize(
                 )
             )
         )
+    if settings.isolated_actions:
+        from apps.api.services.navigator.controlled import isolated_environment
+
+        if not settings.writes_enabled or not isolated_environment(db):
+            settings = replace(settings, isolated_actions=False)
     return Scope(db, workspace_id, auth, member.id, allowed, settings)

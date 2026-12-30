@@ -30,12 +30,14 @@ from apps.api.enums.workflow import (
     WorkflowErrorCode,
 )
 from apps.api.schemas.workflow import (
+    StepAssignment,
     BatchStepInput,
     BatchStepResponse,
     SourceItemInput,
     StepAttemptResponse,
     WorkItemSummaryResponse,
 )
+from apps.api.services.groups import revoke_ineligible_assignments, validate_assignment
 from apps.api.services.drafts import DraftKey, load_draft
 from packages.contracts.templates import validate_sample_payload
 
@@ -101,8 +103,12 @@ def configure_batch_steps(
     workspace_id: UUID,
     batch_id: UUID,
     steps: list[BatchStepInput],
+    *,
+    commit: bool = True,
 ) -> list[BatchStepResponse]:
-    batch = db.scalar(select(Batch).where(Batch.id == batch_id, Batch.workspace_id == workspace_id))
+    batch = db.scalar(
+        select(Batch).where(Batch.id == batch_id, Batch.workspace_id == workspace_id).with_for_update()
+    )
     if batch is None:
         raise WorkflowError(404, WorkflowErrorCode.BATCH_NOT_FOUND, "Batch not found")
 
@@ -119,12 +125,13 @@ def configure_batch_steps(
 
     created: list[BatchStep] = []
     for idx, step_in in enumerate(steps, start=1):
+        validate_assignment(db, workspace_id, step_in)
         row = BatchStep(
             batch_id=batch.id,
             step_order=idx,
             name=step_in.name,
             kind=step_in.kind.value,
-            allowed_role=step_in.allowed_role.value,
+            assigned_user_ids=[str(u) for u in step_in.assigned_user_ids],
             claim_mode=step_in.claim_mode.value,
             lease_seconds=step_in.lease_seconds,
             reservation_seconds=step_in.reservation_seconds,
@@ -135,7 +142,9 @@ def configure_batch_steps(
         )
         db.add(row)
         created.append(row)
-    db.commit()
+    db.flush()
+    if commit:
+        db.commit()
     return [to_schema(r, BatchStepResponse) for r in created]
 
 
@@ -160,13 +169,21 @@ def update_batch_step(
     lease_seconds: int | None = None,
     reservation_seconds: int | None = None,
     allow_self_review: bool | None = None,
+    assignment: StepAssignment | None = None,
 ) -> BatchStepResponse:
     batch = db.scalar(select(Batch).where(Batch.id == batch_id, Batch.workspace_id == workspace_id))
     if batch is None:
         raise WorkflowError(404, WorkflowErrorCode.BATCH_NOT_FOUND, "Batch not found")
-    step = db.scalar(select(BatchStep).where(BatchStep.id == step_id, BatchStep.batch_id == batch.id))
+    if assignment is not None:
+        validate_assignment(db, workspace_id, assignment)
+    step = db.scalar(select(BatchStep).where(BatchStep.id == step_id, BatchStep.batch_id == batch.id).with_for_update())
     if step is None:
         raise WorkflowError(404, WorkflowErrorCode.STEP_NOT_FOUND, "Batch step not found")
+    if assignment is not None:
+        step.assigned_user_ids = [str(u) for u in assignment.assigned_user_ids]
+        step.assigned_group_ids = [str(g) for g in assignment.assigned_group_ids]
+        db.flush()
+        revoke_ineligible_assignments(db, workspace_id, step)
     if claim_mode is not None:
         step.claim_mode = claim_mode.value
     if max_reserved_per_user is not None:
@@ -180,6 +197,21 @@ def update_batch_step(
     db.commit()
     db.refresh(step)
     return to_schema(step, BatchStepResponse)
+
+
+def set_batch_reviewers(
+    db: Session, workspace_id: UUID, batch_id: UUID, assignment: StepAssignment,
+) -> None:
+    validate_assignment(db, workspace_id, assignment)
+    batch = db.scalar(select(Batch).where(Batch.id == batch_id, Batch.workspace_id == workspace_id).with_for_update())
+    if batch is None:
+        raise WorkflowError(404, WorkflowErrorCode.BATCH_NOT_FOUND, "Batch not found")
+    kinds = set(db.scalars(select(BatchStep.kind).where(BatchStep.batch_id == batch.id)))
+    if kinds != {StepKind.ANNOTATE.value}:
+        raise WorkflowError(409, WorkflowErrorCode.INVALID_STEP_CONFIG, "Only annotation-only batches need reviewers")
+    batch.reviewer_user_ids = [str(uid) for uid in assignment.assigned_user_ids]
+    batch.reviewer_group_ids = [str(gid) for gid in assignment.assigned_group_ids]
+    db.commit()
 
 
 def import_batch_samples(

@@ -25,19 +25,24 @@ from apps.api.schemas.navigator import (
     Feature,
     Language,
     Message,
-    Memory,
     Rate,
     Rename,
     Run,
 )
-from apps.api.services.navigator import actions, planner
-from apps.api.services.navigator.catalog import documents, search_features
+from apps.api.services.navigator import (
+    actions,
+    planner,
+    shortcuts,
+    view_access,
+)
+from apps.api.services.navigator.catalog import documents, history_feature, search_features
 from apps.api.services.navigator.context import roll_local_history
 from apps.api.services.navigator.agent import plan
-from apps.api.services.navigator.natural import review
+from apps.api.services.navigator.natural import question_language, review
 from apps.api.services.navigator.semantic import roll
-from apps.api.services.navigator.memory import memories
-from apps.api.services.navigator.registry import TOOLS, WRITES
+from apps.api.services.navigator.memory import memories, enabled as memory_enabled
+from apps.api.services.navigator import web_forms
+from apps.api.services.navigator.registry import TOOLS, WRITES, ISOLATED
 from apps.api.services.navigator.resources import version_visible
 from apps.api.services.navigator.scope import Scope, conflict, missing
 from apps.api.services.navigator.tools import (
@@ -45,7 +50,6 @@ from apps.api.services.navigator.tools import (
     access_index,
     choice_source,
     evaluation_ref,
-    respond,
     select_choice,
     visible,
 )
@@ -64,12 +68,21 @@ def capabilities(
 ) -> Capabilities:
     preferences = PREFERENCES
     return Capabilities(
+        memory_enabled=memory_enabled(scope),
+        requires_external_consent=scope.settings.requires_external_consent,
         model_enabled=scope.settings.model_enabled
         and scope.settings.review_text is not None,
         operations=[
             actions.OPERATION.validate_python(name)
             for name, d in WRITES.items()
-            if scope.settings.writes_enabled and d in scope.allowed
+            if scope.settings.writes_enabled
+            and d in scope.allowed
+            and (
+                name not in ISOLATED
+                or (
+                    scope.settings.isolated_actions and web_forms.permitted(scope, name)
+                )
+            )
         ],
         topics={
             doc.feature.id: doc.feature.title
@@ -91,13 +104,20 @@ def owned(scope: Scope, cid: UUID, *, lock: bool = False) -> ConversationRow:
     return row
 
 
+def display_evidence(scope: Scope, evidence: Evidence) -> Evidence:
+    if not evidence.features:
+        return evidence
+    cards = [history_feature(scope.allowed, card) for card in evidence.features]
+    return evidence.model_copy(update={"features": cards})
+
+
 def describe_all(scope: Scope, rows: list[ConversationRow]) -> list[Conversation]:
     items = {row.id: Conversation.model_validate(row) for row in rows}
     if not items:
         return []
     # A renamed title can depend on any result. Validate the whole page together.
     entries = [
-        (cid, Evidence.model_validate(raw))
+        (cid, display_evidence(scope, Evidence.model_validate(raw)))
         for cid, raw in scope.db.execute(
             select(MessageRow.conversation_id, MessageRow.evidence).where(
                 MessageRow.conversation_id.in_(items.keys())
@@ -167,6 +187,8 @@ def history(scope: Scope, cid: UUID, before: int | None, limit: int) -> list[Mes
         query.order_by(MessageRow.sequence.desc()).limit(limit)
     ).all()
     messages = [Message.model_validate(row) for row in reversed(rows)]
+    for message in messages:
+        message.evidence = display_evidence(scope, message.evidence)
     access = access_index(scope, [msg.evidence for msg in messages])
     return [msg for msg in messages if access.allows(scope, msg.evidence)]
 
@@ -195,8 +217,11 @@ def snapshot(scope: Scope, conversation: ConversationRow, run: RunRow) -> Run:
         feedback=run.feedback,
         version=conversation.version,
     )
-    if answer and visible(scope, Evidence.model_validate(answer.evidence)):
-        result.answer = Message.model_validate(answer)
+    if answer:
+        message = Message.model_validate(answer)
+        message.evidence = display_evidence(scope, message.evidence)
+        if visible(scope, message.evidence):
+            result.answer = message
     scope.db.commit()
     return result
 
@@ -244,7 +269,14 @@ def register(scope: Scope, cid: UUID, ask: Ask) -> Run | None:
     )
     row = owned(scope, cid, lock=True)
     # Preserve replay of read requests created before d107 added the optional draft.
-    payload = ask.model_dump_json(exclude={"draft"} if ask.draft is None else None)
+    omit: dict[str, bool | set[str]] = {
+        name: True for name in ("draft", "quick") if getattr(ask, name) is None
+    }
+    if not ask.external_consent:
+        omit["external_consent"] = True
+    if ask.page and not ask.page.schema_version:
+        omit["page"] = {"schema_version", "focus", "revision"}
+    payload = ask.model_dump_json(exclude=omit)
     digest = sha256(payload.encode()).hexdigest()
     existing = db.scalar(
         select(RunRow).where(
@@ -301,10 +333,12 @@ def register(scope: Scope, cid: UUID, ask: Ask) -> Run | None:
     if ask.choice:
         choice_source(scope, cid, ask)
     if ask.page:
-        if ask.page.page not in scope.allowed:
+        if not view_access.allowed(scope, ask.page):
             raise missing()
         if ask.page.version_id and not version_visible(scope, ask.page.version_id):
             raise missing()
+        if ask.quick:
+            shortcuts.selection(scope, ask)
         evidence.requires = [ask.page.page]
         if ask.page.task_id:
             evidence.evaluations = [
@@ -326,11 +360,33 @@ def register(scope: Scope, cid: UUID, ask: Ask) -> Run | None:
         )
         or 0
     )
+    language: Language | None = ask.language
+    if ask.choice:
+        # A selection or pagination continues the original answer, even after a UI switch.
+        selected = db.get(MessageRow, ask.choice)
+        if selected and selected.language in ("zh-CN", "en"):
+            language = "zh-CN" if selected.language == "zh-CN" else "en"
+    elif not (ask.quick or ask.draft):
+        # Resolve after fingerprinting the original request. Replays keep their
+        # stored language even if the conversation has since switched languages.
+        language = question_language(ask.text)
+        if language is None:
+            previous = db.scalar(
+                select(MessageRow.language)
+                .where(
+                    MessageRow.conversation_id == cid,
+                    MessageRow.role == "assistant",
+                    MessageRow.evidence["generated"].as_boolean().is_(True),
+                )
+                .order_by(MessageRow.sequence.desc())
+                .limit(1)
+            )
+            language = "zh-CN" if previous == "zh-CN" else "en"
     message = MessageRow(
         conversation_id=cid,
         request_id=ask.request_id,
         role="user",
-        language=ask.language,
+        language=language,
         text=ask.text,
         sequence=sequence + 1,
         evidence=evidence.model_dump(mode="json"),
@@ -346,22 +402,48 @@ def register(scope: Scope, cid: UUID, ask: Ask) -> Run | None:
             fingerprint=digest,
             state=RunState.PENDING,
             retry_of=ask.retry_of,
-            deadline=utcnow() + timedelta(seconds=settings.request_timeout_seconds),
+            deadline=utcnow()
+            + timedelta(seconds=min(settings.request_timeout_seconds, 60)),
         )
     )
     db.commit()
     return None
 
 
-def offline(scope: Scope, cid: UUID, ask: Ask, preferences: list[Memory]) -> Result:
-    """Only invoked for a local request or after the online attempt has stopped."""
-    return planner.local_route(scope, ask) or respond(scope, cid, ask, preferences)
+def unavailable(ask: Ask, reason: str) -> Result:
+    """A failed turn cannot dispatch another tool, even for an exact button label."""
+    if reason == "text_not_approved":
+        zh, en = (
+            "本条消息未通过外发检查，请移除敏感信息后重试。",
+            "This message was blocked. Remove sensitive information and retry.",
+        )
+    elif reason == "daily_limit":
+        zh, en = "Navigator 今日聊天额度已用完。", "Navigator has reached its daily chat limit."
+    elif reason in {"invalid_source", "invalid_reply", "invalid_tool"}:
+        zh, en = (
+            "Navigator 暂时无法核实这条回答，请重试。",
+            "Navigator could not verify this answer. Please try again.",
+        )
+    else:
+        zh, en = "Navigator 聊天暂不可用。", "Navigator chat is unavailable."
+    return Result(
+        zh + "你仍可使用页面快捷操作。"
+        if ask.language == "zh-CN"
+        else en + " Page shortcuts are still available.",
+        Evidence(decision="UNAVAILABLE"),
+        "unavailable",
+        available=False,
+    )
 
 
 def submit(scope: Scope, cid: UUID, ask: Ask) -> Run:
     existing = register(scope, cid, ask)
     if existing:
         return existing
+    return run_registered(scope, cid, ask)
+
+
+def run_registered(scope: Scope, cid: UUID, ask: Ask) -> Run:
     db = scope.db
     try:
         scope = scope.refresh()
@@ -375,22 +457,23 @@ def submit(scope: Scope, cid: UUID, ask: Ask) -> Run:
         initial = db.get(MessageRow, run.input_id)
         if not initial:
             raise missing()
+        if initial.language in ("zh-CN", "en"):
+            ask = ask.model_copy(update={"language": initial.language})
         page_evidence = Evidence.model_validate(initial.evidence)
         page_refs = page_evidence.evaluations
         if ask.page and page_refs:
             ask.page.attempt_id = page_refs[0].attempt_id
         usage = roll_local_history(scope, thread, initial)
         db.commit()
-        requested = bool(
-            ask.allow_model
-            and scope.settings.model_enabled
-            and not ask.draft
-            and not ask.choice
-        )
+        if not ask.ignore_memory and not memory_enabled(scope):
+            ask = ask.model_copy(update={"ignore_memory": True})
+        structured = bool(ask.quick or ask.draft or ask.choice)
+        consented = ask.external_consent or not scope.settings.requires_external_consent
+        requested = not structured and ask.allow_model and consented and scope.settings.model_enabled
         current = review(scope, cid, "current", ask.text) if requested else None
         result = None
         if current:
-            preferences = memories(scope, active=True, question=ask, online=True)
+            preferences = memories(scope, active=True, question=ask)
             blocked = roll(scope, run.id, cid, ask, page_evidence, preferences)
             if blocked:
                 run.fallback = blocked
@@ -400,8 +483,10 @@ def submit(scope: Scope, cid: UUID, ask: Ask) -> Run:
                 )
         elif requested:
             run.fallback = "text_not_approved"
-        local = result is None
-        if local:
+        elif not structured:
+            run.fallback = "model_unavailable" if ask.allow_model else "model_disabled"
+        elapsed = 0
+        if result is None:
             db.flush()
             scope = scope.refresh()
             run = find_run(scope, cid, ask.request_id)
@@ -411,16 +496,16 @@ def submit(scope: Scope, cid: UUID, ask: Ask) -> Run:
                 return snapshot(scope, owned(scope, cid), run)
             start = monotonic()
             db.execute(text("SET LOCAL statement_timeout = '5s'"))
-            preferences = memories(
-                scope, active=True, question=ask, online=bool(ask.draft or ask.choice)
-            )
-            if ask.draft:
+            preferences = memories(scope, active=True, question=ask)
+            if ask.quick:
+                result = shortcuts.click(scope, ask)
+            elif ask.draft:
                 result = planner.preview(scope, ask)
             elif ask.choice:
                 result = select_choice(scope, cid, ask, preferences)
                 TOOLS[result.tool].validate(scope.allowed, result.evidence)
             else:
-                result = offline(scope, cid, ask, preferences)
+                result = unavailable(ask, run.fallback or "model_unavailable")
             elapsed = int((monotonic() - start) * 1000)
             if elapsed > 5000:
                 raise CedarError(504, "navigator.timeout", "Query timed out")
@@ -437,12 +522,9 @@ def submit(scope: Scope, cid: UUID, ask: Ask) -> Run:
             or not visible(scope, result.evidence)
             or (
                 not ask.ignore_memory
-                and preferences
-                != memories(
-                    scope,
-                    active=True,
-                    question=ask,
-                    online=not local or bool(ask.draft or ask.choice),
+                and (
+                    not memory_enabled(scope)
+                    or preferences != memories(scope, active=True, question=ask)
                 )
             )
         ):
@@ -495,6 +577,7 @@ def submit(scope: Scope, cid: UUID, ask: Ask) -> Run:
         deps.requires.extend(result.evidence.requires)
         deps.evaluations.extend(result.evidence.evaluations)
         deps.resources.extend(result.evidence.resources)
+        deps.folder_ids.extend(result.evidence.folder_ids)
         question.evidence = deps.model_dump(mode="json")
         if not thread.title:
             # Never copy a private question or a business identifier into the sidebar.
@@ -519,7 +602,7 @@ def submit(scope: Scope, cid: UUID, ask: Ask) -> Run:
             evidence=result.evidence.model_dump(mode="json"),
         )
         db.add(answer)
-        if local:
+        if structured:
             last = (
                 db.scalar(
                     select(func.max(ToolCallRow.ordinal)).where(

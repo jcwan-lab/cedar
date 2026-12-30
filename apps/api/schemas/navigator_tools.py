@@ -6,6 +6,7 @@ from typing import Self
 from pydantic import Field, model_validator
 
 from apps.api.db.serialization import CedarSchema
+from apps.api.schemas.navigator_views import Counts
 
 
 class Decision(StrEnum):
@@ -21,6 +22,8 @@ class Decision(StrEnum):
 
 
 class ToolData(CedarSchema):
+    readers: list[str] = Field(default_factory=list)
+    counts: Counts | None = None
     tool: str
     feature_id: str | None = None
     product_supported: bool | None = None

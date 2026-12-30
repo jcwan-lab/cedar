@@ -14,6 +14,8 @@ from apps.api.enums.templates import (
     TemplateRendererKey,
     TemplateVersionStatus,
 )
+from apps.api.schemas.workflow import BatchStepInput, PublishedTemplateOption, WorkflowOptions
+from apps.api.services.groups import list_participants
 from apps.api.schemas.templates import (
     BatchResponse,
     ProjectResponse,
@@ -112,7 +114,7 @@ def list_templates(db: Session, workspace_id: UUID) -> list[TemplateResponse]:
         db.scalars(
             select(Template)
             .where(or_(Template.workspace_id == workspace_id, Template.ownership == TemplateOwnership.SYSTEM.value))
-            .order_by(Template.ownership.asc(), Template.created_at.asc())
+            .order_by(Template.ownership.asc(), Template.created_at.asc(), Template.id)
         ).all()
     )
     if not templates:
@@ -361,7 +363,7 @@ def create_project(
 
 
 def list_projects(db: Session, workspace_id: UUID) -> list[ProjectResponse]:
-    rows = db.scalars(select(Project).where(Project.workspace_id == workspace_id).order_by(Project.created_at.asc())).all()
+    rows = db.scalars(select(Project).where(Project.workspace_id == workspace_id).order_by(Project.created_at.asc(), Project.id)).all()
     return [to_schema(r, ProjectResponse) for r in rows]
 
 
@@ -372,6 +374,7 @@ def update_project(
     project_id: UUID,
     name: str | None = None,
     description: str | None = None,
+    commit: bool = True,
 ) -> ProjectResponse:
     project = db.scalar(select(Project).where(Project.id == project_id, Project.workspace_id == workspace_id))
     if project is None:
@@ -380,9 +383,30 @@ def update_project(
         project.name = name.strip()
     if description is not None:
         project.description = description.strip()
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(project)
     return to_schema(project, ProjectResponse)
+
+
+def workflow_options(db: Session, workspace_id: UUID) -> WorkflowOptions:
+    """Only expose published labels to project managers, never template drafts or schemas."""
+    ensure_builtin_templates(db)
+    rows = db.execute(
+        select(TemplateVersion.id, Template.name, TemplateVersion.version)
+        .join(Template, Template.id == TemplateVersion.template_id)
+        .where(
+            TemplateVersion.status == TemplateVersionStatus.PUBLISHED,
+            or_(Template.workspace_id == workspace_id, Template.ownership == TemplateOwnership.SYSTEM),
+        )
+        .order_by(Template.name, TemplateVersion.version.desc(), TemplateVersion.id)
+    )
+    return WorkflowOptions(
+        participants=list_participants(db, workspace_id),
+        templates=[PublishedTemplateOption(id=vid, name=name, version=version) for vid, name, version in rows],
+    )
 
 
 def create_batch(
@@ -392,8 +416,12 @@ def create_batch(
     project_id: UUID,
     name: str,
     template_version_id: UUID,
+    *,
+    commit: bool = True,
+    steps: list[BatchStepInput] | None = None,
 ) -> BatchResponse:
-    ensure_builtin_templates(db)
+    if commit:
+        ensure_builtin_templates(db)
     project = db.scalar(select(Project).where(Project.id == project_id, Project.workspace_id == workspace_id))
     if project is None:
         raise TemplateError(404, TemplateErrorCode.PROJECT_NOT_FOUND, "Project not found")
@@ -426,7 +454,15 @@ def create_batch(
         created_by=actor_user_id,
     )
     db.add(batch)
-    db.commit()
+    if steps is not None:
+        from apps.api.services.workflow.setup import configure_batch_steps
+
+        db.flush()
+        configure_batch_steps(db, workspace_id, batch.id, steps, commit=False)
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return BatchResponse(
         id=batch.id,
         workspace_id=batch.workspace_id,

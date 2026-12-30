@@ -13,8 +13,10 @@ from test_navigator import login
 from apps.api.core.settings import AppSettings, NavigatorSettings
 from apps.api.db.models.navigator import ModelCallRow, RunRow
 from apps.api.db.session import get_engine, get_session_factory
+from apps.api.enums.navigator import Destination
 from apps.api.main import create_app
-from apps.api.services.navigator import gateway
+from apps.api.schemas.navigator import Feature, Language
+from apps.api.services.navigator import composition, gateway
 from apps.api.services.navigator.accounting import (
     prune_anonymous,
     reserve,
@@ -42,6 +44,61 @@ def is_plan(body: Payload) -> bool:
 GUIDE_PLAN = {"text": json.dumps({"call":{"tool":"get_feature_guide","feature_id":"evaluations.create"},"finish":True})}
 
 
+@pytest.mark.parametrize(
+    "markdown",
+    ["Untranslated text", "点击 https://example.org", "查看 <script>", "查看 {{facts}}", "点击 [链接](foo)"],
+)
+def test_composition_must_be_safe_and_localized(markdown: str) -> None:
+    answer = gateway.Answer(source="exports.create", steps=[0, 1], markdown=markdown)
+    with pytest.raises(Unavailable):
+        answer.checked("exports.create", chinese=True)
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Runner 有多少个？", "zh-CN"),
+        ("How do I export 「测试数据集」?", "en"),
+        ("查看 `ASR Demo` 的进展", "zh-CN"),
+        ("How many runners?", "en"),
+        ("2", None),
+        ("WER?", None),
+    ],
+)
+def test_chat_language_is_independent_of_ui(
+    question: str, expected: str | None
+) -> None:
+    from apps.api.services.navigator.natural import question_language
+
+    assert question_language(question) == expected
+
+
+def test_fact_placement_never_changes_values_or_grants_controls() -> None:
+    from pydantic import ValidationError
+
+    result = "共有 2 名成员。"
+    for placement, text in (
+        ("before", result + "\n\n**成员统计**"),
+        ("after", "**成员统计**\n\n" + result),
+    ):
+        answer = gateway.FactAnswer(
+            source="reader", markdown="**成员统计**", placement=placement
+        )
+        assert answer.render("reader", True, result) == text
+        with pytest.raises(Unavailable, match="invalid_source"):
+            answer.render("other", True, result)
+    for markdown in ("共有 99 人", "查看 {{facts}}", "![链接](foo)", "<img src=x>"):
+        with pytest.raises(Unavailable):
+            gateway.FactAnswer(
+                source="reader", markdown=markdown, placement="before"
+            ).render("reader", True, result)
+    for extra in ({"operation": "create_user"}, {"confirmed": True}, {"action_id": "fake"}):
+        with pytest.raises(ValidationError):
+            gateway.ResponseText.model_validate(
+                dict(source="reader", markdown="请确认", **extra)
+            )
+
+
 def enabled() -> NavigatorSettings:
     return NavigatorSettings(
         enabled=True,
@@ -57,7 +114,9 @@ def test_offline_model_and_anonymous_cost(monkeypatch: pytest.MonkeyPatch) -> No
     seen: list[str] = []
     case = "ok"
 
-    def mock(route: ModelRoute, method: str, key: str, body: Payload, timeout: float) -> Payload:
+    def mock(
+        route: ModelRoute, method: str, key: str, body: Payload, timeout: float
+    ) -> Payload:
         assert 0 < timeout <= 30
         assert get_engine(TEST_DATABASE_URL).pool.checkedout() == 0
         seen.append(method)
@@ -72,21 +131,13 @@ def test_offline_model_and_anonymous_cost(monkeypatch: pytest.MonkeyPatch) -> No
             raise Unavailable("rate_limited")
         if is_plan(body):
             part = GUIDE_PLAN
-        elif "synthetic-signature" in serialized:
-            assert "functionResponse" in serialized
-            assert "tools" not in body and "toolConfig" not in body
-            assert body["generationConfig"]["responseJsonSchema"]["required"] == ["source", "steps"]
-            part = {"text": '{"source":"evaluations.create","steps":[0,1]}'}
         elif case == "bad":
-            part = {"text": '{"source":"admin.delete","steps":[0]}'}
+            part = {"text": '{"source":"admin.delete","steps":[0,1],"markdown":"错误来源"}'}
         else:
-            assert body["toolConfig"]["functionCallingConfig"] == {
-                "mode": "ANY", "allowedFunctionNames": ["get_feature_guide"]
-            }
-            part = {
-                "functionCall": {"name": "get_feature_guide", "args": {"id": "evaluations.create"}},
-                "thoughtSignature": "synthetic-signature",
-            }
+            assert "functionResponse" not in serialized
+            assert "tools" not in body and "toolConfig" not in body
+            assert body["generationConfig"]["responseJsonSchema"]["required"] == ["source", "markdown", "steps"]
+            part = {"text": '{"source":"evaluations.create","steps":[0,1],"markdown":"准备冻结版本、模型和执行器。核对版本再提交评估。"}'}
         return {
             "modelVersion": route.model,
             "usageMetadata": {"promptTokenCount": 500, "totalTokenCount": 550},
@@ -119,21 +170,127 @@ def test_offline_model_and_anonymous_cost(monkeypatch: pytest.MonkeyPatch) -> No
             if case == "local":
                 assert not seen
             if case == "ok":
-                assert seen == ["countTokens", "generateContent"] * 3
+                assert seen == ["countTokens", "generateContent"] * 2
             if case == "fail":
                 assert data["fallback"] == "rate_limited"
             if case == "bad":
-                assert data["fallback"] == "missing_tool_call"
+                assert data["fallback"] == "invalid_source"
         assert client.delete(path, headers=head).status_code == 204
         with get_session_factory(TEST_DATABASE_URL)() as db:
             ledger = db.scalars(select(ModelCallRow).order_by(ModelCallRow.created_at)).all()
-            assert [call.actual_micros for call in ledger] == [275, 275, 275, 275, 275, None]
+            assert [call.actual_micros for call in ledger] == [275, 275, 275, 275, None]
             assert all(call.run_id is None for call in ledger)
             assert ledger[-1].reserved_micros == 20160
             assert prune_anonymous(db, enabled(), ledger[-1].created_at) == 0
-            assert prune_anonymous(db, enabled(), ledger[-1].created_at + timedelta(days=91)) == 5
+            assert prune_anonymous(db, enabled(), ledger[-1].created_at + timedelta(days=91)) == 4
             assert db.scalar(select(func.count()).select_from(ModelCallRow)) == 1
             assert not db.scalar(select(func.count()).select_from(RunRow))
+
+
+def test_export_guide_validates_english_indices_before_localizing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from test_navigator_views import snapshot
+
+    original = composition.get_feature_guide
+    target = "exports.create"
+    source = target
+    indices = [0, 1, 2, 3]
+
+    def guide(
+        allowed: set[Destination], language: Language, feature_id: str
+    ) -> Feature | None:
+        card = original(allowed, language, feature_id)
+        if card and language == "en" and feature_id == target:
+            # The guide is always English, regardless of interface language.
+            return card.model_copy(
+                update={"guide": "Select a version. Choose a format. Export. Download."}
+            )
+        return card
+
+    def provider(
+        route: ModelRoute, method: str, key: str, body: Payload, timeout: float
+    ) -> Payload:
+        if method == "countTokens":
+            return {"totalTokens": 500}
+        part: Payload
+        if is_plan(body):
+            part = {
+                "text": json.dumps(
+                    {
+                        "call": {"tool": "get_feature_guide", "feature_id": target},
+                        "finish": True,
+                    }
+                )
+            }
+        else:
+            assert "Choose a format." in json.dumps(body)
+            assert "我应该如何" in json.dumps(body, ensure_ascii=False)
+            part = {"text": json.dumps({
+                "source": source, "steps": indices,
+                "markdown": "**选择冻结版本**，选择导出格式。生成导出文件。从导出历史下载。",
+            })}
+        return {
+            "modelVersion": route.model,
+            "usageMetadata": {"promptTokenCount": 500, "totalTokenCount": 550},
+            "candidates": [{"content": {"parts": [part]}}],
+        }
+
+    monkeypatch.setattr(composition, "get_feature_guide", guide)
+    monkeypatch.setattr(gateway, "post", provider)
+    with TestClient(
+        create_app(replace(AppSettings.from_env(), navigator=enabled()))
+    ) as client:
+        env = _setup_asr_eval_fixture(client)
+        base = f"/api/workspaces/{env['ws_id']}"
+        assert client.put(
+            base + "/members",
+            headers=env["admin_h"],
+            json={"user_id": env["alice_id"], "is_workspace_admin": True},
+        ).is_success
+        head = login(client)
+        url = base + "/navigator/conversations"
+        path = url + "/" + client.post(url, headers=head).json()["id"] + "/messages"
+        page = snapshot("datasets", "dataset", object_id=env["dataset_id"])
+        page["version_id"] = env["test_ver_id"]
+        for version, (source, indices) in enumerate(
+            [
+                (target, [0, 1, 2, 3]),
+                (target, [0]),
+                (target, [0, 4]),
+                (target, [0, 0]),
+                (target, [1]),
+                (target, [0, 2, 1]),
+                ("exports.home", [0]),
+            ],
+            1,
+        ):
+            response = client.post(
+                path,
+                headers=head,
+                json={
+                    "text": "我应该如何导出这个数据集",
+                    "page": page,
+                    "request_id": str(uuid4()),
+                    "version": version,
+                    "language": "en",
+                    "allow_model": True,
+                },
+            )
+            assert response.is_success
+            run = response.json()
+            answer = run["answer"]
+            assert answer["language"] == "zh-CN"
+            assert not answer["evidence"]["operation"]
+            if version == 1:
+                assert not run["fallback"]
+                assert "生成导出文件" in answer["text"] and "导出历史" in answer["text"]
+                assert "Choose a format" not in answer["text"]
+                assert answer["evidence"]["features"][0]["id"] == target
+            else:
+                assert run["fallback"] == "invalid_source"
+                assert not answer["evidence"]["features"]
+                assert "Navigator" in answer["text"] and "Gemini" not in answer["text"]
 
 
 def test_budget_across_days_and_workspaces() -> None:
@@ -212,6 +369,7 @@ def test_safe_defaults() -> None:
         "redirect",
         "bad_call",
         "recount",
+        "still_full",
         "timeout",
         "expired",
     ],
@@ -235,6 +393,8 @@ def test_late_reply_and_guards(monkeypatch: pytest.MonkeyPatch, case: str) -> No
                     json={"modules": ["datasets"]},
                 )
                 assert res.status_code == 200
+            if case == "still_full":
+                return {"totalTokens": 25600}
             return {"totalTokens": 25600 if case == "recount" and len(calls) == 1 else 400}
         if case == "revoked_at_write":
             assert other.put(
@@ -275,14 +435,9 @@ def test_late_reply_and_guards(monkeypatch: pytest.MonkeyPatch, case: str) -> No
                 ).status_code
                 == 200
             )
-        part = {"text": '{"source":"evaluations.create","steps":[0]}'}
+        part = {"text": '{"source":"evaluations.create","steps":[0,1],"markdown":"准备冻结版本、模型和执行器。核对版本再提交评估。"}'}
         if case == "recount" and is_plan(body):
             part = GUIDE_PLAN
-        if case == "recount" and "tools" in body:
-            part = {
-                "functionCall": {"name": "get_feature_guide", "args": {"id": "evaluations.create"}},
-                "thoughtSignature": "fixture",
-            }
         if case == "bad_call":
             part = {"functionCall": {"name": "write", "args": {"id": "forbidden"}}}
         return {
@@ -351,8 +506,14 @@ def test_late_reply_and_guards(monkeypatch: pytest.MonkeyPatch, case: str) -> No
                 ).status_code
                 == 429
             )
+        if case == "still_full":
+            assert calls == ["countTokens", "countTokens"]
+            assert result["fallback"] == "context_limit"
+            assert not result["answer"]["evidence"]["generated"]
+            with get_session_factory(TEST_DATABASE_URL)() as db:
+                assert db.scalar(select(ModelCallRow)) is None
         if case == "recount":
-            assert calls == ["countTokens"] + ["countTokens","generateContent"]*3
+            assert calls == ["countTokens"] + ["countTokens","generateContent"]*2
             assert result["answer"]["evidence"]["generated"]
 
 
@@ -380,9 +541,7 @@ def test_generation_limits(monkeypatch: pytest.MonkeyPatch, parallel: int) -> No
         parts[0]["thoughtSignature"] = "ephemeral"
         if is_plan(body):
             parts=[GUIDE_PLAN]
-        elif "tools" not in body:
-            assert parallel < 5
-            parts = [{"text": '{"source":"evaluations.create","steps":[0,1]}'}]
+        assert "tools" not in body
         return {
             "modelVersion": route.model,
             "usageMetadata": {"promptTokenCount": 800, "totalTokenCount": 900},
@@ -408,9 +567,132 @@ def test_generation_limits(monkeypatch: pytest.MonkeyPatch, parallel: int) -> No
         )
         assert res.status_code == 200
         assert "ephemeral" not in res.text
-        assert res.json()["answer"]["evidence"]["generated"] is (parallel < 5)
-        # Once the requested guide has been fetched the next turn must be the structured answer.
-        assert generations == {1: 3, 4: 3, 5: 2}[parallel]
+        assert res.json()["fallback"] == "invalid_tool"
+        assert not res.json()["answer"]["evidence"]["generated"]
+        # Any provider attempt to select another tool in the answer phase is rejected.
+        assert generations == 2
         with get_session_factory(TEST_DATABASE_URL)() as db:
-            assert db.scalar(select(func.count()).select_from(ToolCallRow)) == {1: 1, 4: 4, 5: 1}[parallel]
+            assert db.scalar(select(func.count()).select_from(ToolCallRow)) == 1
             assert db.scalar(select(func.count()).select_from(ModelCallRow)) == generations
+
+
+def test_direct_answer_is_checked_and_billed_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.api.db.models.navigator import ActionRow, ToolCallRow
+
+    calls: list[str] = []
+    candidate: Payload = {}
+
+    def respond(
+        route: ModelRoute, method: str, key: str, body: Payload, timeout: float
+    ) -> Payload:
+        calls.append(method)
+        if method == "countTokens":
+            return {"totalTokens": 500}
+        assert is_plan(body)
+        return {
+            "modelVersion": route.model,
+            "usageMetadata": {"promptTokenCount": 500, "totalTokenCount": 520},
+            "candidates": [{"content": {"parts": [{"text": json.dumps(candidate)}]}}],
+        }
+
+    monkeypatch.setattr(gateway, "post", respond)
+    variants = [
+        ({"direct_answer": "你好！"}, True),
+        ({"direct_answer": "Hello"}, False),
+        ({"direct_answer": "共有 20 名成员。"}, False),
+        ({"direct_answer": "查看 [说明](https://example.org)"}, False),
+        ({"direct_answer": "你好！", "tool": "create_dataset"}, False),
+    ]
+    with TestClient(
+        create_app(replace(AppSettings.from_env(), navigator=enabled()))
+    ) as c:
+        env = _setup_asr_eval_fixture(c)
+        head = login(c)
+        url = f"/api/workspaces/{env['ws_id']}/navigator/conversations"
+        for call, valid in variants:
+            candidate = {"call": call, "finish": True}
+            path = url + "/" + c.post(url, headers=head).json()["id"] + "/messages"
+            request = dict(
+                text="你好",
+                version=1,
+                request_id=str(uuid4()),
+                language="en",
+                allow_model=True,
+            )
+            calls.clear()
+            for _ in range(2):
+                response = c.post(path, headers=head, json=request)
+                assert response.is_success
+                run = response.json()
+                assert run["answer"]["evidence"]["generated"] is valid
+                if valid:
+                    assert not run["fallback"] and run["answer"]["text"] == "你好！"
+                else:
+                    assert run["fallback"] == "invalid_reply"
+            assert calls == ["countTokens", "generateContent"]
+        with get_session_factory(TEST_DATABASE_URL)() as db:
+            assert not db.scalar(select(func.count()).select_from(ToolCallRow))
+            assert not db.scalar(select(func.count()).select_from(ActionRow))
+            assert db.scalar(select(func.count()).select_from(ModelCallRow)) == len(
+                variants
+            )
+
+
+def test_standard_chat_needs_selected_policy_and_current_consent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, value in {
+        "ENABLED": "true", "ALLOW_MODEL": "true",
+        "WORKSPACE_DAILY_MICROS": "100000", "PLATFORM_DAILY_MICROS": "100000",
+    }.items():
+        monkeypatch.setenv("CEDAR_NAVIGATOR_" + name, value)
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-browser-only")
+    for policy in ("", "true", "screened-v2"):
+        monkeypatch.setenv("CEDAR_NAVIGATOR_TEXT_POLICY", policy)
+        assert AppSettings.from_env().navigator.review_text is None
+    monkeypatch.setenv("CEDAR_NAVIGATOR_TEXT_POLICY", "screened-v1")
+    settings = AppSettings.from_env()
+    assert settings.navigator.generated_history_only
+    assert settings.navigator.requires_external_consent
+    assert not settings.navigator.isolated_actions
+    seen: list[str] = []
+
+    def mock(
+        route: ModelRoute, method: str, key: str, body: Payload, timeout: float
+    ) -> Payload:
+        seen.append(method)
+        assert "synthetic@example.org" not in json.dumps(body)
+        if method == "countTokens":
+            return {"totalTokens": 500}
+        return {
+            "modelVersion": route.model,
+            "usageMetadata": {"promptTokenCount": 500, "totalTokenCount": 550},
+            "candidates": [{"content": {"parts": [
+                {"text": json.dumps({"call": {"direct_answer": "Hello!"}, "finish": True})}
+            ]}}],
+        }
+
+    monkeypatch.setattr(gateway, "post", mock)
+    with TestClient(create_app(settings)) as client:
+        env = _setup_asr_eval_fixture(client)
+        head = login(client)
+        base = f"/api/workspaces/{env['ws_id']}/navigator"
+        assert client.get(base + "/capabilities", headers=head).json()["requires_external_consent"]
+        url = base + "/conversations"
+        path = url + "/" + client.post(url, headers=head).json()["id"] + "/messages"
+        for version, (text, consent, expected) in enumerate((
+            ("Hello", False, False),
+            ("synthetic@example.org", True, False),
+            ("Hello", True, True),
+            ("Hello", False, False),
+        ), 1):
+            seen.clear()
+            res = client.post(path, headers=head, json={
+                "text": text, "request_id": str(uuid4()), "allow_model": True,
+                "language": "en", "external_consent": consent, "version": version,
+            })
+            assert res.status_code == 200
+            assert seen == (["countTokens", "generateContent"] if expected else [])
+            assert res.json()["answer"]["evidence"]["generated"] is expected

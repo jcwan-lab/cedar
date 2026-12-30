@@ -56,6 +56,7 @@ def get_item_page(
 def get_item_detail(
     db: Session, workspace_id: UUID, user_id: UUID, dataset_id: UUID,
     source_item_id: UUID, version_id: UUID | None,
+    *, include_media_urls: bool = True,
 ) -> DatasetItemDetailResponse:
     items = list_dataset_items(
         db, workspace_id=workspace_id, user_id=user_id, dataset_id=dataset_id,
@@ -68,5 +69,6 @@ def get_item_detail(
         pending = changed_answers(db, dataset_id, [source_item_id])
         if pending and pending[0].draft.version == item.draft_version and pending[0].accepted.id == item.accepted_revision_id:
             item.review = review_info(db, pending[0], user_id)
-    item.input_payload = with_media_download_urls(item.input_payload, workspace_id=workspace_id)
+    if include_media_urls:
+        item.input_payload = with_media_download_urls(item.input_payload, workspace_id=workspace_id)
     return item

@@ -1,3 +1,4 @@
+import { PageState } from "../navigator/PageState";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Chip, Separator } from "@heroui/react";
 import {
@@ -330,6 +331,7 @@ export function WorkspaceShell({
   }
 
   return (
+    <PageState scope={[session.user.id,activeWorkspace?.id,activeNav,search].join(":")}>
     <AsyncJobsProvider workspaceId={activeWorkspace?.id ?? null} locale={locale}>
       <div className="flex h-screen w-screen overflow-hidden bg-cedar-bg">
         {/* Collapsible Left Sidebar */}
@@ -387,22 +389,6 @@ export function WorkspaceShell({
               </div>
             </div>
 
-            {activeWorkspace && session.navigator_enabled && (
-              <Navigator
-                key={[session.user.id, activeWorkspace.id, activeWorkspace.modules.join(","), activeWorkspace.is_workspace_admin, navigatorRevision].join(":")}
-                workspace={activeWorkspace.id}
-                workspaceName={activeWorkspace.name}
-                pageName={activeNav==="tasks" ? isZh?"我的任务":"My tasks" :
-                  activeNav==="acl" ? isZh?"权限管理":"Access" :
-                  activeNav==="cli" || activeNav==="platform_admin" ? "" : text.moduleLabels[activeNav]}
-                locale={locale}
-                collapsed={sidebarCollapsed}
-                page={activeNav === "cli" || activeNav === "platform_admin" ? null : activeNav}
-                selection={activeNav === "evaluations" ? selection : null}
-                versionId={activeNav === "datasets" ? navigatorVersion : null}
-                navigate={navigatorAction}
-              />
-            )}
             {!sidebarCollapsed && (
               session.workspaces.length > 0 ? (
                 <CedarSelect
@@ -565,7 +551,7 @@ export function WorkspaceShell({
               <MyTasksView key={activeWorkspace.id + search} workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "projects" && activeWorkspace && (
-              <ProjectsManagementView key={activeWorkspace.id + search} workspaceId={activeWorkspace.id} locale={locale} />
+              <ProjectsManagementView isWorkspaceAdmin={activeWorkspace.is_workspace_admin} key={activeWorkspace.id + search} workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "templates" && activeWorkspace && (
               <TemplatesView workspaceId={activeWorkspace.id} locale={locale} />
@@ -581,10 +567,10 @@ export function WorkspaceShell({
               />
             )}
             {activeNav === "exports" && activeWorkspace && hasExportsModule && (
-              <ExportsView workspaceId={activeWorkspace.id} locale={locale} />
+              <ExportsView workspaceId={activeWorkspace.id} locale={locale} canReadDatasets={hasDatasetsModule} />
             )}
             {activeNav === "runners" && activeWorkspace && (
-              <RunnersView workspaceId={activeWorkspace.id} locale={locale} />
+              <RunnersView key={activeWorkspace.id+search} workspaceId={activeWorkspace.id} locale={locale} />
             )}
             {activeNav === "evaluations" && activeWorkspace && (
               new URLSearchParams(search).get("tab")==="snapshot" ?
@@ -605,7 +591,25 @@ export function WorkspaceShell({
             {activeNav === "cli" && <CliPage locale={locale} />}
           </div>
         </main>
+            {activeWorkspace && session.navigator_enabled && (
+              <Navigator
+                key={[session.user.id, activeWorkspace.id, activeWorkspace.modules.join(","), activeWorkspace.is_workspace_admin, navigatorRevision].join(":")}
+                workspace={activeWorkspace.id}
+                workspaceName={activeWorkspace.name}
+                pageName={activeNav==="tasks" ? isZh?"我的任务":"My tasks" :
+                  activeNav==="acl" ? isZh?"权限管理":"Access" :
+                  activeNav==="cli" ? "CLI" : activeNav==="platform_admin" ? isZh ? "平台管理" : "Platform admin" : text.moduleLabels[activeNav]}
+                locale={locale}
+                userId={session.user.id}
+                page={activeNav === "cli" || activeNav === "platform_admin" ? null : activeNav}
+                selection={activeNav === "evaluations" ? selection : null}
+                versionId={activeNav === "datasets" ? navigatorVersion : null}
+                navigate={navigatorAction}
+              />
+            )}
+
       </div>
     </AsyncJobsProvider>
+    </PageState>
   );
 }

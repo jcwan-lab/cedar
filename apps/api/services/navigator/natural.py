@@ -1,13 +1,35 @@
 """Server-reviewed natural language. The Chat client never supplies approval or a redactor."""
 
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
 from apps.api.core.settings import RedactedText
+from apps.api.schemas.navigator import Language
 from apps.api.services.navigator.scope import Scope
 
 type Source = Literal["current", "history", "reply"]
+
+
+def contains_han(text: str) -> bool:
+    return any(
+        "\u3400" <= char <= "\u9fff" or "\U00020000" <= char <= "\U000323af"
+        for char in text
+    )
+
+
+def question_language(text: str) -> Language | None:
+    """Classify writing systems only. Quoted labels and identifiers are not instructions."""
+    prose = re.sub(r'`[^`]*`|"[^"]*"|“[^”]*”|「[^」]*」|《[^》]*》', " ", text)
+    if contains_han(prose):
+        return "zh-CN"
+    words = re.findall(r"[A-Za-z]+", prose)
+    if words and (len(words) > 1 or not words[0].isupper()):
+        return "en"
+    if contains_han(text):
+        return "zh-CN"
+    return None
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useLocalLinks } from "../navigator/PageState";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Chip, Input, Switch, Tabs } from "@heroui/react";
 import { Building2, KeyRound, Plus, Shield, UserPlus, Users } from "lucide-react";
 import { ModalDialog } from "../../components/ModalSheet";
@@ -22,6 +23,11 @@ interface PlatformAdminViewProps {
 
 export function PlatformAdminView({ locale, onWorkspacesChanged }: PlatformAdminViewProps) {
   const isZh = locale === "zh-CN";
+  const [tab, selectTab] = useState("users");
+  useLocalLinks(useMemo(() => [
+    { label: isZh ? "用户管理" : "Users", visit: () => selectTab("users") },
+    { label: isZh ? "工作区管理" : "Workspaces", visit: () => selectTab("workspaces") },
+  ], [isZh]));
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [workspaces, setWorkspaces] = useState<Array<{ id: string; slug: string; name: string }>>([]);
   const [error, setError] = useState<string | null>(null);
@@ -118,7 +124,6 @@ export function PlatformAdminView({ locale, onWorkspacesChanged }: PlatformAdmin
           </div>
           <div>
             <div className="font-semibold text-cedar-ink">{u.username}</div>
-            <div className="text-xs text-cedar-subtle">{u.id.slice(0, 8)}</div>
           </div>
         </div>
       ),
@@ -183,11 +188,6 @@ export function PlatformAdminView({ locale, onWorkspacesChanged }: PlatformAdmin
         </Chip>
       ),
     },
-    {
-      key: "id",
-      header: "ID",
-      render: w => <span className="font-mono text-xs text-cedar-muted">{w.id}</span>,
-    },
   ];
 
   return (
@@ -219,7 +219,7 @@ export function PlatformAdminView({ locale, onWorkspacesChanged }: PlatformAdmin
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
       )}
 
-      <Tabs defaultSelectedKey="users">
+      <Tabs selectedKey={tab} onSelectionChange={key => selectTab(String(key))}>
         <Tabs.ListContainer>
           <Tabs.List aria-label="Platform Admin Tabs" className="bg-cedar-surface-muted p-1 rounded-xl">
             <Tabs.Tab id="users" className="px-4 py-1.5 text-sm font-medium">

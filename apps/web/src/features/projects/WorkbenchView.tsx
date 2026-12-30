@@ -205,7 +205,6 @@ export function WorkbenchView({ workspaceId, locale }: WorkbenchViewProps) {
           <FolderKanban className="h-4 w-4 text-cedar-primary" />
           <div>
             <div className="font-semibold text-cedar-ink">{b.name}</div>
-            <div className="text-xs text-cedar-subtle">{b.id.slice(0, 8)}</div>
           </div>
         </div>
       ),

@@ -1,3 +1,4 @@
+import { CedarSelect } from "../../components/CedarSelect";
 import { Chip, Input, Switch, TextArea } from "@heroui/react";
 import { ACTIVITY_SIGNAL_TYPES, type ActivitySignalType, type Locale } from "../../core/enums";
 
@@ -249,19 +250,15 @@ export function AnnotationFormFields({
             )}
 
             {kind === "select" && (
-              <select
-                className="cedar-select w-full"
+              <CedarSelect
+                ariaLabel={label}
+                className="w-full"
                 disabled={readOnly}
                 value={typeof val === "string" || typeof val === "number" ? String(val) : ""}
-                onChange={e => onValueChange(key, e.target.value, ACTIVITY_SIGNAL_TYPES.LABEL_SELECT)}
-              >
-                <option value="">{isZh ? "请选择..." : "Select..."}</option>
-                {options.map(opt => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
+                onChange={value => onValueChange(key, value, ACTIVITY_SIGNAL_TYPES.LABEL_SELECT)}
+                placeholder={isZh ? "请选择..." : "Select..."}
+                options={options.map(opt => ({ value: String(opt), label: String(opt) }))}
+              />
             )}
 
             {kind === "slider" && (

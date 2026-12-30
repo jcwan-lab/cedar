@@ -1,3 +1,4 @@
+import { usePageLayer } from "../navigator/PageState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Chip, Input, Switch } from "@heroui/react";
 import {
@@ -98,6 +99,9 @@ export function ArgoPipelinePanel({
 
   // Right Native Argo Node Inspector Drawer (closed by default; defaults to Summary when a node is clicked)
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  usePageLayer(inspectorOpen && selectedNode && snapshot?.attempt_id
+    ? {view: "pipeline", node: selectedNode.name, node_attempt_id: snapshot.attempt_id}
+    : null, undefined, 4);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("summary");
   const [nodeLogs, setNodeLogs] = useState<ArgoNodeLogs | null>(null);
   const [logsLoading, setLogsLoading] = useState(false);

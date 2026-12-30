@@ -12,6 +12,7 @@ from apps.api.schemas.navigator import EvaluationRef, Evidence
 from apps.api.services.navigator.agent import Coverage
 from apps.api.services.navigator.parameters import (
     READERS,
+    DirectAnswer,
     References,
     Step,
     compile_reads,
@@ -49,6 +50,50 @@ def test_contract_only_exposes_granted_outputs() -> None:
     assert props["keyword"]["enum"] == ["[item]"]
     assert "Hidden" not in str(schema)
     assert "facts" not in plan_schema(["search_capabilities"], [], current).fields
+
+
+def test_discovery_contracts_survive_wire_encoding_and_memory_budget() -> None:
+    from apps.api.services.navigator.context import Part
+    from apps.api.services.navigator.gateway import encoded
+    from apps.api.services.navigator.structured import response_hints, schema_units
+
+    tools = ["search_capabilities", "get_feature_guide", "inspect_attempt"]
+    planner = plan_schema(
+        tools,
+        ["datasets.create", "runners.home"],
+        Reviewed("current", "example", "example"),
+        References(page=True, ordered=2),
+        permitted={*tools, "list_runners"},
+        creations=("datasets.create",),
+        allow_direct=True,
+    )
+    wire = planner.wire()
+    hints = response_hints(wire)
+    assert set(hints) == {"call.direct_answer", "finish"}
+    assert "call.direct_answer" not in response_hints(
+        plan_schema(tools, [], Reviewed("current", "example", "example")).wire()
+    )
+    definitions = wire["$defs"]
+    for branch in wire["properties"]["call"]["anyOf"]:
+        for key, spec in branch["properties"].items():
+            if "$ref" in spec:
+                spec = definitions[spec["$ref"].split("/")[-1]]
+            if key in ("tool", "direct_answer"):
+                continue
+            assert spec["description"], key
+            if key == "creation":
+                assert spec["properties"]["request_quote"]["description"]
+            if key == "action":
+                assert spec["enum"] == ["list_runners"]
+
+    before = schema_units(wire)
+    wire["properties"]["remember"] = {"type": "object"}
+    wire["properties"]["recall"] = {"type": "array"}
+    after = schema_units(wire)
+    assert all(unit.protected and unit.tokens > 0 for unit in after.values())
+    assert sum(unit.tokens for unit in after.values()) == len(encoded(wire).encode())
+    assert all(before[p] == after[p] for p in after if p != Part.MEMORY)
+    assert response_hints(wire) == hints
 
 
 @pytest.mark.parametrize(
@@ -296,7 +341,7 @@ def test_positions_preserve_direction_and_reject_replaced_fields() -> None:
         {"feature_id": "datasets.create"},
         {"request_quote": "create"},
         {"feature_id": "datasets.create", "request_quote": "  "},
-        {"feature_id": "datasets.freeze", "request_quote": "freeze it"},
+        {"feature_id": "datasets.delete", "request_quote": "delete it"},
         {
             "feature_id": "projects.create",
             "request_quote": "create it",
@@ -445,3 +490,118 @@ def test_per_tool_schema_and_execution_use_the_same_fields() -> None:
         parse({"tool": "inspect_attempt", "outputs": "metrics"})
     with pytest.raises(Unavailable):
         parse({"tool": "inspect_attempt", "target": None})
+
+
+def test_discovery_requires_a_single_explicit_selector() -> None:
+    from apps.api.services.navigator.discovery import directory
+
+    allowed = {"search_capabilities", "get_project_overview", "list_step_assignments"}
+    schema = plan_schema(
+        ["search_capabilities", "list_step_assignments"],
+        ["projects.progress", "projects.home"],
+        Reviewed("current", "question", "question"),
+        permitted=allowed,
+    )
+    assert directory(schema.fields["action"]["enum"]) == {
+        "projects": ["get_project_overview"]
+    }
+
+    def read(**options: object) -> Step:
+        call = dict(tool="search_capabilities", **options)
+        return schema.parse(json.dumps({"call": call, "finish": True}))
+
+    assert read(reason="outside_product").feature_id is None
+    assert read(action="get_project_overview").action == "get_project_overview"
+    assert read(module="projects").module == "projects"
+    for invalid in (
+        {},
+        {"reason": "unknown"},
+        {"action": "list_step_assignments"},
+        {"action": "list_runners"},
+        {"reason": "outside_product", "module": "projects"},
+    ):
+        with pytest.raises(Unavailable):
+            read(**invalid)
+
+
+def test_roster_requires_a_quote_not_a_boolean() -> None:
+    current = Reviewed("current", "List members", "List members")
+    planner = plan_schema(["list_workspace_members"], [], current)
+
+    def parse(**fields: object) -> Step:
+        return planner.parse(
+            json.dumps(
+                {"call": dict(tool="list_workspace_members", **fields), "finish": True}
+            )
+        )
+
+    assert parse().roster_quote is None
+    assert parse(roster_quote="List members").roster_quote == "List members"
+    with pytest.raises(Unavailable):
+        parse(include_names=True)
+    with pytest.raises(ValidationError):
+        parse(roster_quote="")
+
+
+def test_direct_answer_is_exclusive_and_initial_only() -> None:
+    question = Reviewed("current", "Hello", "Hello")
+    planner = plan_schema(["get_page_context"], [], question, allow_direct=True)
+    next_step = plan_schema(["get_page_context"], [], question)
+    raw = json.dumps({"call": {"direct_answer": "Welcome!"}, "finish": True})
+    assert planner.parse(raw) == DirectAnswer(direct_answer="Welcome!")
+    expanded = "解释" * 600
+    assert planner.parse(
+        json.dumps({"call": {"direct_answer": expanded}, "finish": True})
+    ) == DirectAnswer(direct_answer=expanded)
+    with pytest.raises(Unavailable):
+        next_step.parse(raw)
+    for body in (
+        {"direct_answer": ""},
+        {"direct_answer": " "},
+        {"direct_answer": "x" * 1201},
+        {"direct_answer": 4},
+        {"direct_answer": "Hello", "tool": "get_page_context"},
+        {"direct_answer": "Hello", "confirmed": True},
+        {"direct_answer": "Hello", "feature_id": "acl.members"},
+    ):
+        with pytest.raises((ValidationError, Unavailable)):
+            planner.parse(json.dumps({"call": body, "finish": True}))
+    with pytest.raises(Unavailable):
+        planner.parse(json.dumps({"call": {"direct_answer": "Hello"}, "finish": False}))
+
+
+def test_domain_knowledge_is_scoped_and_not_a_write() -> None:
+    from apps.api.enums.navigator import Destination as D
+    from apps.api.services.navigator import knowledge
+
+    assert set(knowledge.TOPICS) == set(D)
+    assert all(t.explanation.isascii() for t in knowledge.TOPICS.values())
+    name = "get_domain_knowledge"
+    assert TOOLS[name].effect == "read" and TOOLS[name].origin == "navigator_native"
+    visible = {D.RUNNERS, D.DATASETS}
+    assert set(knowledge.index(visible)) == visible
+    schema = plan_schema(
+        [name], ["runners.home", "datasets.home"], Reviewed("current", "why", "why")
+    )
+    assert schema.fields["topics"]["items"]["enum"] == ["datasets", "runners"]
+
+    def read(**values: object) -> Step | DirectAnswer:
+        return schema.parse(
+            json.dumps(dict(call=dict(tool=name, **values), finish=True))
+        )
+
+    item = read(topics=["datasets", "runners"])
+    assert isinstance(item, Step)
+    assert list(knowledge.lookup(visible, item.topics)) == ["datasets", "runners"]
+    with pytest.raises(ValueError):
+        knowledge.lookup({D.RUNNERS}, item.topics)
+    for invalid in (
+        {},
+        {"topics": []},
+        {"topics": ["runners", "acl"]},
+        {"topics": ["datasets", "datasets"]},
+        {"topics": "runners"},
+        {"topics": ["datasets"], "feature_id": "datasets.home"},
+    ):
+        with pytest.raises((Unavailable, ValidationError)):
+            read(**invalid)

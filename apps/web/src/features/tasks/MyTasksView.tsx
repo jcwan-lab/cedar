@@ -1,3 +1,5 @@
+import { RecordId } from "../../components/RecordId";
+import { usePageLayer, useLocalLinks } from "../navigator/PageState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Card, Chip, Input } from "@heroui/react";
 import {
@@ -135,6 +137,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
 
   const [activeQueue, setActiveQueue] = useState<ActiveQueueSelection | null>(null);
   const [activeAttempt, setActiveAttempt] = useState<StepAttempt | null>(null);
+  usePageLayer(activeAttempt ? {view:"annotation", object_id:activeAttempt.id} : { view:"task_queues" });
   const [reservedAttempts, setReservedAttempts] = useState<StepAttempt[]>([]);
   const [formValues, setFormValues] = useState<Record<string, unknown>>({});
   const [rawJsonTexts, setRawJsonTexts] = useState<Record<string, string>>({});
@@ -394,7 +397,6 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
         project_id: item.project_id,
         project_name: item.project_name,
         project_description: "",
-        roles: [item.step_kind === "annotate" ? "annotator" : "reviewer"],
         batches: [],
       },
       batch: batch ?? {
@@ -412,7 +414,6 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
         step_order: 1,
         name: item.step_name,
         kind: item.step_kind,
-        allowed_role: item.step_kind === "annotate" ? "annotator" : "reviewer",
         total_count: 1,
         ready_count: 0,
         in_progress_count: 1,
@@ -476,6 +477,32 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
     );
     await loadQueues();
   }
+
+  useLocalLinks(useMemo(() => {
+    if (!activeAttempt || !activeQueue) return [];
+    const schema = activeQueue.batch.annotation_schema;
+    const required = Array.isArray(schema.required) ? schema.required.filter((k): k is string => typeof k === "string") : [];
+    return [
+      { label: isZh ? "当前要求" : "Requirements", visit: () => {
+        const keys = required.join(", ") || (isZh ? "无" : "None");
+        setNotice(activeQueue.step.name + (isZh ? " · 必填字段 " : " · Required fields ") + keys);
+      }},
+      ...(!graphValue && activeAttempt.step_kind === "annotate" ? [{
+        label: isZh ? "检查缺项" : "Check required fields", visit: () => {
+          const {payload, errors} = serializeAnnotationPayload(schema, formValues, rawJsonTexts);
+          const missing = required.filter(k => {
+            const v = payload[k];
+            return v == null || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && !v.length);
+          });
+          setJsonErrors(errors);
+          setNotice(isZh ? `未填写 ${missing.length} 项，格式错误 ${Object.keys(errors).length} 项。` :
+            `${missing.length} required values missing, ${Object.keys(errors).length} format errors.`);
+        },
+      }] : []),
+      ...(activeAttempt.return_reason ? [{label:isZh ? "退回原因" : "Return reason",
+        visit:()=>setNotice(activeAttempt.return_reason)}] : []),
+    ];
+  }, [activeAttempt, activeQueue, isZh, formValues, rawJsonTexts, graphValue]));
 
   function buildPayload(): { payload: Record<string, unknown>; valid: boolean } {
     if (graphValue) return { payload: { graph: graphValue }, valid: true };
@@ -699,14 +726,16 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                 {isZh ? `预留队列 (${reservedAttempts.length})` : `Reserved Queue (${reservedAttempts.length})`}:
               </span>
               {reservedAttempts.map(item => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => void handleOpenReservedAttempt(item)}
-                  className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-indigo-800 hover:border-indigo-400 hover:bg-indigo-50"
-                >
-                  {item.stable_sample_key}
-                </button>
+                <div key={item.id} className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenReservedAttempt(item)}
+                    className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 font-mono text-[11px] font-medium text-indigo-800 hover:border-indigo-400 hover:bg-indigo-50"
+                  >
+                    {item.stable_sample_key}
+                  </button>
+                  <RecordId value={item.id} locale={locale} />
+                </div>
               ))}
             </div>
             <Button size="sm" variant="secondary" onPress={() => void handleReleaseRemaining()}>
@@ -748,6 +777,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
               <Chip size="sm" variant="soft" color="accent">
                 {activeAttempt.stable_sample_key}
               </Chip>
+              <RecordId value={activeAttempt.id} locale={locale} />
               <Chip size="sm" variant="soft">
                 Round {activeAttempt.round}
               </Chip>
@@ -945,6 +975,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                       <span className="truncate font-mono text-xs font-bold text-cedar-ink">
                         {item.stable_sample_key}
                       </span>
+                      <RecordId value={item.attempt_id} locale={locale} />
                       <Chip size="sm" variant="soft" color={isInProg ? "warning" : "accent"}>
                         {isInProg
                           ? isZh ? "进行中" : "In Progress"
@@ -998,8 +1029,8 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
           </div>
           <p className="mt-1 text-xs text-cedar-muted">
             {isZh
-              ? "当项目管理员将你或你所在的人员组分配到项目角色后，任务队列会自动出现在这里。"
-              : "Once assigned to a project role, your queues will appear here."}
+              ? "你或所在人员组被分配到工作流步骤后，任务队列会显示在这里。"
+              : "Your queues appear when you or your group are assigned to a workflow step."}
           </p>
         </div>
       ) : (
@@ -1018,46 +1049,44 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                 className="overflow-hidden rounded-2xl border border-[#e7e4f3] bg-white shadow-xs transition-all"
               >
                 {/* Level 1: Project Header Row */}
-                <button
-                  type="button"
-                  onClick={() => toggleProject(project.project_id)}
-                  className="flex w-full flex-wrap items-center justify-between gap-4 px-5 py-4 text-left hover:bg-[#faf9fc] transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#eef2ff] text-[#6366f1]">
-                      {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <FolderKanban className="h-4 w-4 text-[#6366f1] shrink-0" />
-                        <span className="truncate font-semibold text-[#1e1b2e]">{project.project_name}</span>
-                        {project.roles.map(role => (
-                          <Chip key={role} size="sm" variant="soft" color={role === "reviewer" ? "warning" : "accent"}>
-                            {role}
-                          </Chip>
-                        ))}
+                <div className="flex items-center gap-1 pr-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleProject(project.project_id)}
+                    className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-4 px-5 py-4 text-left hover:bg-[#faf9fc] transition-colors"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#eef2ff] text-[#6366f1]">
+                        {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                       </div>
-                      <div className="mt-0.5 text-xs text-[#64607a]">
-                        {project.batches.length} {isZh ? "个批次" : "batches"} · {allSteps.length}{" "}
-                        {isZh ? "个任务步骤" : "steps"}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <FolderKanban className="h-4 w-4 text-[#6366f1] shrink-0" />
+                          <span className="truncate font-semibold text-[#1e1b2e]">{project.project_name}</span>
+                        </div>
+                        <div className="mt-0.5 text-xs text-[#64607a]">
+                          {project.batches.length} {isZh ? "个批次" : "batches"} · {allSteps.length}{" "}
+                          {isZh ? "个任务步骤" : "steps"}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Chip size="sm" variant="soft" color={totalReady > 0 ? "accent" : "default"}>
-                      {isZh ? `待领取 ${totalReady}` : `Ready ${totalReady}`}
-                    </Chip>
-                    {totalInProg > 0 && (
-                      <Chip size="sm" variant="soft" color="warning">
-                        {isZh ? `进行中 ${totalInProg}` : `In Progress ${totalInProg}`}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Chip size="sm" variant="soft" color={totalReady > 0 ? "accent" : "default"}>
+                        {isZh ? `待领取 ${totalReady}` : `Ready ${totalReady}`}
                       </Chip>
-                    )}
-                    <Chip size="sm" variant="soft" color="success">
-                      {isZh ? `已完成 ${totalDone}` : `Done ${totalDone}`}
-                    </Chip>
-                  </div>
-                </button>
+                      {totalInProg > 0 && (
+                        <Chip size="sm" variant="soft" color="warning">
+                          {isZh ? `进行中 ${totalInProg}` : `In Progress ${totalInProg}`}
+                        </Chip>
+                      )}
+                      <Chip size="sm" variant="soft" color="success">
+                        {isZh ? `已完成 ${totalDone}` : `Done ${totalDone}`}
+                      </Chip>
+                    </div>
+                  </button>
+                  <RecordId value={project.project_id} locale={locale} />
+                </div>
 
                 {/* Level 2: Expanded Batches & Per-Step Progress List */}
                 {isExpanded && (
@@ -1072,6 +1101,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-semibold text-[#1e1b2e]">{batch.name}</span>
+                              <RecordId value={batch.id} locale={locale} />
                               <Chip size="sm" variant="soft">
                                 {batch.template_name}
                               </Chip>
@@ -1109,13 +1139,14 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f3f1f8] text-xs font-semibold text-[#64607a]">
                                       {step.step_order}
                                     </span>
-                                    <div className="flex items-center gap-1.5 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                                       <span className="truncate text-sm font-medium text-[#1e1b2e]" title={step.name}>
                                         {step.name}
                                       </span>
                                       <Chip size="sm" variant="soft" color={meta.color} className="shrink-0">
                                         {meta.label}
                                       </Chip>
+                                      <RecordId value={step.id} locale={locale} />
                                     </div>
                                   </div>
 

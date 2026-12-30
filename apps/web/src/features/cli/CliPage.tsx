@@ -1,3 +1,4 @@
+import { useLocalLinks } from "../navigator/PageState";
 import { useMemo, useState, type ReactNode } from "react";
 import { Button, Card, Chip, Tabs } from "@heroui/react";
 import {
@@ -40,6 +41,12 @@ interface CliModuleSection {
 
 export function CliPage({ locale }: CliPageProps) {
   const isZh = locale === "zh-CN";
+  const [tab, selectTab] = useState("all");
+  useLocalLinks(useMemo(() => [
+    { label: isZh ? "全部命令" : "All commands", visit: () => selectTab("all") },
+    { label: isZh ? "认证与工作区" : "Auth and workspace", visit: () => selectTab("auth") },
+    { label: isZh ? "评估命令" : "Evaluation commands", visit: () => selectTab("evaluations") },
+  ], [isZh]));
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
   const apiUrl = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8000";
 
@@ -459,7 +466,7 @@ export function CliPage({ locale }: CliPageProps) {
       </div>
 
       {/* Module Tabs */}
-      <Tabs defaultSelectedKey="all" className="w-full">
+      <Tabs selectedKey={tab} onSelectionChange={key => selectTab(String(key))} className="w-full">
         <Tabs.ListContainer>
           <Tabs.List aria-label="CLI Modules" className="flex flex-wrap gap-1 bg-cedar-surface-muted p-1 rounded-xl">
             <Tabs.Tab id="all" className="px-3 py-1.5 text-xs font-medium">

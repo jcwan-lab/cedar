@@ -1,7 +1,6 @@
 import type {
   ClaimMode,
   DraftModule,
-  ProjectRole,
   StepAttemptStatus,
   StepKind,
   WorkItemLifecycle,
@@ -33,7 +32,7 @@ export interface BatchStep {
   step_order: number;
   name: string;
   kind: StepKind;
-  allowed_role: ProjectRole;
+  assigned_user_ids: string[];
   claim_mode: ClaimMode;
   lease_seconds: number;
   reservation_seconds: number;

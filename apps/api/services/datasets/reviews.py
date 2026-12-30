@@ -14,11 +14,11 @@ from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.templates import Batch, TemplateVersion
 from apps.api.db.models.workflow import AnnotationRevision, BatchStep, DraftHead, DraftVersion, SourceItem
 from apps.api.enums.datasets import DatasetErrorCode
-from apps.api.enums.workflow import DraftModule, ProjectRole, StepKind, WorkflowErrorCode
+from apps.api.enums.workflow import DraftModule, StepKind, WorkflowErrorCode
 from apps.api.schemas.datasets import DatasetDraftReviewInfo, DatasetDraftReviewRequest, DatasetDraftReviewResult
 from apps.api.services.annotation_revisions import create_annotation_revision
 from apps.api.services.datasets.folders import assert_folder_access
-from apps.api.services.groups import eligible_project_role_users, get_eligible_user_ids_for_step
+from apps.api.services.groups import eligible_users, get_eligible_user_ids_for_step
 from packages.contracts.evaluation import canonical_json_sha256
 
 
@@ -85,14 +85,17 @@ def can_review(db: Session, source: SourceItem, author_id: UUID | None, user_id:
     if author_id == user_id:
         return False
     batch = db.get(Batch, source.batch_id)
-    if batch is None:
+    if batch is None or batch.workspace_id != source.workspace_id:
         return False
     gate = db.scalar(select(BatchStep).where(
         BatchStep.batch_id == batch.id, BatchStep.kind.in_([StepKind.ACCEPTANCE.value, StepKind.REVIEW.value]),
     ).order_by(BatchStep.step_order.desc()).limit(1))
     if gate:
-        return user_id in get_eligible_user_ids_for_step(db, source.workspace_id, batch.project_id, gate)
-    return user_id in eligible_project_role_users(db, source.workspace_id, batch.project_id, ProjectRole.REVIEWER, [])
+        return user_id in get_eligible_user_ids_for_step(db, source.workspace_id, gate)
+    return user_id in eligible_users(
+        db, source.workspace_id, [UUID(u) for u in batch.reviewer_user_ids],
+        [UUID(g) for g in batch.reviewer_group_ids],
+    )
 
 
 def review_info(db: Session, row: PendingAnswer, user_id: UUID) -> DatasetDraftReviewInfo:

@@ -1,3 +1,5 @@
+import { useRegistryChange } from "../navigator/PageState";
+import { usePageLayer } from "../navigator/PageState";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Input, Tabs } from "@heroui/react";
 import { Activity, ArrowLeft, BarChart3, Box, Cpu, Download, ExternalLink, Play, Plus, RotateCcw, Square } from "lucide-react";
@@ -116,11 +118,25 @@ export function EvaluationsView({ workspaceId, locale, onSelection }: Evaluation
 
   // Compare Runs modal state
   const [compareOpen, setCompareOpen] = useState(false);
+  usePageLayer(activeRunView ? {view:activeRunView.tab} : null);
+  usePageLayer(createOpen ? {
+    view: "evaluation_form",
+    dataset_version_id: datasetVersionId || undefined,
+    model_version_id: modelVersionId || undefined,
+    runner_version_id: runnerVersionId || undefined,
+  } : null, undefined, 3);
   const [compareLeftId, setCompareLeftId] = useState("");
   const [compareRightId, setCompareRightId] = useState("");
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareResult, setCompareResult] = useState<EvaluationCompareResult | null>(null);
 
+  const compared = [compareLeftId, compareRightId].flatMap(id => {
+    const attempt = runs.find(run => run.id === id)?.latest_attempt?.id;
+    return attempt ? [{ task_id: id, attempt_id: attempt }] : [];
+  });
+  usePageLayer(compareOpen ? {
+    view: "compare", pair: compared.length === 2 && compareLeftId !== compareRightId ? compared : [],
+  } : null, undefined, 4);
   const comparisonRequest = useRef(0);
   const compareOptions = useMemo(
     () => runs.filter(run => run.status === EVALUATION_RUN_STATUSES.SUCCEEDED).map(comparisonOption),
@@ -137,6 +153,8 @@ export function EvaluationsView({ workspaceId, locale, onSelection }: Evaluation
     resetComparison();
     setCompareOpen(false);
   }
+
+  useRegistryChange(refresh);
 
   async function refresh() {
     const [tv, r, m, ev, tpls] = await Promise.all([
@@ -662,8 +680,9 @@ export function EvaluationsView({ workspaceId, locale, onSelection }: Evaluation
                 </div>
 
                 <PaginatedTable
+                  navigatorView="outputs"
                   rows={report.predictions}
-                  rowKey={p => p.stable_sample_key}
+                  rowKey={p => p.source_item_id}
                   columns={predictionColumns}
                   locale={locale}
                   searchPlaceholder={isZh ? "按样本 Key 过滤..." : "Filter by sample key..."}
@@ -744,6 +763,8 @@ export function EvaluationsView({ workspaceId, locale, onSelection }: Evaluation
 
         <Tabs.Panel id="runs" className="space-y-4 pt-4">
           <PaginatedTable
+            navigatorView="runs"
+            navigatorAttempt={run => run.latest_attempt?.id ?? null}
             rows={runs}
             rowKey={r => r.id}
             columns={runColumns}

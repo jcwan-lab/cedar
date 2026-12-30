@@ -22,12 +22,16 @@ class Entry(CedarInputSchema):
     zh: str = Field(min_length=1)
     en: str = Field(min_length=1)
     aliases: list[str] = Field(min_length=1)
+    purpose: str | None = Field(
+        default=None, min_length=1, max_length=100, pattern=r"^[ -~]+$"
+    )
 
 
 @dataclass(frozen=True)
 class Document:
     feature: Feature
     aliases: frozenset[str]
+    purpose: str
 
 
 def normalize(text: str) -> str:
@@ -42,7 +46,8 @@ def normalize(text: str) -> str:
 def documents(language: Language) -> tuple[Document, ...]:
     # Restrict YAML to its JSON subset so constructors and external references are impossible.
     entries = TypeAdapter(list[Entry]).validate_json((ROOT / "catalog.yaml").read_bytes())
-    header, *sections = (ROOT / "guides" / f"{language}.md").read_text().split("\n## ")
+    # Localize navigation labels only. All citations reference one English document.
+    header, *sections = (ROOT / "guides" / "en.md").read_text().split("\n## ")
     if header.strip() != f"# CEDAR {VERSION}":
         raise ValueError("Guide version mismatch")
     guides: dict[str, str] = {}
@@ -73,8 +78,9 @@ def documents(language: Language) -> tuple[Document, ...]:
                     for item in entries
                     if item.id != e.id and item.id.split(".")[0] == e.id.split(".")[0]
                 ],
-                source=f"{VERSION}/{language}#{e.id}",
+                source=f"{VERSION}/en#{e.id}",
             ),
+            purpose=e.purpose or e.en,
             aliases=frozenset(filter(None, map(normalize, (e.zh, e.en, *e.aliases)))),
         )
         for e in entries
@@ -117,3 +123,19 @@ def get_feature_guide(allowed: set[Destination], language: Language, feature_id:
         ),
         None,
     )
+
+
+def history_feature(allowed: set[Destination], card: Feature) -> Feature:
+    """Rebuild a legacy Chinese card for display only, before normal access checks."""
+    if card.source != f"{VERSION}/zh-CN#{card.id}":
+        return card
+    current = get_feature_guide(allowed, "zh-CN", card.id)
+    if (
+        current is None
+        or current.destination != card.destination
+        or current.title != card.title
+        or not set(card.related).issubset(current.related)
+    ):
+        # Leave unmatched cards for the standard visibility check to reject.
+        return card
+    return current

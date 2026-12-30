@@ -277,21 +277,11 @@ def _require_unique_sample_keys(items: Iterable[tuple[str, UUID]]) -> None:
         )
 
 
-def regress_revisions(
-    db: Session,
-    *,
-    workspace_id: UUID,
-    user_id: UUID,
-    dataset_id: UUID,
-    accepted_revision_ids: list[UUID],
-) -> list[DatasetMemberResponse]:
-    """Regress accepted revisions into a same-template dataset (D1).
-
-    Rejects whole batch on any cross-template or unaccepted revision.
-    Idempotent on identical revision; never rolls back a member to an older revision.
-    """
-    ds = lock_dataset(db, workspace_id, user_id, dataset_id)
-
+def validate_regression(
+    db: Session, ds: Dataset, accepted_revision_ids: list[UUID],
+) -> list[tuple[SourceItem, AnnotationRevision]]:
+    """Check accepted revisions and key collisions against an authorized, locked dataset."""
+    workspace_id = ds.workspace_id
     errors: list[dict[str, Any]] = []
     validated: list[tuple[SourceItem, AnnotationRevision]] = []
 
@@ -359,6 +349,25 @@ def regress_revisions(
     incoming.extend((key, source_id) for key, source_id in existing_keys)
     _require_unique_sample_keys(incoming)
 
+    return validated
+
+
+def regress_revisions(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    user_id: UUID,
+    dataset_id: UUID,
+    accepted_revision_ids: list[UUID],
+) -> list[DatasetMemberResponse]:
+    """Regress accepted revisions into a same-template dataset (D1).
+
+    Rejects whole batch on any cross-template or unaccepted revision.
+    Idempotent on identical revision; never rolls back a member to an older revision.
+    """
+    ds = lock_dataset(db, workspace_id, user_id, dataset_id)
+
+    validated = validate_regression(db, ds, accepted_revision_ids)
     for src, rev in validated:
         existing = db.scalar(
             select(DatasetMember)

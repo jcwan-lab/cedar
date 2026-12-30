@@ -209,17 +209,19 @@ export function StructuredJsonFieldsEditor({
                     )}
                     <div className="flex items-center gap-1 shrink-0">
                       {!readOnly && (
-                        <select
+                        <CedarSelect
                           value={row.type}
-                          onChange={e => handleChangeType(row.key, e.target.value as FieldValueType)}
-                          className="rounded border border-cedar-separator bg-cedar-surface-subtle px-1.5 py-0.5 text-[10px] text-cedar-muted focus:border-cedar-primary focus:outline-none"
-                          aria-label="Field type"
-                        >
-                          <option value="string">{isZh ? "文本" : "Text"}</option>
-                          <option value="number">{isZh ? "数值" : "Number"}</option>
-                          <option value="boolean">{isZh ? "布尔" : "Bool"}</option>
-                          <option value="json">JSON</option>
-                        </select>
+                          onChange={value => handleChangeType(row.key, value as FieldValueType)}
+                          size="sm"
+                          className="!rounded-lg !px-1.5 !py-0.5"
+                          ariaLabel={isZh ? "字段类型" : "Field type"}
+                          options={[
+                            { value: "string", label: isZh ? "文本" : "Text" },
+                            { value: "number", label: isZh ? "数值" : "Number" },
+                            { value: "boolean", label: isZh ? "布尔" : "Bool" },
+                            { value: "json", label: "JSON" },
+                          ]}
+                        />
                       )}
                       {!readOnly && (
                         <button

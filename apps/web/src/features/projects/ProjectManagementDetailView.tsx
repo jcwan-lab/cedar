@@ -1,3 +1,5 @@
+import { RecordId } from "../../components/RecordId";
+import { usePageLayer } from "../navigator/PageState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Chip, Input } from "@heroui/react";
 import {
@@ -23,7 +25,7 @@ import {
 import { CedarSelect } from "../../components/CedarSelect";
 import { ModalDialog } from "../../components/ModalSheet";
 import { StructuredFields } from "../../components/StructuredDataDisplay";
-import type { WorkspaceGroupRecord, WorkspaceMemberRecord } from "../../core/api/acl";
+import type { WorkspaceGroupRecord } from "../../core/api/acl";
 import {
   assignAttemptApi,
   cancelWorkItemApi,
@@ -36,7 +38,9 @@ import {
   type ProjectDetails,
   type ProjectMetrics,
   type ProjectOverview,
-  type ProjectRolesRecord,
+  type Participant,
+  type StepAssignment,
+  setBatchReviewersApi,
   type ProjectTaskDetailRow,
 } from "../../core/api/workflow";
 import type { Locale } from "../../core/enums";
@@ -44,20 +48,20 @@ import type { DialogueGraph } from "../../core/types/dialogue";
 import type { ProjectSummary } from "../../core/types/workflow";
 import { DialogueGraphEditor } from "../dialogue/DialogueGraphEditor";
 import { BatchImportModal } from "./BatchImportModal";
+import { StepParticipants, eligibleMembers } from "./StepParticipants";
 import { ProjectExportPanel } from "./ProjectExportPanel";
 
 interface ProjectManagementDetailViewProps {
   workspaceId: string;
   project: ProjectSummary;
   locale: Locale;
-  members: WorkspaceMemberRecord[];
+  members: Participant[];
   groups: WorkspaceGroupRecord[];
-  roles: ProjectRolesRecord | null;
+  isWorkspaceAdmin: boolean;
+  onConfigureBatch: (id: string) => void;
   onBack: () => void;
   onOpenNewBatch: () => void;
   onProjectUpdated?: (project: ProjectSummary) => void;
-  onBindMemberRole: (userId: string, role: "annotator" | "reviewer") => Promise<void>;
-  onBindGroupRole: (groupId: string, role: "annotator" | "reviewer") => Promise<void>;
 }
 
 type ManagementTab = "overview" | "details" | "metrics" | "export" | "members";
@@ -90,12 +94,11 @@ export function ProjectManagementDetailView({
   locale,
   members,
   groups,
-  roles,
+  isWorkspaceAdmin,
+  onConfigureBatch,
   onBack,
   onOpenNewBatch,
   onProjectUpdated,
-  onBindMemberRole,
-  onBindGroupRole,
 }: ProjectManagementDetailViewProps) {
   const isZh = locale === "zh-CN";
   const [activeTab, setActiveTab] = useState<ManagementTab>(() => {
@@ -133,13 +136,29 @@ export function ProjectManagementDetailView({
   const [metricsBatchId, setMetricsBatchId] = useState("");
   const [metricsStepId, setMetricsStepId] = useState("");
   const [metricsUserId, setMetricsUserId] = useState("");
+  const taskView = activeTab === "details";
+  const metricView = activeTab === "metrics";
+  usePageLayer({
+    view: "project", project_id: project.id, tab: activeTab,
+    ...(taskView ? {
+      mode: detailsMode,
+      batch_id: inspectingTask?.batch_id ?? inspectingData?.batch_id ?? (detailsBatchId || undefined),
+      step_id: inspectingTask?.step_id ?? (detailsStepId || undefined),
+      user_id: detailsUserId || undefined, status: detailsStatus === "all" ? undefined : detailsStatus,
+      query: detailsSearch.slice(0, 256),
+      annotation_id: detailsMode === "tasks" ? inspectingTask?.attempt_id : undefined,
+      source_id: detailsMode === "data" ? inspectingData?.source_item_id : undefined,
+    } : metricView ? {
+      query: metricsSearch.slice(0, 256), batch_id: metricsBatchId || undefined,
+      step_id: metricsStepId || undefined, user_id: metricsUserId || undefined,
+    } : {}),
+  }, project.name);
 
-  // Members binding
-  const [memberSearch, setMemberSearch] = useState("");
-  const [pickUserId, setPickUserId] = useState("");
-  const [pickUserRole, setPickUserRole] = useState<"annotator" | "reviewer">("annotator");
-  const [pickGroupId, setPickGroupId] = useState("");
-  const [pickGroupRole, setPickGroupRole] = useState<"annotator" | "reviewer">("annotator");
+
+  const [editing, setEditing] = useState<{
+    batchId: string; stepId?: string; title: string; value: StepAssignment;
+  } | null>(null);
+  const [assignmentError, setAssignmentError] = useState("");
 
   // Batch Sample Import modal
   const [importBatch, setImportBatch] = useState<{ id: string; name: string } | null>(null);
@@ -314,6 +333,25 @@ export function ProjectManagementDetailView({
   }
 
   const allBatches = overview?.batches ?? [];
+  const reassignStep = allBatches.flatMap(b => b.steps).find(s => s.id === reassignTarget?.step_id);
+  const reassignMembers = reassignStep ? eligibleMembers(reassignStep, members, groups) : [];
+
+  async function saveAssignment() {
+    if (!editing || actionBusy) return;
+    setActionBusy(true);
+    const result = editing.stepId
+      ? await updateBatchStepApi(workspaceId, editing.batchId, editing.stepId, { assignment: editing.value })
+      : await setBatchReviewersApi(workspaceId, editing.batchId, editing.value);
+    setActionBusy(false);
+    if (!result.ok) {
+      setAssignmentError(result.error?.message ?? "Could not update assignment");
+      return;
+    }
+    setEditing(null);
+    setNotice(isZh ? "已更新参与人员" : "Participants updated");
+    await loadOverview();
+  }
+
   const allSteps = useMemo(() => {
     const seen = new Map<string, { id: string; label: string; batchId: string }>();
     for (const b of allBatches) {
@@ -505,7 +543,7 @@ export function ProjectManagementDetailView({
         </div>
       </div>
 
-      {/* Page-Level Navigation Switch Bar: Overview | Details | Metrics | Export | Members */}
+      {/* Page-Level Navigation Switch Bar: Overview | Details | Metrics | Export | Step assignments */}
       <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-cedar-border bg-cedar-surface p-1.5">
         {(
           [
@@ -513,7 +551,7 @@ export function ProjectManagementDetailView({
             ["details", isZh ? "任务与数据 (Tasks & Data)" : "Tasks & Data", <ListChecks className="h-4 w-4" />],
             ["metrics", isZh ? "效率指标 (Metrics)" : "Metrics", <BarChart3 className="h-4 w-4" />],
             ["export", isZh ? "导出与回归 (Export)" : "Export", <Download className="h-4 w-4" />],
-            ["members", isZh ? "成员与角色" : "Members", <Users className="h-4 w-4" />],
+            ["members", isZh ? "步骤分配" : "Step assignments", <Users className="h-4 w-4" />],
           ] as [ManagementTab, string, React.ReactNode][]
         ).map(([key, label, icon]) => {
           const active = activeTab === key;
@@ -684,6 +722,7 @@ export function ProjectManagementDetailView({
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-cedar-ink">{b.batch_name}</span>
+                        <RecordId value={b.batch_id} locale={locale} />
                         <Chip size="sm" variant="soft" color={b.completion_rate >= 100 ? "success" : "accent"}>
                           {b.completion_rate}%
                         </Chip>
@@ -694,6 +733,7 @@ export function ProjectManagementDetailView({
                             <span className="rounded bg-cedar-surface-muted px-1.5 py-0.5 font-medium text-cedar-ink">
                               {s.name} ({s.kind})
                             </span>
+                            <RecordId value={s.id} locale={locale} />
                             {idx < b.steps.length - 1 && <span>→</span>}
                           </span>
                         ))}
@@ -842,6 +882,7 @@ export function ProjectManagementDetailView({
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-cedar-separator bg-cedar-bg text-cedar-muted">
+                    <th className="w-px whitespace-nowrap px-4 py-3">{isZh ? "任务尝试 ID" : "Attempt ID"}</th>
                     <th className="px-4 py-3 font-semibold">{isZh ? "样本 Key" : "Sample Key"}</th>
                     <th className="px-4 py-3 font-semibold">Batch / Step</th>
                     <th className="px-4 py-3 font-semibold">{isZh ? "轮次" : "Round"}</th>
@@ -853,7 +894,7 @@ export function ProjectManagementDetailView({
                 <tbody>
                   {(details?.tasks ?? []).length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center text-cedar-subtle">
+                      <td colSpan={7} className="px-4 py-10 text-center text-cedar-subtle">
                         {isZh ? "没有匹配的任务记录" : "No matching task attempts"}
                       </td>
                     </tr>
@@ -862,6 +903,7 @@ export function ProjectManagementDetailView({
                       const canManage = row.status === "ready" || row.status === "in_progress";
                       return (
                         <tr key={row.attempt_id} className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle">
+                          <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={row.attempt_id} locale={locale} /></td>
                           <td className="px-4 py-3 font-mono font-semibold text-cedar-ink">{row.stable_sample_key}</td>
                           <td className="px-4 py-3">
                             <div className="font-medium text-cedar-ink">{row.batch_name}</div>
@@ -942,6 +984,7 @@ export function ProjectManagementDetailView({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-bold text-cedar-ink">{item.stable_sample_key}</span>
+                        <RecordId value={item.source_item_id} locale={locale} />
                         <Chip size="sm" variant="soft">{item.batch_name}</Chip>
                         <Chip size="sm" variant="soft" color={statusChipColor(item.current_status)}>
                           {item.current_status}
@@ -1106,99 +1149,66 @@ export function ProjectManagementDetailView({
         />
       )}
 
-      {/* TAB 5: MEMBERS & ROLES */}
       {activeTab === "members" && (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-cedar-border bg-cedar-surface p-4 space-y-3">
-            <div className="relative max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-cedar-subtle" />
-              <Input
-                value={memberSearch}
-                onChange={e => setMemberSearch(e.target.value)}
-                placeholder={isZh ? "搜索成员或角色..." : "Search members or roles..."}
-                className="w-full pl-8"
-              />
-            </div>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="rounded-xl border border-cedar-separator bg-cedar-bg p-4 space-y-3">
-                <div className="text-xs font-semibold text-cedar-ink">{isZh ? "绑定成员角色" : "Assign Member Role"}</div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <CedarSelect
-                    size="sm"
-                    className="flex-1 min-w-[140px]"
-                    value={pickUserId}
-                    onChange={setPickUserId}
-                    placeholder={isZh ? "选择成员..." : "Select member..."}
-                    options={members.map(m => ({ value: m.user_id, label: m.username }))}
-                  />
-                  <CedarSelect
-                    size="sm"
-                    value={pickUserRole}
-                    onChange={v => setPickUserRole(v as "annotator" | "reviewer")}
-                    options={[
-                      { value: "annotator", label: "Annotator" },
-                      { value: "reviewer", label: "Reviewer" },
-                    ]}
-                  />
-                  <Button size="sm" variant="primary" isDisabled={!pickUserId} onPress={() => void onBindMemberRole(pickUserId, pickUserRole)}>
-                    {isZh ? "绑定" : "Bind"}
-                  </Button>
-                </div>
-                <div className="space-y-1.5">
-                  {(roles?.member_roles ?? [])
-                    .filter(mr => {
-                      const uname = members.find(m => m.user_id === mr.user_id)?.username ?? mr.user_id;
-                      return !memberSearch.trim() || uname.toLowerCase().includes(memberSearch.trim().toLowerCase()) || mr.role.includes(memberSearch.trim().toLowerCase());
-                    })
-                    .map(mr => (
-                      <div key={`${mr.user_id}-${mr.role}`} className="flex items-center justify-between rounded-lg bg-cedar-surface px-3 py-1.5 text-xs border border-cedar-separator">
-                        <span className="font-medium text-cedar-ink">
-                          {members.find(m => m.user_id === mr.user_id)?.username ?? mr.user_id.slice(0, 8)}
-                        </span>
-                        <Chip size="sm" variant="soft" color="accent">{mr.role}</Chip>
+          <p className="text-xs text-cedar-muted">
+            {isZh ? "按批次分配成员和人员组。人员组成员变化会同步影响领取资格。" :
+              "Assign people and groups per step. Changes in group membership apply immediately."}
+          </p>
+          {!allBatches.length && <p>{isZh ? "请先新建批次。" : "Create a batch to get started."}</p>}
+          {allBatches.map(batch => {
+            const rows: { id?: string; title: string; value: StepAssignment }[] = batch.steps.map(s => ({
+              id: s.id, title: `${s.step_order}. ${s.name} · ${s.kind}`,
+              value: { assigned_user_ids: s.assigned_user_ids, assigned_group_ids: s.assigned_group_ids },
+            }));
+            if (rows.length && batch.steps.every(s => s.kind === "annotate")) rows.push({
+              title: isZh ? "数据集修改后的重新验收（工作区管理员指定）" : "Dataset re-acceptance (workspace admin only)",
+              value: { assigned_user_ids: batch.reviewer_user_ids, assigned_group_ids: batch.reviewer_group_ids },
+            });
+            return (
+              <section key={batch.batch_id} className="rounded-2xl border border-cedar-border bg-cedar-surface p-4">
+                <h3 className="mb-3 text-sm font-semibold">{batch.batch_name}</h3>
+                {!rows.length && <Button size="sm" onPress={() => onConfigureBatch(batch.batch_id)}>
+                  {isZh ? "配置工作流" : "Configure workflow"}
+                </Button>}
+                {rows.map(({ id, title, value }) => {
+                  const count = eligibleMembers(value, members, groups).length;
+                  const names = [
+                    ...value.assigned_group_ids.map(gid => "@" + (groups.find(g => g.id === gid)?.name ?? gid)),
+                    ...value.assigned_user_ids.map(uid => members.find(m => m.user_id === uid)?.username ?? uid.slice(0, 8)),
+                  ];
+                  return (
+                    <div key={id ?? "fallback"} className="flex items-center gap-3 border-t border-cedar-separator py-3 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold">{title}</div>
+                        <div className="mt-1 break-words text-cedar-muted">{names.join(", ") || (isZh ? "未分配" : "Unassigned")}</div>
                       </div>
-                    ))}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-cedar-separator bg-cedar-bg p-4 space-y-3">
-                <div className="text-xs font-semibold text-cedar-ink">{isZh ? "绑定用户组角色" : "Assign Group Role"}</div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <CedarSelect
-                    size="sm"
-                    className="flex-1 min-w-[140px]"
-                    value={pickGroupId}
-                    onChange={setPickGroupId}
-                    placeholder={isZh ? "选择用户组..." : "Select group..."}
-                    options={groups.map(g => ({ value: g.id, label: g.name }))}
-                  />
-                  <CedarSelect
-                    size="sm"
-                    value={pickGroupRole}
-                    onChange={v => setPickGroupRole(v as "annotator" | "reviewer")}
-                    options={[
-                      { value: "annotator", label: "Annotator" },
-                      { value: "reviewer", label: "Reviewer" },
-                    ]}
-                  />
-                  <Button size="sm" variant="primary" isDisabled={!pickGroupId} onPress={() => void onBindGroupRole(pickGroupId, pickGroupRole)}>
-                    {isZh ? "绑定" : "Bind"}
-                  </Button>
-                </div>
-                <div className="space-y-1.5">
-                  {(roles?.group_roles ?? []).map(gr => (
-                    <div key={`${gr.group_id}-${gr.role}`} className="flex items-center justify-between rounded-lg bg-cedar-surface px-3 py-1.5 text-xs border border-cedar-separator">
-                      <span className="font-medium text-cedar-ink">
-                        {groups.find(g => g.id === gr.group_id)?.name ?? gr.group_id.slice(0, 8)}
-                      </span>
-                      <Chip size="sm" variant="soft">{gr.role}</Chip>
+                      <span className={count ? "text-cedar-primary" : "text-amber-700"}>{count} {isZh ? "人" : "eligible"}</span>
+                      {(id || isWorkspaceAdmin) && <Button size="sm" variant="secondary" onPress={() => {
+                        setAssignmentError("");
+                        setEditing({ batchId: batch.batch_id, stepId: id, title: batch.batch_name + " · " + title, value });
+                      }}>{isZh ? "分配" : "Assign"}</Button>}
                     </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
+                  );
+                })}
+              </section>
+            );
+          })}
         </div>
+      )}
+      {editing && (
+        <ModalDialog open title={editing.title} onClose={() => setEditing(null)}
+          footer={<Button size="sm" variant="primary"
+            isDisabled={actionBusy || !eligibleMembers(editing.value, members, groups).length}
+            onPress={() => void saveAssignment()}>{isZh ? "保存分配" : "Save assignment"}</Button>}>
+          <StepParticipants title={isZh ? "参与人员" : "Participants"} isZh={isZh} members={members}
+            groups={groups} value={editing.value} onChange={value => setEditing({ ...editing, value })} />
+          {editing.stepId && <p className="mt-3 text-xs text-cedar-muted">
+            {isZh ? "失去资格的成员将释放已领取和已预留的任务，草稿保留。" :
+              "People who lose access release their claims and reservations. Drafts are preserved."}
+          </p>}
+          {assignmentError && <p role="alert" className="text-xs text-red-600">{assignmentError}</p>}
+        </ModalDialog>
       )}
       {importBatch && (
         <BatchImportModal
@@ -1361,7 +1371,7 @@ export function ProjectManagementDetailView({
             value={reassignUserId}
             onChange={setReassignUserId}
             placeholder={isZh ? "不指定（放回公共队列）" : "Unassigned (shared pool)"}
-            options={members.map(m => ({ value: m.user_id, label: m.username }))}
+            options={reassignMembers.map(m => ({ value: m.user_id, label: m.username }))}
           />
         </div>
       </ModalDialog>

@@ -1,3 +1,4 @@
+import { useRegistryChange } from "../navigator/PageState";
 import { useEffect, useState } from "react";
 import { Tabs } from "@heroui/react";
 import { Box, Cpu } from "lucide-react";
@@ -20,6 +21,8 @@ export function RunnersView({ workspaceId, locale }: RunnersViewProps) {
   const [models, setModels] = useState<ModelSummary[]>([]);
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  useRegistryChange(refresh);
 
   async function refresh() {
     setError(null);
@@ -55,7 +58,7 @@ export function RunnersView({ workspaceId, locale }: RunnersViewProps) {
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
       )}
 
-      <Tabs defaultSelectedKey="runners" className="w-full">
+      <Tabs defaultSelectedKey={new URLSearchParams(window.location.search).get("tab")==="models" ? "models":"runners"} className="w-full">
         <Tabs.ListContainer>
           <Tabs.List aria-label="Runner and Model Tabs" className="bg-cedar-surface-muted p-1 rounded-xl">
             <Tabs.Tab id="runners" className="px-4 py-1.5 text-sm font-medium">

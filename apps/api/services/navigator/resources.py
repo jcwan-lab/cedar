@@ -1,6 +1,5 @@
 """Workspace-bound projections. No locks, task activation, file signing or workflow polling."""
 
-import re
 from uuid import UUID
 
 from sqlalchemy import and_, exists, func, or_, select
@@ -11,17 +10,15 @@ from apps.api.db.models.datasets import Dataset, DatasetVersion, VersionMember
 from apps.api.db.models.jobs import BackgroundJob
 from apps.api.db.models.templates import Batch, Project
 from apps.api.db.models.workflow import (
-    ProjectGroupRole,
-    ProjectMemberRole,
+    BatchStep,
     StepAttempt,
     StepReservation,
-    WorkspaceGroup,
-    WorkspaceGroupMember,
 )
 from apps.api.enums.jobs import BackgroundJobStatus
 from apps.api.enums.navigator import Destination
 from apps.api.enums.workflow import StepAttemptStatus
 from apps.api.schemas.navigator import Evidence, Resource, Search
+from apps.api.services.groups import assigned_step_filter
 from apps.api.services.access import assert_workspace_member
 from apps.api.services.datasets.folders import get_accessible_folder_ids
 from apps.api.services.jobs.enqueue import workspace_scope_key
@@ -29,24 +26,18 @@ from apps.api.services.navigator.scope import Scope, missing
 
 
 def project_filter(scope: Scope) -> ColumnElement[bool]:
-    direct = select(ProjectMemberRole.project_id).where(
-        ProjectMemberRole.user_id == scope.user_id
-    )
-    groups = (
-        select(ProjectGroupRole.project_id)
-        .join(WorkspaceGroup, WorkspaceGroup.id == ProjectGroupRole.group_id)
-        .join(WorkspaceGroupMember, WorkspaceGroupMember.group_id == WorkspaceGroup.id)
-        .where(
-            WorkspaceGroup.workspace_id == scope.workspace_id,
-            WorkspaceGroupMember.user_id == scope.user_id,
+    return Project.id.in_(
+        select(Batch.project_id).join(BatchStep).where(
+            Batch.workspace_id == scope.workspace_id,
+            assigned_step_filter(scope.workspace_id, scope.user_id),
         )
     )
-    return or_(Project.id.in_(direct), Project.id.in_(groups))
 
 
 def lease_filter(scope: Scope) -> ColumnElement[bool]:
     now = utcnow()
-    return or_(
+    visible = select(BatchStep.id).where(assigned_step_filter(scope.workspace_id, scope.user_id))
+    return StepAttempt.step_id.in_(visible) & or_(
         and_(
             StepAttempt.status == StepAttemptStatus.IN_PROGRESS,
             StepAttempt.lease_holder_id == scope.user_id,
@@ -281,48 +272,3 @@ def authorized(scope: Scope, cards: list[Resource]) -> bool:
         if scope.db.scalar(stmt) is None:
             return False
     return True
-
-
-def parse_search(text: str) -> Search | None:
-    if re.search(
-        r"我(已经|已)?领(取)?的|我的预留|我的进行中|my (claimed|reserved|in.progress)",
-        text,
-    ):
-        return Search(
-            kind="tasks",
-            task_status="reserved"
-            if re.search("预留|reserved", text)
-            else "in_progress"
-            if re.search("进行中|in.progress", text)
-            else None,
-        )
-    job = re.search(r"(?:异步任务|后台作业|job)\s*[:：#]?\s*([\da-f-]{36})", text)
-    if job:
-        try:
-            return Search(kind="jobs", job_id=UUID(job[1]))
-        except ValueError:
-            raise missing() from None
-    if re.search(
-        "失败的后台|失败的异步|异步任务失败|failed (async )?jobs|最近的异步|recent jobs",
-        text,
-    ):
-        return Search(kind="jobs", failed=bool(re.search("失败|failed", text)))
-    match = re.search(
-        r"(?:搜索|找一下|查找|列出|我的|search|find|list|my)\s*(训练|测试|training |test )?(数据集|项目|datasets?|projects?)\s*[:：]?\s*(.*)",
-        text,
-    )
-    if match:
-        purpose = match[1]
-        # A separate clause is not part of an unquoted resource name.
-        label = match[3].strip()
-        if not label.startswith(('"', "“")):
-            for separator in ("，", ",", "。", "；", ";"):
-                label = label.partition(separator)[0]
-        return Search(
-            kind="projects" if match[2].startswith(("项目", "project")) else "datasets",
-            keyword=label.strip(" “”。？?")[:128],
-            purpose=("test" if purpose.strip() in ("测试", "test") else "train")
-            if purpose
-            else None,
-        )
-    return None

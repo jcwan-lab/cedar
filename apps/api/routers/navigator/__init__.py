@@ -2,10 +2,11 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from apps.api.core.deps import get_current_auth
-from apps.api.db.session import get_db
+from apps.api.db.session import app_sessions, get_db
 from apps.api.enums.navigator import Destination
 from apps.api.schemas.navigator import (
     ActionView,
@@ -19,6 +20,8 @@ from apps.api.schemas.navigator import (
     Feature,
     Language,
     Memory,
+    MemoryDecision,
+    MemorySetting,
     Message,
     Operation,
     Options,
@@ -27,7 +30,8 @@ from apps.api.schemas.navigator import (
     Run,
 )
 from apps.api.services.access import AuthenticatedContext
-from apps.api.services.navigator import actions, chat, memory
+from apps.api.services.navigator import actions, chat, memory, shortcuts, streaming
+from apps.api.schemas.navigator_views import Resolution, Resolved
 from apps.api.services.navigator.scope import Scope, authorize
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/navigator", tags=["navigator"])
@@ -53,6 +57,11 @@ def capabilities(
     scope: Context, language: Language = "zh-CN", page: Destination | None = None
 ) -> Capabilities:
     return chat.capabilities(scope, language, page)
+
+
+@router.post("/capabilities/resolve")
+def resolve_capabilities(scope: Context, data: Resolution) -> Resolved:
+    return shortcuts.resolve(scope, data)
 
 
 @router.get("/features")
@@ -102,8 +111,19 @@ def messages(
     return chat.history(scope, cid, before, limit)
 
 
-@router.post(Thread + "/messages")
-def submit(scope: Context, cid: UUID, data: Ask) -> Run:
+@router.post(
+    Thread + "/messages",
+    response_model=Run,
+    responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+)
+def submit(request: Request, scope: Context, cid: UUID, data: Ask) -> Run | StreamingResponse:
+    if "text/event-stream" in request.headers.get("accept", "").lower():
+        existing = chat.register(scope, cid, data)
+        return StreamingResponse(
+            streaming.events(app_sessions(request), scope, cid, data, existing),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", "Vary": "Accept"},
+        )
     return chat.submit(scope, cid, data)
 
 
@@ -120,6 +140,16 @@ def cancel(scope: Context, cid: UUID, request_id: UUID) -> Run:
 @router.put(RequestPath + "/feedback")
 def feedback(scope: Context, cid: UUID, request_id: UUID, data: Rate) -> Run:
     return chat.status(scope, cid, request_id, rating=data)
+
+
+@router.put("/memory-settings")
+def memory_settings(scope: Context, data: MemorySetting) -> MemorySetting:
+    return memory.set_enabled(scope, data)
+
+
+@router.post("/memory-proposals/{message_id}", status_code=204)
+def decide_memory(scope: Context, message_id: UUID, data: MemoryDecision) -> None:
+    memory.decide(scope, message_id, confirmed=data.confirmed)
 
 
 @router.get("/memories")

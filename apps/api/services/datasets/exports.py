@@ -405,7 +405,7 @@ def list_export_records(
                 ExportRecord.workspace_id == workspace_id,
                 Dataset.folder_id.in_(visible_folders),
             )
-            .order_by(ExportRecord.created_at.desc())
+            .order_by(ExportRecord.created_at.desc(), ExportRecord.id)
         ).all()
     )
     return _hydrate_export_responses(db, rows, include_download_url=True)

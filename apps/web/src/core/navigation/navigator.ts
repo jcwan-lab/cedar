@@ -6,6 +6,10 @@ const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 export function navigationQuery(action: Action): string | null {
   if (!NAV_DESTINATIONS.includes(action.destination)) return null;
   switch (action.kind) {
+    case "registry":
+      return uuid.test(action.id) && ["models", "runners"].includes(action.tab)
+        ? "?" + new URLSearchParams({ tab: action.tab, registryId: action.id })
+        : null;
     case "feature":
       return "";
     case "task":

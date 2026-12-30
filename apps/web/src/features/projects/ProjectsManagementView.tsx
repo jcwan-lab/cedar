@@ -6,38 +6,35 @@ import { ModalDialog } from "../../components/ModalSheet";
 import { PaginatedTable, type TableColumnDef } from "../../components/PaginatedTable";
 import {
   listWorkspaceGroups,
-  listWorkspaceMembers,
   type WorkspaceGroupRecord,
-  type WorkspaceMemberRecord,
 } from "../../core/api/acl";
-import { fetchWorkspaceTemplates } from "../../core/api/templates";
 import {
-  bindProjectGroupRoleApi,
-  bindProjectMemberRoleApi,
   configureBatchStepsApi,
   createBatchApi,
   createProjectApi,
-  fetchProjectRolesApi,
+  fetchWorkflowOptionsApi,
   fetchWorkspaceProjects,
-  type ProjectRolesRecord,
+  type Participant,
+  type WorkflowOptions,
+  type WorkflowStepInput,
 } from "../../core/api/workflow";
 import type { Locale } from "../../core/enums";
-import type { TemplateItem } from "../../core/types/templates";
 import type { ProjectSummary } from "../../core/types/workflow";
+import { StepParticipants, emptyAssignment, eligibleMembers } from "./StepParticipants";
 import { ProjectManagementDetailView } from "./ProjectManagementDetailView";
 
 interface ProjectsManagementViewProps {
   workspaceId: string;
+  isWorkspaceAdmin: boolean;
   locale: Locale;
 }
 
-export function ProjectsManagementView({ workspaceId, locale }: ProjectsManagementViewProps) {
+export function ProjectsManagementView({ workspaceId, locale, isWorkspaceAdmin }: ProjectsManagementViewProps) {
   const isZh = locale === "zh-CN";
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProject, setSelectedProject] = useState<ProjectSummary | null>(null);
-  const [roles, setRoles] = useState<ProjectRolesRecord | null>(null);
-  const [templates, setTemplates] = useState<TemplateItem[]>([]);
-  const [members, setMembers] = useState<WorkspaceMemberRecord[]>([]);
+  const [templates, setTemplates] = useState<WorkflowOptions["templates"]>([]);
+  const [members, setMembers] = useState<Participant[]>([]);
   const [groups, setGroups] = useState<WorkspaceGroupRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [detailEpoch, setDetailEpoch] = useState(0);
@@ -54,12 +51,30 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
   const [includeReview, setIncludeReview] = useState(true);
   const [includeAcceptance, setIncludeAcceptance] = useState(true);
 
+  const [activeBatch, setActiveBatch] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [assignments, setAssignments] = useState(() => ({
+    annotate: emptyAssignment(), review: emptyAssignment(), acceptance: emptyAssignment(),
+  }));
+  const steps: WorkflowStepInput[] = [{ name: "Annotate", kind: "annotate", ...assignments.annotate }];
+  if (includeReview) steps.push({ name: "Review", kind: "review", ...assignments.review });
+  if (includeAcceptance) steps.push({ name: "Acceptance", kind: "acceptance", ...assignments.acceptance });
+  const rosters = steps.map(s => eligibleMembers(s, members, groups));
+  const selfReviewOnly = rosters.slice(1).some(reviewers =>
+    reviewers.length === 1 && rosters[0].some(a => a.user_id === reviewers[0].user_id),
+  );
+  const validSteps = rosters.every(row => row.length > 0) && !selfReviewOnly;
+  function openBatch(id?: string) {
+    setError(null);
+    setBatchName("");
+    setActiveBatch(id ?? null);
+    setAssignments({ annotate: emptyAssignment(), review: emptyAssignment(), acceptance: emptyAssignment() });
+    setBatchModal(true);
+  }
+
   async function loadProjects() {
     setError(null);
-    const [pRes, tRes] = await Promise.all([
-      fetchWorkspaceProjects(workspaceId),
-      fetchWorkspaceTemplates(workspaceId),
-    ]);
+    const pRes = await fetchWorkspaceProjects(workspaceId);
     if (pRes.ok) {
       setProjects(pRes.data);
       const urlProjectId = new URLSearchParams(window.location.search).get("projectId");
@@ -68,23 +83,17 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
         if (match) setSelectedProject(match);
       }
     } else setError(pRes.error?.message ?? "Failed to load projects");
-    if (tRes.ok) {
-      setTemplates(tRes.data);
-      const firstPub = tRes.data.flatMap(t => t.versions).find(v => v.status === "published");
-      if (firstPub && !batchTemplateVer) setBatchTemplateVer(firstPub.id);
-    }
   }
 
-  async function loadProjectDetail(proj: ProjectSummary) {
-    setError(null);
-    const [rRes, mRes, gRes] = await Promise.all([
-      fetchProjectRolesApi(workspaceId, proj.id),
-      listWorkspaceMembers(workspaceId),
-      listWorkspaceGroups(workspaceId),
-    ]);
-    if (rRes.ok) setRoles(rRes.data);
-    if (mRes.ok) setMembers(mRes.data);
+  async function loadProjectDetail() {
+    const [mRes, gRes] = await Promise.all([fetchWorkflowOptionsApi(workspaceId), listWorkspaceGroups(workspaceId)]);
+    if (mRes.ok) {
+      setMembers(mRes.data.participants);
+      setTemplates(mRes.data.templates);
+      setBatchTemplateVer(mRes.data.templates[0]?.id ?? "");
+    }
     if (gRes.ok) setGroups(gRes.data);
+    if (!mRes.ok || !gRes.ok) setError(isZh ? "加载参与人员失败" : "Could not load participants");
   }
 
   useEffect(() => {
@@ -92,7 +101,7 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
   }, [workspaceId]);
 
   useEffect(() => {
-    if (selectedProject) void loadProjectDetail(selectedProject);
+    if (selectedProject) void loadProjectDetail();
   }, [selectedProject?.id]);
 
   async function handleCreateProject() {
@@ -109,37 +118,29 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
   }
 
   async function handleCreateBatch() {
-    if (!selectedProject || !batchName.trim() || !batchTemplateVer) return;
-    const res = await createBatchApi(workspaceId, selectedProject.id, {
-      name: batchName.trim(),
-      template_version_id: batchTemplateVer,
-    });
+    if (!selectedProject || saving || !validSteps) return;
+    setSaving(true);
+    const res = activeBatch
+      ? await configureBatchStepsApi(workspaceId, activeBatch, steps)
+      : await createBatchApi(workspaceId, selectedProject.id, {
+          name: batchName.trim(), template_version_id: batchTemplateVer, steps,
+        });
+    setSaving(false);
     if (!res.ok) {
-      setError(res.error?.message ?? "Failed to create batch");
+      setError(res.error?.message ?? "Failed to save batch");
       return;
     }
-    const steps: Array<{
-      name: string;
-      kind: "annotate" | "review" | "acceptance";
-      allowed_role: "annotator" | "reviewer" | "project_admin";
-      allow_self_review?: boolean;
-    }> = [{ name: "Annotate", kind: "annotate", allowed_role: "annotator" }];
-    if (includeReview) {
-      steps.push({ name: "Review", kind: "review", allowed_role: "reviewer", allow_self_review: false });
-    }
-    if (includeAcceptance) {
-      steps.push({ name: "Acceptance", kind: "acceptance", allowed_role: "reviewer", allow_self_review: false });
-    }
-    await configureBatchStepsApi(workspaceId, res.data.id, steps);
+    setError(null);
     setBatchModal(false);
     setBatchName("");
     setDetailEpoch(e => e + 1);
   }
 
-  // Full-Page Project Management Workspace (Overview / Tasks & Data / Metrics / Export / Members)
+  // Full-Page Project Management Workspace (Overview / Tasks & Data / Metrics / Export / Step assignments)
   if (selectedProject) {
     return (
       <>
+        {!batchModal && error && <p role="alert" className="text-xs text-red-600">{error}</p>}
         <span hidden id={"nav-target-"+selectedProject.id}/>
         <ProjectManagementDetailView
           key={`${selectedProject.id}-${detailEpoch}`}
@@ -148,26 +149,19 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
           locale={locale}
           members={members}
           groups={groups}
-          roles={roles}
+          isWorkspaceAdmin={isWorkspaceAdmin}
           onBack={() => setSelectedProject(null)}
-          onOpenNewBatch={() => setBatchModal(true)}
+          onOpenNewBatch={() => openBatch()}
+          onConfigureBatch={openBatch}
           onProjectUpdated={updated => {
             setSelectedProject(updated);
             setProjects(prev => prev.map(p => (p.id === updated.id ? updated : p)));
-          }}
-          onBindMemberRole={async (userId, role) => {
-            await bindProjectMemberRoleApi(workspaceId, selectedProject.id, { user_id: userId, role });
-            await loadProjectDetail(selectedProject);
-          }}
-          onBindGroupRole={async (groupId, role) => {
-            await bindProjectGroupRoleApi(workspaceId, selectedProject.id, { group_id: groupId, role });
-            await loadProjectDetail(selectedProject);
           }}
         />
 
         <ModalDialog
           open={batchModal}
-          title={isZh ? "新建标注批次" : "Create Annotation Batch"}
+          title={activeBatch ? (isZh ? "配置工作流" : "Configure workflow") : (isZh ? "新建标注批次" : "Create Annotation Batch")}
           onClose={() => setBatchModal(false)}
           footer={
             <>
@@ -177,15 +171,17 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
               <Button
                 variant="primary"
                 size="sm"
-                isDisabled={!batchName.trim() || !batchTemplateVer}
+                isDisabled={saving || !validSteps || (!activeBatch && (!batchName.trim() || !batchTemplateVer))}
                 onPress={() => void handleCreateBatch()}
               >
-                {isZh ? "创建批次" : "Create Batch"}
+                {activeBatch ? (isZh ? "保存" : "Save") : (isZh ? "创建批次" : "Create Batch")}
               </Button>
             </>
           }
         >
           <div className="space-y-3">
+            {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+            {!activeBatch && <>
             <div className="space-y-1">
               <label className="text-xs font-semibold text-cedar-muted">{isZh ? "批次名称" : "Batch Name"}</label>
               <Input value={batchName} onChange={e => setBatchName(e.target.value)} placeholder="e.g. Batch 02" className="w-full" />
@@ -196,13 +192,10 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
                 className="w-full"
                 value={batchTemplateVer}
                 onChange={setBatchTemplateVer}
-                options={templates.flatMap(t =>
-                  t.versions
-                    .filter(v => v.status === "published")
-                    .map(v => ({ value: v.id, label: `${t.name} · v${v.version}` })),
-                )}
+                options={templates.map(t => ({ value: t.id, label: `${t.name} · v${t.version}` }))}
               />
             </div>
+            </>}
             <label className="flex items-center gap-2 text-xs text-cedar-ink cursor-pointer">
               <input
                 type="checkbox"
@@ -219,8 +212,19 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
                 onChange={e => setIncludeAcceptance(e.target.checked)}
                 className="h-3.5 w-3.5 accent-indigo-600 rounded"
               />
-              {isZh ? "包含验收步骤（Acceptance，完整三步：标注 → 审核 → 验收）" : "Include Acceptance step (Annotate → Review → Acceptance)"}
+              {isZh ? "包含验收步骤（Acceptance）" : "Include Acceptance step"}
             </label>
+            <p className="text-xs text-cedar-muted">{isZh ? "每步至少分配一名有效成员。默认禁止自审，请为审核和验收安排其他人。" : "Assign at least one active person per step. Choose independent reviewers to avoid self-review."}</p>
+            {selfReviewOnly && <p role="alert" className="text-xs text-amber-700">
+              {isZh ? "部分标注只能由本人审核，请再添加一名审核或验收人员。" :
+                "Some submissions would require self-review. Add another reviewer or approver."}
+            </p>}
+            {steps.map(s => (
+              <StepParticipants key={s.kind} isZh={isZh} members={members} groups={groups}
+                title={isZh ? { annotate: "标注", review: "审核", acceptance: "验收" }[s.kind] : s.name}
+                value={assignments[s.kind]}
+                onChange={next => setAssignments(prev => ({ ...prev, [s.kind]: next }))} />
+            ))}
           </div>
         </ModalDialog>
       </>
@@ -245,7 +249,7 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
             <div className="font-semibold text-cedar-ink group-hover:text-cedar-primary transition-colors">
               {p.name}
             </div>
-            <div className="text-xs text-cedar-muted">{p.description || p.id.slice(0, 8)}</div>
+            <div className="text-xs text-cedar-muted">{p.description}</div>
           </div>
         </button>
       ),
@@ -277,8 +281,8 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
           </h1>
           <p className="mt-1 text-sm text-cedar-muted">
             {isZh
-              ? "点击项目或“进入管理”全页打开该项目，切换 Overview、Tasks & Data、Metrics、Export 与成员角色。"
-              : "Click a project or Manage to open its full-page workspace with Overview, Tasks & Data, Metrics, and Export."}
+              ? "点击项目或“进入管理”全页打开该项目，切换 Overview、Tasks & Data、Metrics、Export 与步骤分配。"
+              : "Click a project or Manage to open its full-page workspace with Overview, Tasks & Data, Metrics, Export, and Step assignments."}
           </p>
         </div>
         <Button variant="primary" size="sm" onPress={() => setProjModal(true)}>
@@ -292,6 +296,7 @@ export function ProjectsManagementView({ workspaceId, locale }: ProjectsManageme
       )}
 
       <PaginatedTable
+        navigatorView="projects"
         rows={projects}
         rowKey={p => p.id}
         columns={projectColumns}

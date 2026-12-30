@@ -1,3 +1,5 @@
+import { CedarSelect } from "../../components/CedarSelect";
+import { usePageLayer } from "../navigator/PageState";
 import { useEffect, useState } from "react";
 import { Button, Chip, Input, Switch, Tabs } from "@heroui/react";
 import { FolderLock, Plus, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
@@ -50,6 +52,8 @@ const MOD_LABELS: Record<Locale, Record<ModuleKey, string>> = {
 };
 
 export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclViewProps) {
+  const [section, setSection] = useState<"matrix" | "folders" | "groups">("matrix");
+  usePageLayer({ view: section });
   const isZh = locale === "zh-CN";
   const [members, setMembers] = useState<WorkspaceMemberRecord[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
@@ -67,10 +71,8 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
   // Create / Edit Group modal
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [groupName, setGroupName] = useState("");
-  const [groupDesc, setGroupDesc] = useState("");
   const [editingGroup, setEditingGroup] = useState<WorkspaceGroupRecord | null>(null);
   const [editGroupName, setEditGroupName] = useState("");
-  const [editGroupDesc, setEditGroupDesc] = useState("");
 
   // Folder grant state
   const [grantUserId, setGrantUserId] = useState("");
@@ -146,7 +148,6 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
     if (!groupName.trim()) return;
     const res = await createWorkspaceGroup(workspaceId, {
       name: groupName.trim(),
-      description: groupDesc.trim(),
     });
     if (!res.ok) {
       setError(res.error?.message ?? "Failed to create group");
@@ -154,7 +155,6 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
     }
     setGroupModalOpen(false);
     setGroupName("");
-    setGroupDesc("");
     await refresh();
   }
 
@@ -188,7 +188,6 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
           </div>
           <div>
             <div className="font-semibold text-cedar-ink">{m.username}</div>
-            <div className="text-xs text-cedar-subtle">{m.user_id.slice(0, 8)}</div>
           </div>
         </div>
       ),
@@ -250,7 +249,6 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
       render: g => (
         <div>
           <div className="font-semibold text-cedar-ink">{g.name}</div>
-          <div className="text-xs text-cedar-muted">{g.description || "—"}</div>
         </div>
       ),
     },
@@ -284,27 +282,22 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
       align: "right",
       render: g => (
         <div className="flex items-center justify-end gap-2">
-          <select
-            className="cedar-select !py-1.5 !text-xs"
+          <CedarSelect
+            ariaLabel={isZh ? "选择成员" : "Select member"}
+            size="sm"
+            placeholder={isZh ? "选择成员..." : "Select member..."}
             value={groupAddUserByGroup[g.id] ?? ""}
-            onChange={e => setGroupAddUserByGroup(prev => ({ ...prev, [g.id]: e.target.value }))}
-          >
-            <option value="">{isZh ? "选择成员..." : "Select member..."}</option>
-            {members
+            onChange={value => setGroupAddUserByGroup(prev => ({ ...prev, [g.id]: value }))}
+            options={members
               .filter(m => !g.member_user_ids.includes(m.user_id))
-              .map(m => (
-                <option key={m.user_id} value={m.user_id}>
-                  {m.username}
-                </option>
-              ))}
-          </select>
+              .map(m => ({ value: m.user_id, label: m.username }))}
+          />
           <Button
             size="sm"
             variant="ghost"
             onPress={() => {
               setEditingGroup(g);
               setEditGroupName(g.name);
-              setEditGroupDesc(g.description ?? "");
             }}
           >
             {isZh ? "编辑" : "Edit"}
@@ -339,8 +332,8 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
           </h1>
           <p className="mt-1 text-sm text-cedar-muted">
             {isZh
-              ? "可视化配置成员模块权限矩阵、数据集目录继承授权与标注/审核人员组。"
-              : "Manage member module switches, inherited dataset folder access, and annotation/review groups."}
+              ? "管理成员的模块和数据集目录权限。可选的人员组用于批量分配工作流步骤。"
+              : "Manage module and folder access. Optional groups let you assign a workflow step to several people at once."}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -364,7 +357,9 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
         </div>
       )}
 
-      <Tabs defaultSelectedKey="matrix">
+      <Tabs selectedKey={section} onSelectionChange={key => {
+        if (key === "matrix" || key === "folders" || key === "groups") setSection(key);
+      }}>
         <Tabs.ListContainer>
           <Tabs.List aria-label="User ACL Sections" className="bg-cedar-surface-muted p-1 rounded-xl">
             <Tabs.Tab id="matrix" className="px-4 py-1.5 text-sm font-medium">
@@ -387,6 +382,7 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
 
         <Tabs.Panel id="matrix" className="pt-4">
           <PaginatedTable
+            navigatorView={section==="matrix" ? "matrix":undefined}
             rows={members}
             rowKey={m => m.user_id}
             columns={memberColumns}
@@ -446,20 +442,16 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <select
-                      className="cedar-select flex-1"
+                    <CedarSelect
+                      ariaLabel={isZh ? "选择工作区成员" : "Select workspace member"}
+                      className="flex-1"
+                      placeholder={isZh ? "选择工作区成员进行授权..." : "Select workspace member to grant..."}
                       value={grantUserId}
-                      onChange={e => setGrantUserId(e.target.value)}
-                    >
-                      <option value="">{isZh ? "选择工作区成员进行授权..." : "Select workspace member to grant..."}</option>
-                      {members
+                      onChange={setGrantUserId}
+                      options={members
                         .filter(m => !selectedFolder.member_user_ids.includes(m.user_id))
-                        .map(m => (
-                          <option key={m.user_id} value={m.user_id}>
-                            {m.username}
-                          </option>
-                        ))}
-                    </select>
+                        .map(m => ({ value: m.user_id, label: m.username }))}
+                    />
                     <Button variant="primary" size="sm" isDisabled={!grantUserId} onPress={() => void handleGrantFolder()}>
                       {isZh ? "授权访问" : "Grant Access"}
                     </Button>
@@ -500,6 +492,7 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
 
         <Tabs.Panel id="groups" className="pt-4">
           <PaginatedTable
+            navigatorView={section==="groups" ? "groups":undefined}
             rows={groups}
             rowKey={g => g.id}
             columns={groupColumns}
@@ -530,18 +523,17 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-cedar-muted">{isZh ? "选择平台用户" : "Select User"}</label>
             {candidateUsers.length > 0 ? (
-              <select
-                className="cedar-select w-full"
+              <CedarSelect
+                ariaLabel={isZh ? "选择平台用户" : "Select User"}
+                className="w-full"
+                placeholder={isZh ? "请选择用户..." : "Choose user..."}
                 value={pickedUserId}
-                onChange={e => setPickedUserId(e.target.value)}
-              >
-                <option value="">{isZh ? "请选择用户..." : "Choose user..."}</option>
-                {candidateUsers.map(u => (
-                  <option key={u.id} value={u.id}>
-                    {u.username} {u.is_active ? "" : "(Disabled)"}
-                  </option>
-                ))}
-              </select>
+                onChange={setPickedUserId}
+                options={candidateUsers.map(u => ({
+                  value: u.id,
+                  label: u.username + (u.is_active ? "" : isZh ? "（已停用）" : " (Disabled)"),
+                }))}
+              />
             ) : (
               <Input
                 value={pickedUserId}
@@ -590,10 +582,6 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
             <label className="text-xs font-semibold text-cedar-muted">{isZh ? "组名称" : "Group Name"}</label>
             <Input value={groupName} onChange={e => setGroupName(e.target.value)} placeholder="e.g. ASR Annotators" className="w-full" />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "描述" : "Description"}</label>
-            <Input value={groupDesc} onChange={e => setGroupDesc(e.target.value)} placeholder={isZh ? "可选说明" : "Optional description"} className="w-full" />
-          </div>
         </div>
       </ModalDialog>
       {/* Edit Group Modal */}
@@ -614,7 +602,6 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
                 if (!editingGroup) return;
                 void updateWorkspaceGroup(workspaceId, editingGroup.id, {
                   name: editGroupName.trim(),
-                  description: editGroupDesc.trim(),
                 }).then(res => {
                   if (!res.ok) {
                     setError(res.error?.message ?? "Failed to update group");
@@ -635,10 +622,6 @@ export function UserAclView({ workspaceId, isPlatformAdmin, locale }: UserAclVie
           <div className="space-y-1">
             <label className="text-xs font-semibold text-cedar-muted">{isZh ? "人员组名称" : "Group Name"}</label>
             <Input value={editGroupName} onChange={e => setEditGroupName(e.target.value)} className="w-full" />
-          </div>
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-cedar-muted">{isZh ? "说明" : "Description"}</label>
-            <Input value={editGroupDesc} onChange={e => setEditGroupDesc(e.target.value)} className="w-full" />
           </div>
         </div>
       </ModalDialog>

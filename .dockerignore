@@ -12,7 +12,7 @@
 !apps/api/
 !apps/api/**/*.py
 !apps/api/services/navigator/catalog.yaml
-!apps/api/services/navigator/guides/*.md
+!apps/api/services/navigator/guides/en.md
 !apps/mcp/
 !apps/mcp/**/*.py
 !apps/cli/

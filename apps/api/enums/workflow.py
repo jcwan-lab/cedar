@@ -1,12 +1,6 @@
 from enum import StrEnum
 
 
-class ProjectRole(StrEnum):
-    PROJECT_ADMIN = "project_admin"
-    ANNOTATOR = "annotator"
-    REVIEWER = "reviewer"
-
-
 class StepKind(StrEnum):
     ANNOTATE = "annotate"
     REVIEW = "review"

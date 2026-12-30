@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 
@@ -14,14 +14,18 @@ export interface CedarSelectProps {
   options: CedarSelectOption[];
   placeholder?: string;
   disabled?: boolean;
+  required?: boolean;
+  name?: string;
   ariaLabel?: string;
   wrapLabels?: boolean;
+  reserveSpaceBelow?: boolean;
   size?: "sm" | "md";
   className?: string;
 }
 
 interface MenuPosition {
-  left: number;
+  left?: number;
+  right?: number;
   minWidth: number;
   maxWidth: number;
   maxHeight: number;
@@ -33,19 +37,18 @@ const GAP_PX = 6;
 const VIEWPORT_PADDING_PX = 12;
 const PREFERRED_MAX_HEIGHT_PX = 260;
 
-/**
- * Custom Portal-based select dropdown that always anchors strictly below
- * (or cleanly above when near the bottom viewport edge) its trigger input,
- * preventing macOS native <select> popups from covering inputs and labels.
- */
+/** Render outside scrolling panels so the menu can flip above its trigger without clipping. */
 export function CedarSelect({
   value,
   onChange,
   options,
   placeholder,
   disabled = false,
+  required,
+  name,
   ariaLabel,
   wrapLabels = false,
+  reserveSpaceBelow = false,
   size = "md",
   className = "",
 }: CedarSelectProps) {
@@ -53,15 +56,16 @@ export function CedarSelect({
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [position, setPosition] = useState<MenuPosition | null>(null);
 
+  const listId = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const allOptions = useMemo<CedarSelectOption[]>(() => {
-    if (!placeholder) return options;
+    if (!placeholder || required) return options;
     const hasEmptyOption = options.some(o => o.value === "");
     if (hasEmptyOption) return options;
     return [{ value: "", label: placeholder }, ...options];
-  }, [options, placeholder]);
+  }, [options, placeholder, required]);
 
   const selectedOption = useMemo(
     () => allOptions.find(opt => opt.value === value) ?? null,
@@ -72,102 +76,122 @@ export function CedarSelect({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const vw = window.innerWidth;
+    const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
-
+    const available = Math.max(0, vw - VIEWPORT_PADDING_PX * 2);
+    const minWidth = Math.min(rect.width, available);
+    const maxWidth = Math.min(Math.max(rect.width, 280), available);
+    const left = Math.max(VIEWPORT_PADDING_PX, Math.min(rect.left, vw - VIEWPORT_PADDING_PX - minWidth));
+    const alignRight = left + maxWidth > vw - VIEWPORT_PADDING_PX;
+    const right = Math.min(vw - left - minWidth, vw - VIEWPORT_PADDING_PX - maxWidth);
     const spaceBelow = vh - rect.bottom - GAP_PX - VIEWPORT_PADDING_PX;
     const spaceAbove = rect.top - GAP_PX - VIEWPORT_PADDING_PX;
     const openAbove = spaceBelow < 160 && spaceAbove > spaceBelow;
+    const space = openAbove ? spaceAbove : spaceBelow;
 
-    const maxWidth = Math.min(Math.max(rect.width, 280), vw - VIEWPORT_PADDING_PX * 2);
-    const left = Math.max(VIEWPORT_PADDING_PX, Math.min(rect.left, vw - VIEWPORT_PADDING_PX - rect.width));
-
-    if (openAbove) {
-      setPosition({
-        left,
-        minWidth: rect.width,
-        maxWidth,
-        bottom: vh - rect.top + GAP_PX,
-        maxHeight: Math.min(PREFERRED_MAX_HEIGHT_PX, Math.max(120, spaceAbove)),
-      });
-    } else {
-      setPosition({
-        left,
-        minWidth: rect.width,
-        maxWidth,
-        top: rect.bottom + GAP_PX,
-        maxHeight: Math.min(PREFERRED_MAX_HEIGHT_PX, Math.max(120, spaceBelow)),
-      });
-    }
+    setPosition({
+      minWidth,
+      maxWidth,
+      ...(alignRight ? { right } : { left }),
+      ...(openAbove ? { bottom: vh - rect.top + GAP_PX } : { top: rect.bottom + GAP_PX }),
+      maxHeight: Math.max(0, Math.min(PREFERRED_MAX_HEIGHT_PX, space)),
+    });
   }, []);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    const trigger = triggerRef.current;
+    if (!open || !trigger) return;
     updatePosition();
+    const resize = new ResizeObserver(updatePosition);
+    resize.observe(trigger);
+    const visibility = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) setOpen(false);
+    });
+    visibility.observe(trigger);
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !trigger.contains(event.target) &&
+        !menuRef.current?.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleScroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(trigger)) updatePosition();
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      resize.disconnect();
+      visibility.disconnect();
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
   }, [open, updatePosition]);
 
   useEffect(() => {
-    if (!open) return;
+    if (disabled) setOpen(false);
+  }, [disabled]);
 
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) {
-        return;
-      }
-      setOpen(false);
+  useLayoutEffect(() => {
+    if (open && !allOptions[highlightedIndex]) {
+      setHighlightedIndex(allOptions.findIndex(option => !option.disabled));
+    }
+  }, [open, allOptions, highlightedIndex]);
+
+  useLayoutEffect(() => {
+    if (open && position) {
+      document.getElementById(listId + "-" + highlightedIndex)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [open, highlightedIndex, listId, position]);
+
+  // Stacked fields can leave room for the portal without moving the active trigger.
+  const reserveSpace = reserveSpaceBelow && open && position?.top !== undefined;
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    const menu = menuRef.current;
+    if (!reserveSpace || !menu || !trigger) return;
+    const sync = () => {
+      trigger.style.marginBottom = `${menu.offsetHeight + GAP_PX}px`;
     };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-
-    const handleReposition = (event: Event) => {
-      if (event.type === "scroll" && menuRef.current?.contains(event.target as Node | null)) {
-        return;
-      }
-      updatePosition();
-    };
-
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("resize", handleReposition);
-    window.addEventListener("scroll", handleReposition, true);
-
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(menu);
     return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("resize", handleReposition);
-      window.removeEventListener("scroll", handleReposition, true);
+      observer.disconnect();
+      trigger.style.removeProperty("margin-bottom");
     };
-  }, [open, updatePosition]);
+  }, [reserveSpace]);
 
   const handleOpenToggle = () => {
     if (disabled) return;
-    setOpen(prev => {
-      const next = !prev;
-      if (next) {
-        const currentIdx = allOptions.findIndex(o => o.value === value && !o.disabled);
-        setHighlightedIndex(currentIdx >= 0 ? currentIdx : 0);
-      }
-      return next;
-    });
+    if (!open) {
+      const selected = allOptions.findIndex(o => o.value === value && !o.disabled);
+      setHighlightedIndex(selected >= 0 ? selected : allOptions.findIndex(o => !o.disabled));
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+    setOpen(!open);
   };
 
   const handleSelect = (option: CedarSelectOption) => {
     if (option.disabled) return;
     onChange(option.value);
     setOpen(false);
-    triggerRef.current?.focus();
+    triggerRef.current?.focus({ preventScroll: true });
   };
 
   const handleTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
-    if (event.key === "ArrowDown") {
+    if (open && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    } else if (open && event.key === "Tab") {
+      setOpen(false);
+    } else if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) {
         handleOpenToggle();
@@ -222,16 +246,22 @@ export function CedarSelect({
         ref={triggerRef}
         type="button"
         role="combobox"
+        value={selectedOption?.value ?? ""}
+        aria-required={required}
         aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && allOptions[highlightedIndex] ? listId + "-" + highlightedIndex : undefined}
         aria-haspopup="listbox"
         aria-label={ariaLabel}
+        title={displayLabel}
         disabled={disabled}
+        onBlur={() => setOpen(false)}
         onClick={handleOpenToggle}
         onKeyDown={handleTriggerKeyDown}
-        className={`inline-flex items-center justify-between gap-2 rounded-xl border bg-white text-left transition-all ${sizeClasses} ${
+        className={`inline-flex min-w-0 items-center justify-between gap-2 rounded-xl border bg-cedar-surface text-left outline-none transition-colors ${sizeClasses} ${
           open
             ? "border-cedar-primary ring-[3px] ring-cedar-primary/15"
-            : "border-cedar-field-border hover:border-cedar-field-border-hover focus:outline-none focus:border-cedar-primary focus:ring-[3px] focus:ring-cedar-primary/15"
+            : "border-cedar-field-border hover:border-cedar-field-border-hover focus:border-cedar-primary focus:ring-[3px] focus:ring-cedar-primary/15"
         } ${disabled ? "cursor-not-allowed bg-cedar-bg text-cedar-subtle opacity-70" : "cursor-pointer"} ${className}`}
       >
         <span className={`${labelClass} ${isPlaceholder ? "text-cedar-subtle" : "text-cedar-ink"}`}>
@@ -242,25 +272,24 @@ export function CedarSelect({
         />
       </button>
 
+      {name && <input type="hidden" name={name} disabled={disabled} value={selectedOption?.value ?? ""} />}
+
       {open &&
         position &&
         createPortal(
           <div
             ref={menuRef}
+            id={listId}
             role="listbox"
-            style={{
-              position: "fixed",
-              left: position.left,
-              top: position.top,
-              bottom: position.bottom,
-              minWidth: position.minWidth,
-              maxWidth: position.maxWidth,
-              maxHeight: position.maxHeight,
-            }}
-            className="z-[100] overflow-y-auto rounded-xl border border-cedar-border bg-white p-1 shadow-[0_12px_32px_rgba(30,27,46,0.14)]"
+            aria-label={ariaLabel}
+            onMouseDown={event => event.preventDefault()}
+            style={{ position: "fixed", ...position }}
+            className="z-[100] w-max overflow-y-auto overscroll-contain rounded-xl border border-cedar-border bg-cedar-surface p-1 shadow-[0_12px_32px_rgba(30,27,46,0.14)]"
           >
             {allOptions.length === 0 ? (
-              <div className="px-3 py-2 text-xs text-cedar-subtle">No options</div>
+              <div className="px-3 py-2 text-xs text-cedar-subtle">
+                {document.documentElement.lang.startsWith("zh") ? "暂无可选项" : "No options"}
+              </div>
             ) : (
               allOptions.map((opt, idx) => {
                 const isSelected = opt.value === value;
@@ -270,21 +299,24 @@ export function CedarSelect({
                     key={`${opt.value}-${idx}`}
                     type="button"
                     role="option"
+                    id={listId + "-" + idx}
+                    value={opt.value}
+                    tabIndex={-1}
                     aria-selected={isSelected}
                     disabled={opt.disabled}
-                    onMouseEnter={() => setHighlightedIndex(idx)}
+                    onMouseMove={() => !opt.disabled && setHighlightedIndex(idx)}
                     onClick={() => handleSelect(opt)}
                     className={`flex w-full items-center justify-between gap-2 rounded-lg text-left transition-colors ${optionSizeClasses} ${
                       opt.disabled
-                        ? "cursor-not-allowed text-[#a5a1ba]"
+                        ? "cursor-not-allowed text-cedar-subtle"
                         : isSelected
-                          ? "bg-cedar-primary-soft font-medium text-[#4338ca]"
+                          ? "bg-cedar-primary-soft font-medium text-cedar-primary-hover"
                           : isHighlighted
                             ? "bg-cedar-surface-muted text-cedar-ink"
                             : "text-cedar-ink hover:bg-cedar-surface-muted"
                     }`}
                   >
-                    <span className={labelClass}>{opt.label}</span>
+                    <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{opt.label}</span>
                     {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-cedar-primary-hover" />}
                   </button>
                 );

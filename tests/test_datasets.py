@@ -166,16 +166,6 @@ def _setup_batch_with_review(
     batch_name: str,
 ) -> dict[str, str]:
     proj = client.post(f"/api/workspaces/{ws_id}/projects", json={"name": f"Proj-{batch_name}"}, headers=headers).json()
-    client.post(
-        f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/members",
-        json={"user_id": admin_id, "role": "annotator"},
-        headers=headers,
-    )
-    client.post(
-        f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/members",
-        json={"user_id": admin_id, "role": "reviewer"},
-        headers=headers,
-    )
     batch = client.post(
         f"/api/workspaces/{ws_id}/projects/{proj['id']}/batches",
         json={"name": batch_name, "template_version_id": template_version_id},
@@ -185,8 +175,8 @@ def _setup_batch_with_review(
         f"/api/workspaces/{ws_id}/batches/{batch['id']}/steps",
         json={
             "steps": [
-                {"name": "Annotate", "kind": "annotate", "allowed_role": "annotator"},
-                {"name": "Review", "kind": "review", "allowed_role": "reviewer", "allow_self_review": True},
+                {"name": "Annotate", "kind": "annotate", "assigned_user_ids": [admin_id]},
+                {"name": "Review", "kind": "review", "assigned_user_ids": [admin_id], "allow_self_review": True},
             ]
         },
         headers=headers,

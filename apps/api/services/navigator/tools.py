@@ -1,6 +1,5 @@
 """Local, read-only routing. A stored list retains its original order and attempt IDs."""
 
-import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -30,7 +29,7 @@ from apps.api.schemas.navigator import (
     Ask,
     EvaluationRef,
     Evidence,
-    Language,
+    Feature,
     Memory,
     PublicInputs,
     Resource,
@@ -43,10 +42,9 @@ from apps.api.services.agent_tools.reports import compare_runs, summarize_report
 from apps.api.services.datasets.folders import get_accessible_folder_ids
 from apps.api.services.evaluation.pipeline import build_pipeline_snapshot
 from apps.api.services.evaluation.reports import load_authorized_run, select_attempt
-from apps.api.services.navigator import resources
-from apps.api.services.navigator.catalog import get_feature_guide, search_features
+from apps.api.services.navigator import resources, view_access
+from apps.api.services.navigator.catalog import get_feature_guide
 from apps.api.services.navigator.context import LocalHistory
-from apps.api.services.navigator.registry import TOOLS
 from apps.api.services.navigator.scope import Scope, missing
 
 
@@ -58,6 +56,15 @@ class Result:
     available: bool = True
 
 
+def guide_reference(guide: Feature, zh: bool) -> Result:
+    """Explicit button and list selections never call an external translator."""
+    return Result(
+        f"请展开下方的「{guide.title}」英文指南。" if zh else guide.guide,
+        Evidence(features=[guide], concise=True),
+        "get_feature_guide",
+    )
+
+
 @dataclass(frozen=True)
 class AccessIndex:
     """Rebuild for each read. Never trust the visibility recorded at write time."""
@@ -66,10 +73,10 @@ class AccessIndex:
     attempts: dict[UUID, UUID]
 
     def allows(self, scope: Scope, evidence: Evidence) -> bool:
-        if (
-            evidence.page
-            and evidence.page.version_id
-            and not resources.version_visible(scope, evidence.page.version_id)
+        if evidence.page and not view_access.allowed(scope, evidence.page, replay=True):
+            return False
+        if evidence.folder_ids and not set(evidence.folder_ids).issubset(
+            get_accessible_folder_ids(scope.db, scope.workspace_id, scope.user_id)
         ):
             return False
         if not scope.allowed.issuperset(evidence.requires) or not resources.authorized(
@@ -77,10 +84,10 @@ class AccessIndex:
         ):
             return False
         if any(
-            get_feature_guide(
-                scope.allowed, "zh-CN" if "/zh-CN#" in card.source else "en", card.id
+            card not in (
+                get_feature_guide(scope.allowed, "en", card.id),
+                get_feature_guide(scope.allowed, "zh-CN", card.id),
             )
-            != card
             for card in evidence.features
         ):
             return False
@@ -294,39 +301,6 @@ type Aspect = Literal[
 ]
 
 
-def offline_diagnosis(
-    scope: Scope, ref: EvaluationRef, question: str, zh: bool, preferences: list[Memory]
-) -> Result:
-    """Only offline requests infer an aspect from words."""
-    aspect: Aspect
-    if re.search("配置|参数|inputs|settings|configuration|runner", question):
-        aspect = "settings"
-    elif re.search(
-        "什么模型|哪个模型|模型名|用的模型|which model|what model", question
-    ):
-        aspect = "model"
-    elif re.search("数据集|哪版数据|dataset|which version|血缘|lineage", question):
-        aspect = "lineage" if re.search("血缘|lineage", question) else "dataset"
-    elif re.search("流水线|节点状态|pipeline|node status", question):
-        aspect = "pipeline"
-    elif re.search(
-        "指标|得分|结果怎么样|wer|cer|accuracy|metrics|scores?", question
-    ) and not re.search("为什么|why|missing|失败", question):
-        aspect = "metrics"
-    else:
-        aspect = "attempt"
-    metric = re.search(r"(?<![a-z])(wer|cer|accuracy)(?![a-z])", question)
-    return diagnose(
-        scope,
-        ref,
-        zh,
-        preferences,
-        aspect=aspect,
-        metric_keys=(metric[1],) if metric else (),
-        refresh=bool(re.search("当前|现在|current|now", question)),
-    )
-
-
 def diagnose(
     scope: Scope,
     ref: EvaluationRef,
@@ -522,18 +496,16 @@ def diagnose(
             summary.metrics,
             key=lambda m: order.get(m.metric_key.casefold(), len(order)),
         )
-        shown = {m.metric_key.casefold() for m in ordered[:5]}
+        shown = {m.metric_key.casefold() for m in ordered}
         parts = [
             f"{key.upper()} " + ("暂无数据" if zh else "unavailable")
             for key in requested
             if key not in shown
         ]
-        parts.extend(
-            f"{m.metric_key} {m.value:g} {m.unit}".strip() for m in ordered[:5]
-        )
+        parts.extend(f"{m.metric_key} {m.value:g} {m.unit}".strip() for m in ordered)
         if summary.coverage is not None:
             parts.append(("覆盖率 " if zh else "Coverage ") + f"{summary.coverage:.1%}")
-        if summary.metrics_truncated or len(ordered) > 5:
+        if summary.metrics_truncated:
             parts.append("仅显示部分指标" if zh else "Partial metric list")
         text = " · ".join(parts) or (
             "该执行暂无可用指标。" if zh else "No metrics available for this attempt."
@@ -622,10 +594,15 @@ def compare(
             available=False,
         )
     if not pair.comparable:
+        explanation = (
+            "这两次执行不满足对比条件。" if zh else "These attempts are not comparable."
+        )
+        if "missing metrics or valid samples" in pair.differences:
+            explanation += (
+                "缺少指标或有效样本。" if zh else " Missing metrics or valid samples."
+            )
         return Result(
-            "这两次执行不满足对比条件。"
-            if zh
-            else "These attempts are not comparable.",
+            explanation,
             evidence,
             "compare_runs",
             available=False,
@@ -635,7 +612,7 @@ def compare(
         pair.metrics, key=lambda m: order.get(m.metric_key.casefold(), len(order))
     )
     changes = " · ".join(
-        f"{m.metric_key} {m.delta:+g} {m.unit} ({m.direction})" for m in metrics[:5]
+        f"{m.metric_key} {m.delta:+g} {m.unit} ({m.direction})" for m in metrics
     )
     if not changes:
         return Result(
@@ -644,7 +621,7 @@ def compare(
             "compare_runs",
             available=False,
         )
-    missing_keys = order.keys() - {m.metric_key.casefold() for m in metrics[:5]}
+    missing_keys = order.keys() - {m.metric_key.casefold() for m in metrics}
     if missing_keys:
         changes += (
             " · "
@@ -657,14 +634,6 @@ def compare(
         "compare_runs",
         available=not missing_keys,
     )
-
-
-def ordinal_number(value: str) -> int:
-    if value.isdecimal():
-        return int(value)
-    if value in ("first", "second", "third"):
-        return ("first", "second", "third").index(value) + 1
-    return "一二三四五六七八九十".index(value) + 1
 
 
 def choice_source(scope: Scope, cid: UUID, ask: Ask) -> Evidence:
@@ -686,7 +655,7 @@ def choice_source(scope: Scope, cid: UUID, ask: Ask) -> Evidence:
     if (ask.next_page and (not source.more or not source.search)) or (
         ask.position
         and ask.position
-        > max(len(source.evaluations), len(source.features), len(source.resources))
+        > len(source.evaluations or source.features or source.resources)
     ):
         raise CedarError(422, "navigator.selection", "Invalid selection")
     return source
@@ -714,25 +683,6 @@ def resource_result(scope: Scope, query: Search, zh: bool) -> Result:
         if guide:
             found.features = [guide]
     return Result(text, found, names[query.kind])
-
-
-def respond(
-    scope: Scope, conversation_id: UUID, ask: Ask, preferences: list[Memory]
-) -> Result:
-    result = resolve(scope, conversation_id, ask, preferences)
-    if result.tool != "resolve_reference":
-        TOOLS[result.tool].validate(scope.allowed, result.evidence)
-    seen = set(result.evidence.memory_ids)
-    for pref in preferences:
-        if result.evidence.features:
-            if pref.key in (Preference.NAVIGATION, Preference.FORMAT) and not re.search(
-                "步骤|详细|steps|details", ask.text, re.I
-            ):
-                seen.add(pref.id)
-                if pref.value in ("direct", "brief"):
-                    result.evidence.concise = True
-    result.evidence.memory_ids = sorted(seen)
-    return result
 
 
 def version_details(scope: Scope, version_id: UUID, zh: bool) -> Result:
@@ -796,12 +746,11 @@ def select_choice(
                 return diagnose(
                     scope, source.evaluations[index], zh, preferences, aspect=aspect
                 )
-            return offline_diagnosis(
-                scope,
-                source.evaluations[index],
-                source.pending or "",
-                zh,
-                preferences,
+            # Older choices carry free text, not a validated aspect.
+            return Result(
+                "请重新提问。" if zh else "Please ask again.",
+                Evidence(decision="AMBIGUOUS"),
+                "resolve_reference",
             )
         if source.features:
             guide = get_feature_guide(
@@ -809,7 +758,18 @@ def select_choice(
             )
             if not guide:
                 raise missing()
-            return Result(guide.guide, Evidence(features=[guide]), "get_feature_guide")
+            return guide_reference(guide, zh)
+        if source.resources and source.pending:
+            from apps.api.services.navigator import business
+            from apps.api.services.navigator.discovery import PROJECT_READS
+
+            if (
+                source.pending in PROJECT_READS
+                and source.resources[index].kind == "project"
+            ):
+                return business.read(
+                    scope, ask, source.pending, previous=source.resources[index].id
+                )
         if source.resources and source.search:
             return Result(
                 "请核对目标。" if zh else "Review the target.",
@@ -817,183 +777,3 @@ def select_choice(
                 "resolve_reference",
             )
     raise missing()
-
-
-def resolve(
-    scope: Scope, conversation_id: UUID, ask: Ask, preferences: list[Memory]
-) -> Result:
-    question = ask.text.casefold()
-    language: Language = ask.language
-    used: list[UUID] = []
-    zh = language == "zh-CN"
-    page = ask.page.page if ask.page else None
-    if page and page not in scope.allowed:
-        raise missing()
-    if (
-        ask.page
-        and ask.page.version_id
-        and re.search(
-            r"当前版本|这个版本|这版|本版本|this version|current version", question
-        )
-    ):
-        return version_details(scope, ask.page.version_id, zh)
-    query = resources.parse_search(question)
-    if query and (query.kind != "datasets" or Destination.DATASETS in scope.allowed):
-        return resource_result(scope, query, zh)
-    if re.search("还是昨天|same as yesterday", question):
-        raw = scope.db.scalar(
-            select(MessageRow.evidence)
-            .where(
-                MessageRow.conversation_id == conversation_id,
-                MessageRow.role == "assistant",
-                MessageRow.evidence["ordered"].as_boolean().is_(True),
-            )
-            .order_by(MessageRow.sequence.desc())
-            .limit(1)
-        )
-        if raw:
-            old = Evidence.model_validate(raw)
-            if old.search and old.search.start and visible(scope, old):
-                return list_tasks(scope, zh, old.search)
-    if re.search("这两个|these two", question):
-        pair_refs = previous(scope, conversation_id, ordered=False)
-        if len(pair_refs) == 2:
-            return compare(scope, pair_refs, zh)
-        return Result(
-            "请指定要对比的两项。" if zh else "Choose two items to compare.",
-            Evidence(),
-            "resolve_reference",
-        )
-    selected = None
-    if ask.page and ask.page.task_id:
-        selected = evaluation_ref(
-            scope, ask.page.task_id, ask.page.attempt_id, latest=False
-        )
-    ordinals = re.findall(
-        r"第\s*([一二三四五六七八九十]|\d+)\s*[个条项]|\b(first|second|third)\b(?!\s+attempt)",
-        question.replace("newest first", "").replace("oldest first", ""),
-    )
-    ordinal = bool(ordinals)
-    if ordinal:
-        positions = [ordinal_number(cn or en) for cn, en in ordinals]
-        if len(positions) == 2 and re.search(
-            "不是.*(而是|是)|改成|instead of|correction", question
-        ):
-            positions = [positions[0] if "instead of" in question else positions[-1]]
-        pos = positions[0]
-        refs = previous(scope, conversation_id, ordered=True)
-        if (
-            len(positions) == 2
-            and positions[0] != positions[1]
-            and all(1 <= n <= len(refs) for n in positions)
-            and re.search("比较|对比|compare", question)
-        ):
-            result = compare(scope, [refs[n - 1] for n in positions], zh)
-            result.evidence.memory_ids.extend(used)
-            return result
-        if len(positions) != 1 or not 1 <= pos <= len(refs):
-            return Result(
-                "请先指定列表中的有效条目。"
-                if zh
-                else "Which item in the list do you mean?",
-                Evidence(),
-                "resolve_reference",
-            )
-        target = refs[pos - 1]
-        if (
-            selected
-            and (selected.task_id, selected.attempt_id)
-            != (target.task_id, target.attempt_id)
-            and not re.search("刚才|原来|列表|previous|list", question)
-        ):
-            return Result(
-                "当前页面和列表指向不同执行，请选择。"
-                if zh
-                else "Page and list refer to different attempts. Choose one.",
-                Evidence(evaluations=[selected, target], pending=question),
-                "resolve_reference",
-            )
-        selected = target
-    specific = re.search(
-        r"第\s*([一二三四五六七八九十]|\d+)\s*次|\b(first|second|third)\s+attempt",
-        question,
-    )
-    if (
-        not ordinal
-        and Destination.EVALUATIONS in scope.allowed
-        and re.search(
-            r"评估|evaluation|\bruns?\b|失败.*任务|任务.*失败|还是昨天", question
-        )
-        and re.search("昨天|昨日|yesterday|失败的评估|failed evaluations", question)
-        and not re.search("异步|后台|标注", question)
-    ):
-        filters = evaluation_search(
-            ask.timezone,
-            utcnow(),
-            yesterday=bool(re.search("昨天|昨日|yesterday", question)),
-            failed=bool(re.search("失败|fail", question)),
-        )
-        result = list_tasks(scope, zh, filters)
-    elif (
-        ordinal
-        or specific
-        or re.search(
-            "配置|参数|inputs|settings|configuration|runner|流水线|节点状态|pipeline|node status|血缘|lineage|指标|得分|结果怎么样|wer|cer|accuracy|metrics|scores?|出分|失败|预测|什么模型|哪个模型|哪版数据|用的|why|prediction|which model|what model|which dataset",
-            question,
-        )
-    ):
-        if re.search("刚才|之前|重试前|previous|earlier", question) and not ordinal:
-            past = previous(scope, conversation_id, ordered=False)
-            if len(past) == 1 and (not selected or selected.task_id == past[0].task_id):
-                selected = past[0]
-        if not selected:
-            refs = previous(scope, conversation_id, ordered=False)
-            if len(refs) == 1:
-                selected = refs[0]
-        if selected and specific:
-            num = ordinal_number(specific[1] or specific[2])
-            attempt_id = (
-                scope.db.scalar(
-                    select(WorkflowAttempt.id).where(
-                        WorkflowAttempt.task_id == selected.task_id,
-                        WorkflowAttempt.workspace_id == scope.workspace_id,
-                        WorkflowAttempt.attempt_number == num,
-                    )
-                )
-                if num <= 2147483647
-                else None
-            )
-            if not attempt_id:
-                return Result(
-                    "未找到指定执行。" if zh else "Attempt unavailable.",
-                    Evidence(),
-                    "get_evaluation_context",
-                )
-            selected = evaluation_ref(scope, selected.task_id, attempt_id, latest=False)
-        if selected:
-            result = offline_diagnosis(scope, selected, question, zh, preferences)
-        else:
-            result = guides(scope, ask, language, page)
-    else:
-        result = guides(scope, ask, language, page)
-    result.evidence.memory_ids.extend(used)
-    return result
-
-
-def guides(
-    scope: Scope, ask: Ask, language: Language, page: Destination | None
-) -> Result:
-    cards = search_features(scope.allowed, language, ask.text, page)
-    if len({card.destination for card in cards}) > 1:
-        label = (
-            "你想去哪个模块？" if language == "zh-CN" else "Which module do you mean?"
-        )
-    elif cards:
-        label = "可以从这里开始。" if language == "zh-CN" else "Start here."
-    else:
-        label = (
-            "请补充功能名称或要查看的评估任务。"
-            if language == "zh-CN"
-            else "Which feature or evaluation task do you mean?"
-        )
-    return Result(label, Evidence(features=cards), "search_features")

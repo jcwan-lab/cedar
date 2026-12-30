@@ -34,10 +34,32 @@ def test_guides_and_visibility() -> None:
     for language in ("zh-CN", "en"):
         docs = documents(language)
         assert len(docs) >= 30
+        assert all(d.purpose.isascii() and d.purpose.strip() for d in docs)
+        assert "account" in next(d.purpose for d in docs if d.feature.id == "acl.members")
         assert {doc.feature.destination for doc in docs} == set(Destination)
         assert not search_features({Destination.TASKS}, language, "算 WER")
         assert not search_features(set(Destination), language, "帮我买车")
         assert search_features(set(Destination), language, "算 WER")[0].id == "evaluations.create"
+
+
+def test_legacy_history_only_refreshes_authorized_cards() -> None:
+    from apps.api.services.navigator.catalog import VERSION, get_feature_guide, history_feature
+
+    allowed = {Destination.PROJECTS}
+    card = get_feature_guide(allowed, "zh-CN", "projects.create")
+    assert card
+    old = card.model_copy(update={
+        "guide": "旧指南", "source": f"{VERSION}/zh-CN#{card.id}", "related": card.related[:1],
+    })
+    assert history_feature(allowed, old) == card
+    assert old.guide == "旧指南"
+    assert history_feature(set(), old) is old
+    for change in (
+        {"id": "projects.home"}, {"title": "其他项目"}, {"related": ["acl.members"]},
+        {"destination": Destination.TASKS}, {"source": "previous/zh-CN#projects.create"},
+    ):
+        invalid = old.model_copy(update=change)
+        assert history_feature(allowed, invalid) is invalid
 
 
 def test_corrupt_catalog(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -70,9 +92,9 @@ def test_packaged_guides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     from zipfile import ZipFile
 
     from apps.api.services.navigator import catalog
-    from apps.api.services.navigator.registry import MODEL_TOOLS, TOOLS
+    from apps.api.services.navigator.registry import TOOLS
 
-    assert len(TOOLS) == 26 and set(MODEL_TOOLS) == {"get_feature_guide"}
+    assert len(TOOLS) == 102 and TOOLS["get_feature_guide"].model_access == "call"
     root = Path(__file__).resolve().parents[1]
     rules = (root / ".dockerignore").read_text().splitlines()
     archive = tmp_path / "guides.zip"
@@ -86,6 +108,10 @@ def test_packaged_guides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(catalog, "ROOT", tmp_path / "unpacked")
     documents.cache_clear()
     try:
-        assert len(documents("zh-CN")) == len(documents("en")) == 31
+        assert [path.name for path in (catalog.ROOT / "guides").iterdir()] == ["en.md"]
+        assert len(documents("zh-CN")) == len(documents("en")) == 66
+        for zh, en in zip(documents("zh-CN"), documents("en"), strict=True):
+            assert zh.feature.guide == en.feature.guide
+            assert zh.feature.source == en.feature.source == f"{catalog.VERSION}/en#{en.feature.id}"
     finally:
         documents.cache_clear()

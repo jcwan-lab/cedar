@@ -116,6 +116,8 @@ def get_project_overview(db: Session, *, workspace_id: UUID, project_id: UUID) -
         steps_by_batch[s.batch_id].append(
             BatchStepBrief(
                 id=s.id,
+                assigned_user_ids=s.assigned_user_ids,
+                assigned_group_ids=s.assigned_group_ids,
                 name=s.name,
                 kind=s.kind,
                 step_order=s.step_order,
@@ -183,6 +185,8 @@ def get_project_overview(db: Session, *, workspace_id: UUID, project_id: UUID) -
         batch_rows.append(
             ProjectBatchProgressResponse(
                 batch_id=b.id,
+                reviewer_user_ids=b.reviewer_user_ids,
+                reviewer_group_ids=b.reviewer_group_ids,
                 batch_name=b.name,
                 template_version_id=b.template_version_id,
                 template_id=tpl_id,

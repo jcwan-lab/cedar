@@ -41,7 +41,7 @@ case "${1-}" in
         exec "$runner" --kill-others --names "${services[*]}" "${commands[@]}"
         ;;
     api)
-        run_backend uvicorn apps.api.main:app --host 127.0.0.1 --port 8000 --reload \
+        run_backend uvicorn dev.navigator_api:application --factory --timeout-graceful-shutdown 5 --host 127.0.0.1 --port 8000 --reload \
             --reload-dir apps/api --reload-dir apps/mcp --reload-dir packages
         ;;
     web)

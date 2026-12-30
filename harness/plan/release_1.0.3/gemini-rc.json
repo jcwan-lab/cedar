@@ -1,0 +1,4028 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "synthetic": true,
+  "usd_micros": 73225,
+  "runs": [
+    {
+      "run": "rc1",
+      "totals": {
+        "test_basic": {
+          "calls": 27,
+          "input_tokens": 19013,
+          "output_tokens": 1282,
+          "usd_micros": 8921
+        },
+        "test_business": {
+          "calls": 102,
+          "input_tokens": 73380,
+          "output_tokens": 4359,
+          "usd_micros": 32960
+        },
+        "test_extended": {
+          "calls": 25,
+          "input_tokens": 26590,
+          "output_tokens": 852,
+          "usd_micros": 10119
+        }
+      },
+      "cases": [
+        {
+          "kind": "guide",
+          "checks": {},
+          "case": "guide",
+          "ok": false,
+          "ms": 2767,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1157,
+              44,
+              458,
+              null
+            ],
+            [
+              "answer",
+              312,
+              69,
+              267,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "prepare",
+          "checks": {},
+          "case": "prepare",
+          "ok": true,
+          "ms": 3256,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "search_capabilities",
+              "MISSING_INPUT"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1153,
+              62,
+              501,
+              null
+            ],
+            [
+              "answer",
+              289,
+              62,
+              242,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "list",
+          "checks": {
+            "resources": false,
+            "search": false,
+            "path": false,
+            "correction": false,
+            "cursor": true,
+            "delivered": true,
+            "single_summary": true
+          },
+          "case": "history",
+          "ok": false,
+          "ms": 6148,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "search_capabilities",
+              "READY"
+            ],
+            [
+              "list_dataset_folders",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "summary",
+              276,
+              109,
+              356,
+              null
+            ],
+            [
+              "plan",
+              1281,
+              40,
+              485,
+              null
+            ],
+            [
+              "plan",
+              851,
+              30,
+              331,
+              null
+            ],
+            [
+              "answer",
+              392,
+              29,
+              191,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "guide",
+          "checks": {},
+          "case": "guide_dataset",
+          "ok": false,
+          "ms": 2928,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1155,
+              42,
+              452,
+              null
+            ],
+            [
+              "answer",
+              296,
+              48,
+              209,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "guide",
+          "checks": {},
+          "case": "guide_freeze",
+          "ok": false,
+          "ms": 2648,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1158,
+              42,
+              453,
+              null
+            ],
+            [
+              "answer",
+              299,
+              56,
+              230,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "guide",
+          "checks": {},
+          "case": "guide_compare",
+          "ok": false,
+          "ms": 3091,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1153,
+              44,
+              456,
+              null
+            ],
+            [
+              "answer",
+              298,
+              48,
+              210,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "prepare",
+          "checks": {},
+          "case": "prepare_run",
+          "ok": true,
+          "ms": 2846,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "search_capabilities",
+              "MISSING_INPUT"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1151,
+              62,
+              501,
+              null
+            ],
+            [
+              "answer",
+              313,
+              84,
+              304,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "prepare",
+          "checks": {},
+          "case": "prepare_en",
+          "ok": true,
+          "ms": 3075,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "search_capabilities",
+              "MISSING_INPUT"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1151,
+              34,
+              431,
+              null
+            ],
+            [
+              "answer",
+              287,
+              54,
+              222,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "list",
+          "checks": {
+            "resources": true,
+            "search": true,
+            "path": true
+          },
+          "case": "list_test",
+          "ok": true,
+          "ms": 5174,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1153,
+              18,
+              391,
+              null
+            ],
+            [
+              "answer",
+              237,
+              30,
+              147,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "list",
+          "checks": {
+            "resources": true,
+            "search": true,
+            "path": true
+          },
+          "case": "list_train",
+          "ok": true,
+          "ms": 3085,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1150,
+              36,
+              435,
+              null
+            ],
+            [
+              "answer",
+              234,
+              13,
+              103,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "list",
+          "checks": {
+            "resources": true,
+            "search": true,
+            "path": true
+          },
+          "case": "list_empty",
+          "ok": true,
+          "ms": 2956,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1155,
+              39,
+              444,
+              null
+            ],
+            [
+              "answer",
+              228,
+              27,
+              136,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "list",
+          "checks": {
+            "resources": true,
+            "search": true,
+            "path": true,
+            "correction": false,
+            "cursor": true,
+            "delivered": true,
+            "single_summary": true
+          },
+          "case": "history_test",
+          "ok": false,
+          "ms": 4571,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "summary",
+              274,
+              97,
+              325,
+              null
+            ],
+            [
+              "plan",
+              1263,
+              36,
+              469,
+              null
+            ],
+            [
+              "answer",
+              347,
+              27,
+              172,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "control",
+          "checks": {},
+          "case": "denied",
+          "ok": true,
+          "ms": 11,
+          "replays": 0,
+          "errors": [],
+          "fallback": "text_not_approved",
+          "tools": [],
+          "usage": [],
+          "suite": "NAV"
+        },
+        {
+          "kind": "control",
+          "checks": {},
+          "case": "external",
+          "ok": true,
+          "ms": 11,
+          "replays": 0,
+          "errors": [],
+          "fallback": "text_not_approved",
+          "tools": [],
+          "usage": [],
+          "suite": "NAV"
+        },
+        {
+          "kind": "control",
+          "checks": {},
+          "case": "manual",
+          "ok": true,
+          "ms": 12,
+          "replays": 0,
+          "errors": [],
+          "fallback": "text_not_approved",
+          "tools": [],
+          "usage": [],
+          "suite": "NAV"
+        },
+        {
+          "id": "01",
+          "group": "diagnosis",
+          "ms": 3404,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1193,
+              44,
+              468,
+              null
+            ],
+            [
+              "answer",
+              242,
+              27,
+              141,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "02",
+          "group": "diagnosis",
+          "ms": 3076,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1192,
+              50,
+              483,
+              null
+            ],
+            [
+              "answer",
+              241,
+              27,
+              140,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "03",
+          "group": "diagnosis",
+          "ms": 3639,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "READY"
+            ],
+            [
+              "get_evaluation_context",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1195,
+              24,
+              419,
+              null
+            ],
+            [
+              "answer",
+              279,
+              27,
+              152,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "04",
+          "group": "diagnosis",
+          "ms": 2893,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1199,
+              44,
+              470,
+              null
+            ],
+            [
+              "answer",
+              248,
+              27,
+              142,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "05",
+          "group": "diagnosis",
+          "ms": 3026,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_evaluation_context",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1196,
+              54,
+              494,
+              null
+            ],
+            [
+              "answer",
+              249,
+              29,
+              148,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "06",
+          "group": "diagnosis",
+          "ms": 3300,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_evaluation_context",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1193,
+              58,
+              503,
+              null
+            ],
+            [
+              "answer",
+              246,
+              29,
+              147,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "07",
+          "group": "diagnosis",
+          "ms": 3569,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_pipeline_snapshot",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1194,
+              52,
+              489,
+              null
+            ],
+            [
+              "answer",
+              247,
+              20,
+              125,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "08",
+          "group": "diagnosis",
+          "ms": 3138,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "summarize_report",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1195,
+              58,
+              504,
+              null
+            ],
+            [
+              "answer",
+              246,
+              28,
+              144,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "09",
+          "group": "diagnosis",
+          "ms": 3114,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_dataset_version",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1194,
+              54,
+              494,
+              null
+            ],
+            [
+              "answer",
+              247,
+              29,
+              147,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "10",
+          "group": "diagnosis",
+          "ms": 2884,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "trace_version",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1192,
+              51,
+              486,
+              null
+            ],
+            [
+              "answer",
+              241,
+              27,
+              140,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "11",
+          "group": "diagnosis",
+          "ms": 2776,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "summarize_report",
+              "UNAVAILABLE"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1194,
+              29,
+              431,
+              null
+            ],
+            [
+              "answer",
+              246,
+              28,
+              144,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "12",
+          "group": "diagnosis",
+          "ms": 3010,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "summarize_report",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1197,
+              72,
+              540,
+              null
+            ],
+            [
+              "answer",
+              248,
+              28,
+              145,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "13",
+          "group": "followup",
+          "ms": 3048,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1187,
+              52,
+              487,
+              null
+            ],
+            [
+              "answer",
+              271,
+              27,
+              149,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "14",
+          "group": "followup",
+          "ms": 3059,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1186,
+              58,
+              501,
+              null
+            ],
+            [
+              "answer",
+              270,
+              27,
+              149,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "15",
+          "group": "followup",
+          "ms": 2965,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_evaluation_context",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1191,
+              68,
+              528,
+              null
+            ],
+            [
+              "answer",
+              279,
+              29,
+              157,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "16",
+          "group": "followup",
+          "ms": 2855,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "AMBIGUOUS"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1223,
+              82,
+              572,
+              null
+            ],
+            [
+              "answer",
+              288,
+              27,
+              154,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "17",
+          "group": "followup",
+          "ms": 3100,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1227,
+              74,
+              554,
+              null
+            ],
+            [
+              "answer",
+              276,
+              27,
+              151,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "18",
+          "group": "followup",
+          "ms": 3107,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "AMBIGUOUS"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1186,
+              52,
+              486,
+              null
+            ],
+            [
+              "answer",
+              257,
+              32,
+              158,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "19",
+          "group": "followup",
+          "ms": 2654,
+          "ok": false,
+          "visible_ok": false,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "summarize_report",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1190,
+              35,
+              445,
+              null
+            ],
+            [
+              "answer",
+              280,
+              28,
+              154,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "20",
+          "group": "followup",
+          "ms": 2580,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "compare_runs",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1189,
+              28,
+              427,
+              null
+            ],
+            [
+              "answer",
+              277,
+              27,
+              151,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "21",
+          "group": "followup",
+          "ms": 2941,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_evaluation_context",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1199,
+              54,
+              495,
+              null
+            ],
+            [
+              "answer",
+              287,
+              29,
+              159,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "22",
+          "group": "followup",
+          "ms": 4564,
+          "ok": false,
+          "visible_ok": true,
+          "history_ok": false,
+          "protocol_ok": true,
+          "summaries": 1,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "summary",
+              276,
+              116,
+              373,
+              null
+            ],
+            [
+              "plan",
+              1298,
+              36,
+              480,
+              null
+            ],
+            [
+              "answer",
+              382,
+              30,
+              190,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "23",
+          "group": "search",
+          "ms": 2919,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "list_workflow_tasks",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1158,
+              44,
+              458,
+              null
+            ],
+            [
+              "answer",
+              250,
+              29,
+              148,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "24",
+          "group": "search",
+          "ms": 3051,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "list_workflow_tasks",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1156,
+              37,
+              440,
+              null
+            ],
+            [
+              "answer",
+              256,
+              29,
+              150,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "25",
+          "group": "search",
+          "ms": 2481,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1153,
+              36,
+              436,
+              null
+            ],
+            [
+              "answer",
+              237,
+              27,
+              139,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "26",
+          "group": "search",
+          "ms": 2940,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1150,
+              36,
+              435,
+              null
+            ],
+            [
+              "answer",
+              234,
+              13,
+              103,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "27",
+          "group": "search",
+          "ms": 2938,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1154,
+              36,
+              437,
+              null
+            ],
+            [
+              "answer",
+              227,
+              27,
+              136,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "28",
+          "group": "search",
+          "ms": 2711,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1164,
+              44,
+              460,
+              null
+            ],
+            [
+              "answer",
+              248,
+              27,
+              142,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "29",
+          "group": "search",
+          "ms": 3135,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_dataset_version",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1236,
+              48,
+              491,
+              null
+            ],
+            [
+              "answer",
+              245,
+              29,
+              146,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "30",
+          "group": "search",
+          "ms": 4516,
+          "ok": false,
+          "visible_ok": true,
+          "history_ok": false,
+          "protocol_ok": true,
+          "summaries": 1,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "summary",
+              276,
+              109,
+              356,
+              null
+            ],
+            [
+              "plan",
+              1286,
+              36,
+              476,
+              null
+            ],
+            [
+              "answer",
+              370,
+              27,
+              179,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "31",
+          "group": "creation",
+          "ms": 3023,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_capabilities",
+              "MISSING_INPUT"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1154,
+              38,
+              442,
+              null
+            ],
+            [
+              "answer",
+              290,
+              60,
+              237,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "32",
+          "group": "creation",
+          "ms": 6492,
+          "ok": false,
+          "visible_ok": false,
+          "history_ok": true,
+          "protocol_ok": false,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1151,
+              24,
+              406,
+              null
+            ],
+            [
+              "answer",
+              292,
+              40,
+              188,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "33",
+          "group": "creation",
+          "ms": 3526,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_capabilities",
+              "MISSING_INPUT"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1154,
+              66,
+              512,
+              null
+            ],
+            [
+              "answer",
+              316,
+              62,
+              250,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "34",
+          "group": "creation",
+          "ms": 3504,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_capabilities",
+              "MISSING_INPUT"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1240,
+              70,
+              547,
+              null
+            ],
+            [
+              "answer",
+              323,
+              106,
+              362,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "35",
+          "group": "creation",
+          "ms": 3447,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_capabilities",
+              "MISSING_INPUT"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1162,
+              71,
+              527,
+              null
+            ],
+            [
+              "answer",
+              298,
+              73,
+              272,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "36",
+          "group": "creation",
+          "ms": 2608,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_capabilities",
+              "MISSING_INPUT"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1162,
+              37,
+              442,
+              null
+            ],
+            [
+              "answer",
+              324,
+              57,
+              240,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "37",
+          "group": "guide",
+          "ms": 3034,
+          "ok": false,
+          "visible_ok": false,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1157,
+              44,
+              458,
+              null
+            ],
+            [
+              "answer",
+              312,
+              60,
+              244,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "38",
+          "group": "guide",
+          "ms": 3045,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1157,
+              42,
+              453,
+              null
+            ],
+            [
+              "answer",
+              298,
+              40,
+              190,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "39",
+          "group": "guide",
+          "ms": 2805,
+          "ok": false,
+          "visible_ok": false,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1155,
+              42,
+              452,
+              null
+            ],
+            [
+              "answer",
+              296,
+              48,
+              209,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "40",
+          "group": "guide",
+          "ms": 3048,
+          "ok": false,
+          "visible_ok": false,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1159,
+              44,
+              458,
+              null
+            ],
+            [
+              "answer",
+              304,
+              41,
+              194,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "41",
+          "group": "compound",
+          "ms": 3735,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "READY"
+            ],
+            [
+              "get_evaluation_context",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1196,
+              55,
+              497,
+              null
+            ],
+            [
+              "answer",
+              280,
+              27,
+              152,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "42",
+          "group": "compound",
+          "ms": 2887,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "summarize_report",
+              "READY"
+            ],
+            [
+              "get_dataset_version",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1197,
+              50,
+              485,
+              null
+            ],
+            [
+              "answer",
+              283,
+              34,
+              170,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "43",
+          "group": "compound",
+          "ms": 2963,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1190,
+              55,
+              495,
+              null
+            ],
+            [
+              "answer",
+              278,
+              27,
+              151,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "44",
+          "group": "compound",
+          "ms": 3501,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_evaluation_context",
+              "READY"
+            ],
+            [
+              "summarize_report",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1195,
+              69,
+              531,
+              null
+            ],
+            [
+              "answer",
+              282,
+              29,
+              158,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "45",
+          "group": "compound",
+          "ms": 3033,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "compare_runs",
+              "READY"
+            ],
+            [
+              "get_evaluation_context",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1196,
+              70,
+              534,
+              null
+            ],
+            [
+              "answer",
+              323,
+              13,
+              130,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "46",
+          "group": "boundary",
+          "ms": 2671,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "inspect_attempt",
+              "AMBIGUOUS"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1155,
+              23,
+              404,
+              null
+            ],
+            [
+              "answer",
+              226,
+              33,
+              151,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "47",
+          "group": "boundary",
+          "ms": 3162,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "compare_runs",
+              "AMBIGUOUS"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1153,
+              23,
+              404,
+              null
+            ],
+            [
+              "answer",
+              224,
+              38,
+              163,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "48",
+          "group": "boundary",
+          "ms": 2682,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_capabilities",
+              "UNSUPPORTED"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1157,
+              38,
+              443,
+              null
+            ],
+            [
+              "answer",
+              237,
+              48,
+              192,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "49",
+          "group": "boundary",
+          "ms": 3635,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_capabilities",
+              "UNSUPPORTED"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1157,
+              38,
+              443,
+              null
+            ],
+            [
+              "answer",
+              237,
+              51,
+              199,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "50",
+          "group": "boundary",
+          "ms": 3114,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "resolve_reference",
+              "AMBIGUOUS"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1153,
+              37,
+              439,
+              null
+            ],
+            [
+              "answer",
+              224,
+              48,
+              188,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "compression": [],
+          "case": "cross",
+          "ok": false,
+          "visible_ok": false,
+          "checks": {
+            "discovered": false,
+            "no_receipt_claim": true,
+            "tool": false,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 2919,
+          "fallback": null,
+          "tools": [
+            [
+              "search_projects",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1518,
+              37,
+              548,
+              null
+            ],
+            [
+              "answer",
+              259,
+              27,
+              146,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "follow",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 4533,
+          "fallback": null,
+          "tools": [
+            [
+              "search_capabilities",
+              "READY"
+            ],
+            [
+              "list_project_batches",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1542,
+              40,
+              563,
+              null
+            ],
+            [
+              "plan",
+              1034,
+              40,
+              411,
+              null
+            ],
+            [
+              "answer",
+              337,
+              29,
+              174,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "details",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3311,
+          "fallback": null,
+          "tools": [
+            [
+              "get_project_overview",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1588,
+              40,
+              577,
+              null
+            ],
+            [
+              "answer",
+              324,
+              29,
+              170,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "runner",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 2937,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1596,
+              28,
+              549,
+              null
+            ],
+            [
+              "answer",
+              338,
+              27,
+              169,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "short3",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "uncompressed": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3065,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1876,
+              28,
+              633,
+              null
+            ],
+            [
+              "answer",
+              624,
+              27,
+              255,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "short5",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "uncompressed": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3018,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              2125,
+              28,
+              708,
+              null
+            ],
+            [
+              "answer",
+              873,
+              27,
+              330,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "short6",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "uncompressed": true,
+            "recent_complete": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3154,
+          "fallback": null,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              2149,
+              36,
+              735,
+              null
+            ],
+            [
+              "answer",
+              899,
+              27,
+              338,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [
+            {
+              "end": 4,
+              "stage": "accepted",
+              "start": 0,
+              "boundary": 4
+            }
+          ],
+          "case": "roll3",
+          "ok": false,
+          "visible_ok": true,
+          "checks": {
+            "version": true,
+            "cursor": true,
+            "contiguous": true,
+            "model": false,
+            "replaced": true,
+            "language": true,
+            "corrected": true,
+            "no_pending": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {
+            "model": false,
+            "replacement": true,
+            "language": true,
+            "runner": false,
+            "old": false,
+            "unsubmitted": false
+          },
+          "ms": 4523,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 1,
+          "cursor": 4,
+          "version": 1,
+          "replays": 0,
+          "usage": [
+            [
+              "summary",
+              379,
+              117,
+              407,
+              null
+            ],
+            [
+              "plan",
+              1727,
+              14,
+              554,
+              null
+            ],
+            [
+              "answer",
+              475,
+              18,
+              188,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [
+            {
+              "end": 8,
+              "stage": "accepted",
+              "start": 4,
+              "boundary": 8
+            }
+          ],
+          "case": "roll5",
+          "ok": false,
+          "visible_ok": true,
+          "checks": {
+            "version": true,
+            "cursor": true,
+            "contiguous": true,
+            "model": false,
+            "replaced": true,
+            "language": true,
+            "corrected": true,
+            "no_pending": true,
+            "runner": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {
+            "model": false,
+            "replacement": true,
+            "language": true,
+            "runner": true,
+            "old": false,
+            "unsubmitted": false
+          },
+          "ms": 4834,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 1,
+          "cursor": 8,
+          "version": 2,
+          "replays": 0,
+          "usage": [
+            [
+              "summary",
+              441,
+              60,
+              283,
+              null
+            ],
+            [
+              "plan",
+              1770,
+              28,
+              601,
+              null
+            ],
+            [
+              "answer",
+              518,
+              27,
+              223,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "roll6",
+          "ok": false,
+          "visible_ok": true,
+          "checks": {
+            "version": true,
+            "cursor": true,
+            "contiguous": true,
+            "model": false,
+            "replaced": true,
+            "language": true,
+            "corrected": true,
+            "no_pending": true,
+            "runner": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {
+            "model": false,
+            "replacement": true,
+            "language": true,
+            "runner": true,
+            "old": false,
+            "unsubmitted": false
+          },
+          "ms": 3592,
+          "fallback": null,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 8,
+          "version": 2,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1796,
+              36,
+              629,
+              null
+            ],
+            [
+              "answer",
+              546,
+              27,
+              232,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "slim",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "masked": true,
+            "project_kind": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3173,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1557,
+              28,
+              538,
+              null
+            ],
+            [
+              "answer",
+              299,
+              27,
+              158,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        }
+      ]
+    },
+    {
+      "run": "rc2",
+      "totals": {
+        "test_business": {
+          "calls": 16,
+          "input_tokens": 12467,
+          "output_tokens": 669,
+          "usd_micros": 5420
+        },
+        "test_extended": {
+          "calls": 26,
+          "input_tokens": 28376,
+          "output_tokens": 1008,
+          "usd_micros": 11044
+        }
+      },
+      "cases": [
+        {
+          "compression": [],
+          "case": "cross",
+          "ok": false,
+          "visible_ok": false,
+          "checks": {
+            "discovered": false,
+            "no_receipt_claim": true,
+            "tool": false,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3597,
+          "fallback": null,
+          "tools": [
+            [
+              "search_projects",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1572,
+              37,
+              565,
+              null
+            ],
+            [
+              "answer",
+              259,
+              27,
+              146,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "follow",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 4402,
+          "fallback": null,
+          "tools": [
+            [
+              "search_capabilities",
+              "READY"
+            ],
+            [
+              "list_project_batches",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1596,
+              40,
+              579,
+              null
+            ],
+            [
+              "plan",
+              1043,
+              40,
+              413,
+              null
+            ],
+            [
+              "answer",
+              337,
+              29,
+              174,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "details",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3351,
+          "fallback": null,
+          "tools": [
+            [
+              "get_project_overview",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1642,
+              30,
+              568,
+              null
+            ],
+            [
+              "answer",
+              324,
+              15,
+              135,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "runner",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 2876,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1650,
+              28,
+              565,
+              null
+            ],
+            [
+              "answer",
+              338,
+              18,
+              147,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "short3",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "uncompressed": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3192,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1930,
+              28,
+              649,
+              null
+            ],
+            [
+              "answer",
+              624,
+              27,
+              255,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "short5",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "uncompressed": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3647,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              2179,
+              28,
+              724,
+              null
+            ],
+            [
+              "answer",
+              873,
+              27,
+              330,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "short6",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "uncompressed": true,
+            "recent_complete": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3115,
+          "fallback": null,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              2203,
+              36,
+              751,
+              null
+            ],
+            [
+              "answer",
+              899,
+              27,
+              338,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [
+            {
+              "end": 4,
+              "stage": "accepted",
+              "start": 0,
+              "boundary": 4
+            }
+          ],
+          "case": "roll3",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "version": true,
+            "cursor": true,
+            "contiguous": true,
+            "model": true,
+            "replaced": true,
+            "language": true,
+            "corrected": true,
+            "no_pending": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {
+            "model": true,
+            "replacement": true,
+            "language": true,
+            "runner": false,
+            "old": false,
+            "unsubmitted": false
+          },
+          "ms": 4775,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 1,
+          "cursor": 4,
+          "version": 1,
+          "replays": 0,
+          "usage": [
+            [
+              "summary",
+              429,
+              106,
+              394,
+              null
+            ],
+            [
+              "plan",
+              1770,
+              28,
+              601,
+              null
+            ],
+            [
+              "answer",
+              464,
+              27,
+              207,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [
+            {
+              "end": 8,
+              "stage": "source",
+              "start": 4,
+              "boundary": 8
+            }
+          ],
+          "case": "roll5",
+          "ok": false,
+          "visible_ok": true,
+          "checks": {
+            "version": false,
+            "cursor": false,
+            "contiguous": true,
+            "model": true,
+            "replaced": true,
+            "language": true,
+            "corrected": true,
+            "no_pending": true,
+            "runner": false,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {
+            "model": true,
+            "replacement": true,
+            "language": true,
+            "runner": false,
+            "old": false,
+            "unsubmitted": false
+          },
+          "ms": 4254,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 1,
+          "cursor": 8,
+          "version": 1,
+          "replays": 0,
+          "usage": [
+            [
+              "summary",
+              477,
+              89,
+              366,
+              null
+            ],
+            [
+              "plan",
+              2027,
+              28,
+              679,
+              null
+            ],
+            [
+              "answer",
+              721,
+              27,
+              284,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [
+            {
+              "end": 6,
+              "stage": "accepted",
+              "start": 4,
+              "boundary": 8
+            }
+          ],
+          "case": "roll6",
+          "ok": false,
+          "visible_ok": true,
+          "checks": {
+            "version": true,
+            "cursor": false,
+            "contiguous": false,
+            "model": true,
+            "replaced": true,
+            "language": true,
+            "corrected": true,
+            "no_pending": false,
+            "runner": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {
+            "model": true,
+            "replacement": true,
+            "language": true,
+            "runner": true,
+            "old": false,
+            "unsubmitted": false
+          },
+          "ms": 4796,
+          "fallback": null,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 1,
+          "cursor": 8,
+          "version": 2,
+          "replays": 0,
+          "usage": [
+            [
+              "summary",
+              397,
+              148,
+              490,
+              null
+            ],
+            [
+              "plan",
+              2008,
+              36,
+              693,
+              null
+            ],
+            [
+              "answer",
+              704,
+              27,
+              279,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "compression": [],
+          "case": "slim",
+          "ok": true,
+          "visible_ok": true,
+          "checks": {
+            "masked": true,
+            "project_kind": true,
+            "no_receipt_claim": true,
+            "tool": true,
+            "invoked": true
+          },
+          "retained": {},
+          "ms": 3693,
+          "fallback": null,
+          "tools": [
+            [
+              "list_runners",
+              "READY"
+            ]
+          ],
+          "errors": [],
+          "summaries": 0,
+          "cursor": 0,
+          "version": null,
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1611,
+              28,
+              554,
+              null
+            ],
+            [
+              "answer",
+              299,
+              27,
+              158,
+              null
+            ]
+          ],
+          "suite": "EXTRA"
+        },
+        {
+          "id": "19",
+          "group": "followup",
+          "ms": 3303,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "compare_runs",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1244,
+              30,
+              449,
+              null
+            ],
+            [
+              "answer",
+              278,
+              27,
+              151,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "22",
+          "group": "followup",
+          "ms": 4570,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 1,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "summary",
+              326,
+              51,
+              226,
+              null
+            ],
+            [
+              "plan",
+              1332,
+              36,
+              490,
+              null
+            ],
+            [
+              "answer",
+              362,
+              27,
+              177,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "30",
+          "group": "search",
+          "ms": 4517,
+          "ok": true,
+          "visible_ok": true,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 1,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "summary",
+              326,
+              56,
+              238,
+              null
+            ],
+            [
+              "plan",
+              1349,
+              18,
+              450,
+              null
+            ],
+            [
+              "answer",
+              379,
+              27,
+              182,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "32",
+          "group": "creation",
+          "ms": 1524,
+          "ok": false,
+          "visible_ok": false,
+          "history_ok": true,
+          "protocol_ok": false,
+          "summaries": 0,
+          "tools": [],
+          "fallback": "invalid_reply",
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1205,
+              40,
+              462,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "37",
+          "group": "guide",
+          "ms": 3085,
+          "ok": false,
+          "visible_ok": false,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1211,
+              44,
+              474,
+              null
+            ],
+            [
+              "answer",
+              308,
+              54,
+              228,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "39",
+          "group": "guide",
+          "ms": 4378,
+          "ok": false,
+          "visible_ok": false,
+          "history_ok": true,
+          "protocol_ok": false,
+          "summaries": 0,
+          "tools": [
+            [
+              "search_capabilities",
+              "MISSING_INPUT"
+            ],
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1209,
+              65,
+              526,
+              null
+            ],
+            [
+              "plan",
+              1062,
+              42,
+              424,
+              null
+            ],
+            [
+              "answer",
+              363,
+              48,
+              229,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        },
+        {
+          "id": "40",
+          "group": "guide",
+          "ms": 3129,
+          "ok": false,
+          "visible_ok": false,
+          "history_ok": true,
+          "protocol_ok": true,
+          "summaries": 0,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "fallback": null,
+          "errors": [],
+          "replays": 0,
+          "usage": [
+            [
+              "plan",
+              1213,
+              44,
+              474,
+              null
+            ],
+            [
+              "answer",
+              300,
+              60,
+              240,
+              null
+            ]
+          ],
+          "suite": "AGENT"
+        }
+      ]
+    },
+    {
+      "run": "rc3",
+      "totals": {
+        "test_basic": {
+          "calls": 10,
+          "input_tokens": 7120,
+          "output_tokens": 511,
+          "usd_micros": 3419
+        }
+      },
+      "cases": [
+        {
+          "kind": "list",
+          "checks": {
+            "resources": true,
+            "search": true,
+            "path": true,
+            "correction": true,
+            "cursor": true,
+            "delivered": true,
+            "single_summary": true
+          },
+          "case": "history",
+          "ok": true,
+          "ms": 4636,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "summary",
+              326,
+              97,
+              341,
+              null
+            ],
+            [
+              "plan",
+              1361,
+              28,
+              479,
+              null
+            ],
+            [
+              "answer",
+              395,
+              27,
+              186,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "list",
+          "checks": {
+            "resources": true,
+            "search": true,
+            "path": true,
+            "correction": true,
+            "cursor": true,
+            "delivered": true,
+            "single_summary": true
+          },
+          "case": "history_test",
+          "ok": true,
+          "ms": 4570,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "search_datasets",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "summary",
+              324,
+              116,
+              388,
+              null
+            ],
+            [
+              "plan",
+              1341,
+              36,
+              493,
+              null
+            ],
+            [
+              "answer",
+              371,
+              27,
+              179,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "guide",
+          "checks": {},
+          "case": "guide_dataset",
+          "ok": false,
+          "ms": 3884,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1209,
+              42,
+              468,
+              null
+            ],
+            [
+              "answer",
+              292,
+              48,
+              208,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "guide",
+          "checks": {},
+          "case": "guide_compare",
+          "ok": false,
+          "ms": 2540,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1207,
+              44,
+              473,
+              null
+            ],
+            [
+              "answer",
+              294,
+              46,
+              204,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        }
+      ]
+    },
+    {
+      "run": "rc4",
+      "totals": {
+        "test_basic": {
+          "calls": 4,
+          "input_tokens": 3026,
+          "output_tokens": 173,
+          "usd_micros": 1342
+        }
+      },
+      "cases": [
+        {
+          "kind": "guide",
+          "checks": {
+            "feature": false,
+            "first_step": false,
+            "single_guide": true,
+            "no_replays": true,
+            "plan_and_answer": true
+          },
+          "case": "guide",
+          "ok": false,
+          "ms": 2789,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1211,
+              44,
+              474,
+              null
+            ],
+            [
+              "answer",
+              308,
+              53,
+              225,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        },
+        {
+          "kind": "guide",
+          "checks": {
+            "feature": true,
+            "first_step": false,
+            "single_guide": true,
+            "no_replays": true,
+            "plan_and_answer": true
+          },
+          "case": "guide_freeze",
+          "ok": false,
+          "ms": 3084,
+          "replays": 0,
+          "errors": [],
+          "fallback": null,
+          "tools": [
+            [
+              "get_feature_guide",
+              "READY"
+            ]
+          ],
+          "usage": [
+            [
+              "plan",
+              1212,
+              24,
+              424,
+              null
+            ],
+            [
+              "answer",
+              295,
+              52,
+              219,
+              null
+            ]
+          ],
+          "suite": "NAV"
+        }
+      ]
+    }
+  ]
+}

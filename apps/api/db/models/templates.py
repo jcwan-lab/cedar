@@ -76,6 +76,9 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class Batch(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    # Explicit dataset re-acceptance fallback for annotation-only batches.
+    reviewer_user_ids: Mapped[list[str]] = mapped_column(JSON_COLUMN, nullable=False, default=list)
+    reviewer_group_ids: Mapped[list[str]] = mapped_column(JSON_COLUMN, nullable=False, default=list)
     __tablename__ = "batches"
 
     workspace_id: Mapped[UUID] = mapped_column(

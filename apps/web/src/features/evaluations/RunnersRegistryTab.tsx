@@ -1,3 +1,5 @@
+import { RecordId } from "../../components/RecordId";
+import { usePageLayer } from "../navigator/PageState";
 import { useEffect, useState } from "react";
 import { Button, Chip, Input } from "@heroui/react";
 import { CheckCircle2, Copy, Eye, GitBranch, Pencil, Plus, Rocket } from "lucide-react";
@@ -42,6 +44,7 @@ export function RunnersRegistryTab({
 
   // Full-page DAG Designer navigation state
   const [dagSession, setDagSession] = useState<DagEditorSession | null>(null);
+  usePageLayer(dagSession ? {view:"dag", object_id:dagSession.runner.id, runner_version_id:dagSession.sourceVersion?.id} : null, dagSession?.runner.name, 3);
   const [deepLinkHandled, setDeepLinkHandled] = useState(false);
 
   useEffect(() => {
@@ -175,7 +178,7 @@ export function RunnersRegistryTab({
       render: r => (
         <div>
           <div className="font-semibold text-[#1e1b2e]">{r.name}</div>
-          <div className="text-xs text-[#64607a]">{r.description || r.id.slice(0, 8)}</div>
+          <div className="text-xs text-[#64607a]">{r.description}</div>
         </div>
       ),
     },
@@ -196,6 +199,7 @@ export function RunnersRegistryTab({
                   v{v.version} · {v.status}
                 </Chip>
                 <span className="font-mono text-[#1e1b2e]">{v.workflow_template_name}</span>
+                <RecordId value={v.id} locale={locale} />
                 <Chip size="sm" variant="soft">
                   {templateNameById.get(v.template_id) ?? v.template_id.slice(0, 8)}
                 </Chip>
@@ -292,6 +296,7 @@ export function RunnersRegistryTab({
       )}
 
       <PaginatedTable
+        navigatorView="runners"
         rows={runners}
         rowKey={r => r.id}
         columns={columns}

@@ -1,3 +1,5 @@
+import { RecordId } from "../../components/RecordId";
+import { usePageLayer } from "../navigator/PageState";
 import { useMemo, useState } from "react";
 import { Button, Chip } from "@heroui/react";
 import {
@@ -128,6 +130,8 @@ export function AsyncJobTimelineDrawer({
     return jobs;
   }, [jobs, filter]);
 
+  const expanded = selectedJobId === null ? filteredJobs[0] : filteredJobs.find(job => job.id === selectedJobId);
+  usePageLayer(open && expanded ? { view: "job", object_id: expanded.id } : null, undefined, 10);
   if (!open) return null;
 
   return (
@@ -234,68 +238,71 @@ export function AsyncJobTimelineDrawer({
                   }`}
                 >
                   {/* Job Summary Row */}
-                  <button
-                    type="button"
-                    onClick={() => onSelectJob(isExpanded ? "__none__" : job.id)}
-                    className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                      <span className="mt-0.5 shrink-0">
-                        {isActive ? (
-                          <Loader2 className="h-4 w-4 animate-spin text-cedar-primary" />
-                        ) : isSucceeded ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                        ) : (
-                          <AlertCircle className="h-4 w-4 text-red-600" />
-                        )}
-                      </span>
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-cedar-ink truncate">
-                            {job.title || job.task_name}
-                          </span>
-                          <Chip size="sm" variant="soft" color={jobStatusChipColor(job.status)}>
-                            {job.status}
-                          </Chip>
-                          <span className="font-mono text-[11px] font-semibold text-cedar-muted">
-                            {job.progress_percent}%
-                          </span>
-                        </div>
+                  <div className="flex items-center gap-1 pr-3">
+                    <button
+                      type="button"
+                      onClick={() => onSelectJob(isExpanded ? "__none__" : job.id)}
+                      className="flex min-w-0 flex-1 items-start justify-between gap-3 px-4 py-3.5 text-left"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <span className="mt-0.5 shrink-0">
+                          {isActive ? (
+                            <Loader2 className="h-4 w-4 animate-spin text-cedar-primary" />
+                          ) : isSucceeded ? (
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                          ) : (
+                            <AlertCircle className="h-4 w-4 text-red-600" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-cedar-ink truncate">
+                              {job.title || job.task_name}
+                            </span>
+                            <Chip size="sm" variant="soft" color={jobStatusChipColor(job.status)}>
+                              {job.status}
+                            </Chip>
+                            <span className="font-mono text-[11px] font-semibold text-cedar-muted">
+                              {job.progress_percent}%
+                            </span>
+                          </div>
 
-                        {/* Progress Bar */}
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-cedar-surface-muted">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${
-                              isFailed
-                                ? "bg-red-500"
-                                : isSucceeded
-                                  ? "bg-emerald-500"
-                                  : "bg-cedar-primary"
-                            }`}
-                            style={{ width: `${Math.max(isActive ? 8 : 0, Math.min(100, job.progress_percent))}%` }}
-                          />
-                        </div>
+                          {/* Progress Bar */}
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-cedar-surface-muted">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                isFailed
+                                  ? "bg-red-500"
+                                  : isSucceeded
+                                    ? "bg-emerald-500"
+                                    : "bg-cedar-primary"
+                              }`}
+                              style={{ width: `${Math.max(isActive ? 8 : 0, Math.min(100, job.progress_percent))}%` }}
+                            />
+                          </div>
 
-                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-cedar-muted">
-                          <span className="inline-flex items-center gap-1">
-                            <User className="h-3 w-3" />
-                            {job.actor_username ?? "system"}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3 w-3" />
-                            {new Date(job.created_at).toLocaleString()}
-                          </span>
-                          <span>
-                            {isZh ? "耗时" : "Duration"}: {formatDuration(job.started_at, job.finished_at)}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-cedar-muted">
+                            <span className="inline-flex items-center gap-1">
+                              <User className="h-3 w-3" />
+                              {job.actor_username ?? "system"}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3 w-3" />
+                              {new Date(job.created_at).toLocaleString()}
+                            </span>
+                            <span>
+                              {isZh ? "耗时" : "Duration"}: {formatDuration(job.started_at, job.finished_at)}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <span className="mt-1 shrink-0 text-cedar-subtle">
-                      {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                    </span>
-                  </button>
+                      <span className="mt-1 shrink-0 text-cedar-subtle">
+                        {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                      </span>
+                    </button>
+                    <RecordId value={job.id} locale={locale} />
+                  </div>
 
                   {/* Expanded Timeline Details */}
                   {isExpanded && (

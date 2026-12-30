@@ -24,7 +24,6 @@ export interface MyTaskStepSummary {
   step_order: number;
   name: string;
   kind: "annotate" | "review" | "acceptance";
-  allowed_role: "annotator" | "reviewer" | "project_admin";
   claim_mode?: "single" | "batch_reserve";
   max_reserved_per_user?: number;
   total_count: number;
@@ -70,14 +69,28 @@ export interface MyTaskProject {
   project_id: string;
   project_name: string;
   project_description: string;
-  roles: Array<"annotator" | "reviewer">;
   batches: MyTaskBatchSummary[];
 }
 
-export interface ProjectRolesRecord {
-  project_id: string;
-  member_roles: Array<{ user_id: string; role: string }>;
-  group_roles: Array<{ group_id: string; role: string }>;
+export interface Participant {
+  user_id: string;
+  username: string;
+}
+
+export interface WorkflowOptions {
+  participants: Participant[];
+  templates: Array<{ id: string; name: string; version: number }>;
+}
+
+export interface StepAssignment {
+  assigned_user_ids: string[];
+  assigned_group_ids: string[];
+}
+
+export interface WorkflowStepInput extends StepAssignment {
+  name: string;
+  kind: "annotate" | "review" | "acceptance";
+  allow_self_review?: boolean;
 }
 
 export function fetchMyTaskProjects(workspaceId: string): Promise<ApiResult<MyTaskProject[]>> {
@@ -104,6 +117,7 @@ export function updateBatchStepApi(
   batchId: string,
   stepId: string,
   payload: {
+    assignment?: StepAssignment;
     claim_mode?: "single" | "batch_reserve";
     max_reserved_per_user?: number;
     lease_seconds?: number;
@@ -130,7 +144,7 @@ export function createProjectApi(
 export function createBatchApi(
   workspaceId: string,
   projectId: string,
-  payload: { name: string; template_version_id: string },
+  payload: { name: string; template_version_id: string; steps?: WorkflowStepInput[] },
 ): Promise<ApiResult<BatchSummary>> {
   return apiRequest<BatchSummary>(`/api/workspaces/${workspaceId}/projects/${projectId}/batches`, {
     method: "POST",
@@ -141,12 +155,7 @@ export function createBatchApi(
 export function configureBatchStepsApi(
   workspaceId: string,
   batchId: string,
-  steps: Array<{
-    name: string;
-    kind: "annotate" | "review" | "acceptance";
-    allowed_role: "annotator" | "reviewer" | "project_admin";
-    allow_self_review?: boolean;
-  }>,
+  steps: WorkflowStepInput[],
 ): Promise<ApiResult<BatchStep[]>> {
   return apiRequest<BatchStep[]>(`/api/workspaces/${workspaceId}/batches/${batchId}/steps`, {
     method: "POST",
@@ -154,32 +163,15 @@ export function configureBatchStepsApi(
   });
 }
 
-export function fetchProjectRolesApi(
-  workspaceId: string,
-  projectId: string,
-): Promise<ApiResult<ProjectRolesRecord>> {
-  return apiRequest<ProjectRolesRecord>(`/api/workspaces/${workspaceId}/projects/${projectId}/roles`);
+export function fetchWorkflowOptionsApi(workspaceId: string): Promise<ApiResult<WorkflowOptions>> {
+  return apiRequest<WorkflowOptions>(`/api/workspaces/${workspaceId}/workflow/options`);
 }
 
-export function bindProjectMemberRoleApi(
-  workspaceId: string,
-  projectId: string,
-  payload: { user_id: string; role: "annotator" | "reviewer" },
-): Promise<ApiResult<ProjectRolesRecord>> {
-  return apiRequest<ProjectRolesRecord>(`/api/workspaces/${workspaceId}/projects/${projectId}/roles/members`, {
-    method: "POST",
-    body: payload,
-  });
-}
-
-export function bindProjectGroupRoleApi(
-  workspaceId: string,
-  projectId: string,
-  payload: { group_id: string; role: "annotator" | "reviewer" },
-): Promise<ApiResult<ProjectRolesRecord>> {
-  return apiRequest<ProjectRolesRecord>(`/api/workspaces/${workspaceId}/projects/${projectId}/roles/groups`, {
-    method: "POST",
-    body: payload,
+export function setBatchReviewersApi(
+  workspaceId: string, batchId: string, assignment: StepAssignment,
+): Promise<ApiResult<void>> {
+  return apiRequest<void>(`/api/workspaces/${workspaceId}/batches/${batchId}/dataset-reviewers`, {
+    method: "PUT", body: assignment,
   });
 }
 
@@ -320,7 +312,11 @@ export interface ProjectBatchProgress {
   accepted_count: number;
   returned_count: number;
   completion_rate: number;
+  reviewer_user_ids: string[];
+  reviewer_group_ids: string[];
   steps: Array<{
+    assigned_user_ids: string[];
+    assigned_group_ids: string[];
     id: string;
     name: string;
     kind: string;

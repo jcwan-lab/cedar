@@ -15,6 +15,21 @@ from apps.api.services.navigator.context import (
 POLICY = ContextPolicy()
 
 
+def test_planner_instructions_fit_reserved_system_budget() -> None:
+    from apps.api.services.navigator.agent import PLAN_INSTRUCTION
+
+    from apps.api.services.navigator.gateway import COMPOSE
+    from apps.api.services.navigator.registry import TOOLS
+
+    for instruction in (PLAN_INSTRUCTION, COMPOSE):
+        assert all(
+            key not in instruction
+            for key in (*TOOLS, "direct_answer", "request_quote", "WEB_ONLY")
+        )
+    # StructuredTurn charges the UTF-8 size before any provider count.
+    assert len(PLAN_INSTRUCTION.encode()) <= POLICY.system
+
+
 @pytest.mark.parametrize(
     ("part", "threshold", "target"),
     [
@@ -26,14 +41,18 @@ POLICY = ContextPolicy()
 )
 def test_local_pressure(part: Part, threshold: int, target: int) -> None:
     for size in (threshold - 1, threshold, threshold + 1, 10080, 11200):
-        result = compact(POLICY, {part: [Unit("old", size - target), Unit("keep", target, True)]})
+        result = compact(
+            POLICY, {part: [Unit("old", size - target), Unit("keep", target, True)]}
+        )
         assert result.after == (size if size < threshold else target)
         assert result.urgent == (part == Part.WORKING and size >= 10080)
 
 
 @pytest.mark.parametrize("size", [1599, 1600, 1601])
 def test_complete_memories(size: int) -> None:
-    result = compact(POLICY, {Part.MEMORY: [Unit("optional", 1), Unit("preferred", size - 1)]})
+    result = compact(
+        POLICY, {Part.MEMORY: [Unit("optional", 1), Unit("preferred", size - 1)]}
+    )
     assert result.after == min(1600, size)
 
 
@@ -45,7 +64,10 @@ def test_global_pressure_before_local_trimming(size: int) -> None:
             Part.SYSTEM: [Unit("rules", 1600)],
             Part.WORKING: [Unit("current", 10000, True)],
             Part.TOOL: [Unit("chain", 4000, True)],
-            Part.BUSINESS: [Unit("optional", size - 22200), Unit("evidence", 3600, True)],
+            Part.BUSINESS: [
+                Unit("optional", size - 22200),
+                Unit("evidence", 3600, True),
+            ],
             Part.MEMORY: [Unit("preferences", 1500)],
             Part.HISTORY: [Unit("summary", 1500)],
         },
@@ -57,7 +79,9 @@ def test_global_pressure_before_local_trimming(size: int) -> None:
 
 
 def test_limits_and_invalid_policy() -> None:
-    assert compact(POLICY, {Part.TOOL: [Unit("chain", 5500, True)]}).borrowed == {Part.TOOL: 700}
+    assert compact(POLICY, {Part.TOOL: [Unit("chain", 5500, True)]}).borrowed == {
+        Part.TOOL: 700
+    }
     assert not compact(POLICY, {Part.TOOL: [Unit("chain", 7201, True)]}).fits
     for size in (27200, 27201):
         result = compact(
@@ -87,22 +111,41 @@ def test_active_chain_survives_pressure() -> None:
         exchange_for,
     )
 
-    route = ModelRoute("gemini", "gemini-3.5-flash-lite", "generateContent", Signatures.REQUIRED)
+    route = ModelRoute(
+        "gemini", "gemini-3.5-flash-lite", "generateContent", Signatures.REQUIRED
+    )
     adapter = exchange_for(route)
     assert isinstance(adapter, GeminiExchange)
-    first = {"functionCall": {"name": "read", "id": "a"}, "thoughtSignature": "synthetic-a"}
+    first = {
+        "functionCall": {"name": "read", "id": "a"},
+        "thoughtSignature": "synthetic-a",
+    }
     parallel = {"functionCall": {"name": "read", "id": "b"}}
-    responses = [{"functionResponse": {"name": "read", "id": key, "response": {}}} for key in ("a", "b")]
+    responses = [
+        {"functionResponse": {"name": "read", "id": key, "response": {}}}
+        for key in ("a", "b")
+    ]
     with pytest.raises(ValueError):
         adapter.append([parallel], responses[1:])
     with pytest.raises(ValueError):
         adapter.append([first, parallel], responses[::-1])
     adapter.append([first, parallel], responses)
     adapter.append(
-        [{"functionCall": {"name": "read", "id": "c"}, "thoughtSignature": "synthetic-c"}],
+        [
+            {
+                "functionCall": {"name": "read", "id": "c"},
+                "thoughtSignature": "synthetic-c",
+            }
+        ],
         [{"functionResponse": {"name": "read", "id": "c", "response": {}}}],
     )
     before = adapter.replay()
+    with pytest.raises(ValueError, match="duplicate"):
+        adapter.append([first], responses[:1])
+    assert not compact(
+        POLICY, {Part.TOOL: [adapter.protect("native", 7201)]}
+    ).can_generate
+    assert adapter.replay() == before
     chain = adapter.protect("native", 4200)
     result = compact(
         POLICY,
@@ -130,7 +173,9 @@ def test_active_chain_survives_pressure() -> None:
             exchange_for(change)
 
 
-def test_non_gemini_never_invokes_native_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_non_gemini_never_invokes_native_handler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from apps.api.services.navigator import protocol
 
     class Other:
@@ -138,9 +183,14 @@ def test_non_gemini_never_invokes_native_handler(monkeypatch: pytest.MonkeyPatch
             return Unit(key, tokens, True)
 
     other = Other()
-    monkeypatch.setattr(protocol, "GeminiExchange", lambda *_: pytest.fail("Wrong protocol"))
+    monkeypatch.setattr(
+        protocol, "GeminiExchange", lambda *_: pytest.fail("Wrong protocol")
+    )
     route = protocol.ModelRoute(
-        "other", "gemini-3.5-flash-lite", "generateContent", protocol.Signatures.REQUIRED
+        "other",
+        "gemini-3.5-flash-lite",
+        "generateContent",
+        protocol.Signatures.REQUIRED,
     )
     assert protocol.exchange_for(route, other=other) is other
 

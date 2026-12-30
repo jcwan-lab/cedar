@@ -42,6 +42,7 @@ class GeminiExchange:
         self._mode = mode
         self._steps: list[tuple[list[NativePart], list[NativePart]]] = []
         self._calls = 0
+        self._ids: set[str] = set()
 
     def append(self, model: Sequence[object], responses: Sequence[object]) -> None:
         try:
@@ -56,6 +57,7 @@ class GeminiExchange:
             raise ValueError("Missing function call signature")
         if len(self._steps) >= 3 or self._calls + len(calls) > 5:
             raise ValueError("Turn limit reached")
+        ids: set[str] = set()
         for part, result in zip(calls, results, strict=True):
             call, response = part.functionCall, result.functionResponse
             if (
@@ -69,6 +71,12 @@ class GeminiExchange:
                 or result.thoughtSignature is not None
             ):
                 raise ValueError("Mismatched tool response")
+            if "id" in call:
+                key = call["id"]
+                if not isinstance(key, str) or not key or key in ids or key in self._ids:
+                    raise ValueError("Invalid or duplicate native call id")
+                ids.add(key)
+        self._ids.update(ids)
         self._steps.append((parts, results))
         self._calls += len(calls)
 

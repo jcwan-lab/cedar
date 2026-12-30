@@ -13,7 +13,6 @@ from sqlalchemy import func, select, text
 
 from apps.api.core.security import login_rate_limiter
 from apps.api.core.settings import clear_settings_cache
-from apps.api.db.models.dialogue import GraphRevision
 from apps.api.db.models.workflow import SourceItem
 from apps.api.db.session import get_engine, get_session_factory
 from apps.api.main import create_app
@@ -82,16 +81,6 @@ def _setup_dialogue_project(client: TestClient) -> dict[str, Any]:
     )
 
     proj = client.post(f"/api/workspaces/{ws_id}/projects", json={"name": "Dialogue Proj"}, headers=headers).json()
-    client.post(
-        f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/members",
-        json={"user_id": str(admin.id), "role": "annotator"},
-        headers=headers,
-    )
-    client.post(
-        f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/members",
-        json={"user_id": str(admin.id), "role": "reviewer"},
-        headers=headers,
-    )
 
     def _make_batch(name: str) -> tuple[str, str]:
         batch = client.post(
@@ -103,8 +92,8 @@ def _setup_dialogue_project(client: TestClient) -> dict[str, Any]:
             f"/api/workspaces/{ws_id}/batches/{batch['id']}/steps",
             json={
                 "steps": [
-                    {"name": "Annotate", "kind": "annotate", "allowed_role": "annotator"},
-                    {"name": "Review", "kind": "review", "allowed_role": "reviewer", "allow_self_review": True},
+                    {"name": "Annotate", "kind": "annotate", "assigned_user_ids": [str(admin.id)]},
+                    {"name": "Review", "kind": "review", "assigned_user_ids": [str(admin.id)], "allow_self_review": True},
                 ]
             },
             headers=headers,

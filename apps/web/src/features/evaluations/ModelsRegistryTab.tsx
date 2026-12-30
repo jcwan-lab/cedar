@@ -1,3 +1,4 @@
+import { RecordId } from "../../components/RecordId";
 import { useState } from "react";
 import { Button, Chip, Input } from "@heroui/react";
 import { Box, CheckCircle2, Cloud, Plus } from "lucide-react";
@@ -93,7 +94,7 @@ export function ModelsRegistryTab({ workspaceId, locale, models, onChanged }: Mo
       render: m => (
         <div>
           <div className="font-semibold text-[#1e1b2e]">{m.name}</div>
-          <div className="text-xs text-[#64607a]">{m.description || m.id.slice(0, 8)}</div>
+          <div className="text-xs text-[#64607a]">{m.description}</div>
         </div>
       ),
     },
@@ -116,6 +117,7 @@ export function ModelsRegistryTab({ workspaceId, locale, models, onChanged }: Mo
                   <Cloud className="h-3.5 w-3.5 text-[#6366f1]" />
                 )}
                 <span className="font-semibold text-[#1e1b2e]">{v.version_label}</span>
+                <RecordId value={v.id} locale={locale} />
                 <Chip
                   size="sm"
                   variant="soft"
@@ -187,6 +189,7 @@ export function ModelsRegistryTab({ workspaceId, locale, models, onChanged }: Mo
       )}
 
       <PaginatedTable
+        navigatorView="models"
         rows={models}
         rowKey={m => m.id}
         columns={columns}

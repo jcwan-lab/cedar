@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import (
@@ -22,7 +22,6 @@ from apps.api.db.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryKe
 from apps.api.enums.workflow import (
     ClaimMode,
     DraftModule,
-    ProjectRole,
     StepAttemptStatus,
     StepKind,
     WorkItemLifecycle,
@@ -56,11 +55,11 @@ class WorkspaceGroupMember(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     )
 
 
-class ProjectMemberRole(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+class _ArchivedMemberBinding(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "project_member_roles"
     __table_args__ = (
         UniqueConstraint("project_id", "user_id", "role", name="uq_proj_member_roles"),
-        CheckConstraint(f"role IN ({_sql_in(ProjectRole)})", name="ck_proj_member_roles_role"),
+        CheckConstraint("role IN ('project_admin', 'annotator', 'reviewer')", name="ck_proj_member_roles_role"),
     )
 
     project_id: Mapped[UUID] = mapped_column(
@@ -72,11 +71,11 @@ class ProjectMemberRole(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     role: Mapped[str] = mapped_column(String(32), nullable=False)
 
 
-class ProjectGroupRole(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+class _ArchivedGroupBinding(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "project_group_roles"
     __table_args__ = (
         UniqueConstraint("project_id", "group_id", "role", name="uq_proj_group_roles"),
-        CheckConstraint(f"role IN ({_sql_in(ProjectRole)})", name="ck_proj_group_roles_role"),
+        CheckConstraint("role IN ('project_admin', 'annotator', 'reviewer')", name="ck_proj_group_roles_role"),
     )
 
     project_id: Mapped[UUID] = mapped_column(
@@ -122,12 +121,16 @@ class DraftVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     request_id: Mapped[str] = mapped_column(String(128), nullable=False)
 
 
+class ArchivedAssignment(TypedDict):
+    role: str
+    groups: list[str]
+
+
 class BatchStep(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "batch_steps"
     __table_args__ = (
         UniqueConstraint("batch_id", "step_order", name="uq_batch_steps_order"),
         CheckConstraint(f"kind IN ({_sql_in(StepKind)})", name="ck_batch_steps_kind"),
-        CheckConstraint(f"allowed_role IN ({_sql_in(ProjectRole)})", name="ck_batch_steps_role"),
         CheckConstraint(f"claim_mode IN ({_sql_in(ClaimMode)})", name="ck_batch_steps_claim_mode"),
     )
 
@@ -137,7 +140,9 @@ class BatchStep(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     step_order: Mapped[int] = mapped_column(Integer, nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    allowed_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    assigned_user_ids: Mapped[list[str]] = mapped_column(JSON_COLUMN, nullable=False, default=list)
+    # Original configuration is archival only. No eligibility query reads it.
+    legacy_assignment: Mapped[ArchivedAssignment | None] = mapped_column(JSON_COLUMN, nullable=True)
     claim_mode: Mapped[str] = mapped_column(String(32), nullable=False, default=ClaimMode.SINGLE.value)
     lease_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=900)
     reservation_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=1800)

@@ -38,16 +38,19 @@ export function readCookie(name: string): string | null {
   return null;
 }
 
-export async function apiRequest<T>(
+interface ApiOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+export async function apiResponse(
   path: string,
-  options: {
-    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-    body?: unknown;
-    signal?: AbortSignal;
-  } = {},
-): Promise<ApiResult<T>> {
+  options: ApiOptions,
+  accept: "application/json" | "text/event-stream",
+): Promise<Response> {
   const method = options.method ?? "GET";
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: accept };
 
   if (UNSAFE_METHODS.has(method)) {
     const csrf = readCookie(CSRF_COOKIE_NAME);
@@ -70,6 +73,12 @@ export async function apiRequest<T>(
     signal: options.signal,
   });
 
+  maybeNotifyUnauthorized(path, response.status);
+  return response;
+}
+
+export async function apiRequest<T>(path: string, options: ApiOptions = {}): Promise<ApiResult<T>> {
+  const response = await apiResponse(path, options, "application/json");
   if (response.status === 204) {
     return { ok: true, status: 204, data: undefined as T };
   }
@@ -84,8 +93,6 @@ export async function apiRequest<T>(
   if (response.ok) {
     return { ok: true, status: response.status, data: parsed as T };
   }
-
-  maybeNotifyUnauthorized(path, response.status);
 
   return {
     ok: false,

@@ -1,3 +1,4 @@
+import { RecordId } from "../../components/RecordId";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Input, Switch } from "@heroui/react";
 import {
@@ -453,6 +454,7 @@ export function ProjectExportPanel({
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="border-b border-cedar-separator bg-cedar-bg text-cedar-muted">
+                <th className="w-px whitespace-nowrap px-4 py-3">ID</th>
                 <th className="px-4 py-3 font-semibold">{isZh ? "任务类型与目标" : "Task & Target"}</th>
                 <th className="px-4 py-3 font-semibold">{isZh ? "筛选条件" : "Filters"}</th>
                 <th className="px-4 py-3 font-semibold">{isZh ? "创建者" : "Creator"}</th>
@@ -464,7 +466,7 @@ export function ProjectExportPanel({
             <tbody>
               {tasks.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-cedar-subtle">
+                  <td colSpan={7} className="px-4 py-10 text-center text-cedar-subtle">
                     {isZh
                       ? "暂无导出任务。在上方配置筛选条件后选择 Download 或 Migrate 即可创建异步任务。"
                       : "No export tasks yet. Configure filters above and launch a Download or Migrate task."}
@@ -493,6 +495,7 @@ export function ProjectExportPanel({
                       key={task.id}
                       className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors"
                     >
+                      <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={task.id} locale={locale} /></td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <Chip

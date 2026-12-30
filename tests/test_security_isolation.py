@@ -120,12 +120,6 @@ def test_p1_cross_workspace_id_isolation_across_all_domains_storage_and_ws() -> 
         client.post(f"/api/workspaces/{ws_b}/templates/{tpl_b['id']}/versions/{tpl_b_ver}/publish", headers=bob_h)
 
         proj_b = client.post(f"/api/workspaces/{ws_b}/projects", json={"name": "Secret B Proj"}, headers=bob_h).json()
-        for role in ("annotator", "reviewer"):
-            client.post(
-                f"/api/workspaces/{ws_b}/projects/{proj_b['id']}/roles/members",
-                json={"user_id": bob["id"], "role": role},
-                headers=bob_h,
-            )
         batch_b = client.post(
             f"/api/workspaces/{ws_b}/projects/{proj_b['id']}/batches",
             json={"name": "Batch B", "template_version_id": tpl_b_ver},
@@ -135,8 +129,8 @@ def test_p1_cross_workspace_id_isolation_across_all_domains_storage_and_ws() -> 
             f"/api/workspaces/{ws_b}/batches/{batch_b['id']}/steps",
             json={
                 "steps": [
-                    {"name": "Annotate", "kind": "annotate", "allowed_role": "annotator"},
-                    {"name": "Review", "kind": "review", "allowed_role": "reviewer", "allow_self_review": True},
+                    {"name": "Annotate", "kind": "annotate", "assigned_user_ids": [bob["id"]]},
+                    {"name": "Review", "kind": "review", "assigned_user_ids": [bob["id"]], "allow_self_review": True},
                 ]
             },
             headers=bob_h,

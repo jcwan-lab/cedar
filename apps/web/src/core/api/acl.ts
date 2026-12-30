@@ -14,7 +14,6 @@ export interface WorkspaceGroupRecord {
   id: string;
   workspace_id: string;
   name: string;
-  description: string;
   member_user_ids: string[];
 }
 
@@ -91,7 +90,7 @@ export function listWorkspaceGroups(workspaceId: string): Promise<ApiResult<Work
 
 export function createWorkspaceGroup(
   workspaceId: string,
-  payload: { name: string; description: string },
+  payload: { name: string },
 ): Promise<ApiResult<WorkspaceGroupRecord>> {
   return apiRequest<WorkspaceGroupRecord>(`/api/workspaces/${workspaceId}/groups`, {
     method: "POST",
@@ -102,7 +101,7 @@ export function createWorkspaceGroup(
 export function updateWorkspaceGroup(
   workspaceId: string,
   groupId: string,
-  payload: { name?: string; description?: string },
+  payload: { name: string },
 ): Promise<ApiResult<WorkspaceGroupRecord>> {
   return apiRequest<WorkspaceGroupRecord>(`/api/workspaces/${workspaceId}/groups/${groupId}`, {
     method: "PATCH",

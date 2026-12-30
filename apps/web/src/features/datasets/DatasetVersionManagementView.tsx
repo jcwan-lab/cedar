@@ -1,3 +1,4 @@
+import { RecordId } from "../../components/RecordId";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Chip, Input } from "@heroui/react";
 import {
@@ -468,7 +469,7 @@ export function DatasetVersionManagementView({
                               {item.draft_version > 0 ? `draft v${item.draft_version}` : isZh ? "未修改" : "Clean"}
                             </Chip>
                             <span className="text-[11px] text-cedar-subtle">
-                              Item {item.source_item_id.slice(0, 8)}
+                              Item <RecordId value={item.source_item_id} locale={locale} />
                             </span>
                           </div>
                         </div>
@@ -652,7 +653,7 @@ export function DatasetVersionManagementView({
                               {item.diff_status.toUpperCase()}
                             </Chip>
                             <span className="text-[11px] text-cedar-subtle">
-                              Membership {item.membership_id.slice(0, 8)} · Item {item.source_item_id.slice(0, 8)}
+                              Membership <RecordId value={item.membership_id} locale={locale} /> · Item <RecordId value={item.source_item_id} locale={locale} />
                             </span>
                           </div>
                           <div className="font-mono text-[11px] text-cedar-muted truncate">

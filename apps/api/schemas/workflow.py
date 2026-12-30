@@ -1,15 +1,14 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 
 from apps.api.db.serialization import CedarInputSchema, CedarSchema
 from apps.api.enums.workflow import (
     ActivitySignalType,
     ClaimMode,
     DraftModule,
-    ProjectRole,
     StepAttemptStatus,
     StepKind,
     WorkItemLifecycle,
@@ -36,22 +35,34 @@ class WorkspaceGroupResponse(CedarSchema):
     bound_project_ids: list[UUID]
 
 
-class BindProjectMemberRoleRequest(CedarInputSchema):
+class Participant(CedarSchema):
     user_id: UUID
-    role: ProjectRole
+    username: str
 
 
-class BindProjectGroupRoleRequest(CedarInputSchema):
-    group_id: UUID
-    role: ProjectRole
+class PublishedTemplateOption(CedarSchema):
+    id: UUID
+    name: str
+    version: int
 
 
-class ProjectRolesResponse(CedarSchema):
-    project_id: UUID
-    member_roles: list[dict[str, Any]]
-    group_roles: list[dict[str, Any]]
-    deduped_annotator_count: int
-    deduped_reviewer_count: int
+class WorkflowOptions(CedarSchema):
+    participants: list[Participant]
+    templates: list[PublishedTemplateOption]
+
+
+class StepAssignment(CedarInputSchema):
+    assigned_user_ids: list[UUID] = Field(default_factory=list)
+    assigned_group_ids: list[UUID] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_assignment(self) -> Self:
+        if not self.assigned_user_ids and not self.assigned_group_ids:
+            raise ValueError("Assign at least one person or group")
+        for ids in (self.assigned_user_ids, self.assigned_group_ids):
+            if len(ids) != len(set(ids)):
+                raise ValueError("Duplicate assignment")
+        return self
 
 
 class DraftSnapshotResponse(CedarSchema):
@@ -67,16 +78,14 @@ class DraftSnapshotResponse(CedarSchema):
     updated_at: datetime
 
 
-class BatchStepInput(CedarInputSchema):
+class BatchStepInput(StepAssignment):
     name: str = Field(min_length=1, max_length=128)
     kind: StepKind
-    allowed_role: ProjectRole
     claim_mode: ClaimMode = ClaimMode.SINGLE
     lease_seconds: int = Field(default=900, ge=30, le=86400)
     reservation_seconds: int = Field(default=1800, ge=30, le=86400)
     max_reserved_per_user: int = Field(default=5, ge=1, le=100)
     allow_self_review: bool = False
-    assigned_group_ids: list[UUID] = Field(default_factory=list)
     inactivity_threshold_seconds: int = Field(default=180, ge=30, le=3600)
 
 
@@ -85,6 +94,15 @@ class ConfigureBatchStepsRequest(CedarInputSchema):
 
 
 class UpdateBatchStepRequest(CedarInputSchema):
+    assignment: StepAssignment | None = None
+
+    @field_validator("assignment")
+    @classmethod
+    def reject_null(cls, value: StepAssignment | None) -> StepAssignment:
+        if value is None:
+            raise ValueError("Provide an assignment or omit the field")
+        return value
+
     claim_mode: ClaimMode | None = None
     max_reserved_per_user: int | None = Field(default=None, ge=1, le=100)
     lease_seconds: int | None = Field(default=None, ge=30, le=86400)
@@ -98,12 +116,12 @@ class BatchStepResponse(CedarSchema):
     step_order: int
     name: str
     kind: StepKind
-    allowed_role: ProjectRole
     claim_mode: ClaimMode
     lease_seconds: int
     reservation_seconds: int
     max_reserved_per_user: int
     allow_self_review: bool
+    assigned_user_ids: list[str]
     assigned_group_ids: list[str]
     inactivity_threshold_seconds: int
 
@@ -246,7 +264,6 @@ class MyTaskStepSummary(CedarSchema):
     step_order: int = 1
     name: str
     kind: StepKind
-    allowed_role: ProjectRole
     claim_mode: ClaimMode = ClaimMode.SINGLE
     max_reserved_per_user: int = 5
     total_count: int = 0
@@ -292,11 +309,12 @@ class MyTaskProjectResponse(CedarSchema):
     project_id: UUID
     project_name: str
     project_description: str
-    roles: list[ProjectRole]
     batches: list[MyTaskBatchSummary]
 
 
 class BatchStepBrief(CedarSchema):
+    assigned_user_ids: list[str]
+    assigned_group_ids: list[str]
     id: UUID
     name: str
     kind: str
@@ -309,6 +327,8 @@ class BatchStepBrief(CedarSchema):
 
 
 class ProjectBatchProgressResponse(CedarSchema):
+    reviewer_user_ids: list[str]
+    reviewer_group_ids: list[str]
     batch_id: UUID
     batch_name: str
     template_version_id: UUID

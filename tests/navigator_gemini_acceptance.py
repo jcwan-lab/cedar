@@ -15,6 +15,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import pytest
+from navigator_script import with_answers
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from test_evaluations import TEST_DATABASE_URL, _setup_asr_eval_fixture
@@ -47,6 +48,11 @@ class Case:
     kind: Literal["guide", "prepare", "list", "control"]
     target: str
     history: bool = False
+
+    @property
+    def expected_language(self) -> Literal["en", "zh-CN"]:
+        # Independent oracle for our monolingual synthetic queries.
+        return "en" if self.query.isascii() else "zh-CN"
 
 
 CASES = {
@@ -90,6 +96,13 @@ GUIDES = {
         "zh-CN": "选择两次模拟评估。对比示例指标。",
     },
 }
+
+def guide_answer(target: str, language: Literal["zh-CN", "en"]) -> Payload:
+    guide = GUIDES[target]
+    result: Payload = {"source": target, "steps": list(range(len(gateway.sentences(guide["en"]))))}
+    result["markdown"] = guide[language]
+    return {"text": json.dumps(result)}
+
 
 CEILING = (
     80_000  # USD 0.08 for the entire sequential suite, including unconfirmed usage.
@@ -136,16 +149,16 @@ def synthetic_history(text: str) -> str | None:
     return None
 
 
-def sample_digest(correction: str) -> Payload:
-    item: Payload = {"source": 2, "text": correction}
+def sample_digest() -> Payload:
     return {
         "text": json.dumps(
             dict(
-                summary=item,
-                current_goal=item,
+                summary="Q2.1",
+                current_goal="Q2.1",
                 key_facts=[],
-                corrections=[item],
+                corrections=["Q2.1"],
                 decisions=[],
+                retire=[],
                 pending_tasks=[],
             )
         )
@@ -170,11 +183,7 @@ def simulate(trial: Trial, method: Method, summary: bool, replay: bool) -> Paylo
     spec = CASES[trial.case]
     part: Payload
     if summary:
-        part = sample_digest(
-            "更正，查找数据集"
-            if trial.case == "history"
-            else "Correction, find datasets"
-        )
+        part = sample_digest()
     elif spec.kind == "guide":
         if trial.attempts == 1:
             part = {
@@ -188,16 +197,8 @@ def simulate(trial: Trial, method: Method, summary: bool, replay: bool) -> Paylo
                     )
                 )
             }
-        elif not replay:
-            part = {
-                "functionCall": {
-                    "name": "get_feature_guide",
-                    "args": {"id": spec.target},
-                },
-                "thoughtSignature": "fixture",
-            }
         else:
-            part = {"text": json.dumps(dict(source=spec.target, steps=[0, 1]))}
+            part = guide_answer(spec.target, spec.expected_language)
     else:
         step = (
             {
@@ -265,7 +266,7 @@ def protect(
                         "title": "Simulated test" if language == "en" else "合成测试",
                         "guide": GUIDES.get(
                             doc.feature.id, GUIDES["evaluations.create"]
-                        )[language],
+                        )["en"],
                     }
                 ),
             )
@@ -352,7 +353,7 @@ def protect(
             result = (
                 send(route, method, key, body, timeout)
                 if live
-                else offline(trial, method, summary, replay)
+                else with_answers(lambda *_: offline(trial, method, summary, replay))(route, method, key, body, timeout)
             )
         except gateway.Unavailable as exc:
             trial.limited += int(str(exc) == "rate_limited")
@@ -592,37 +593,39 @@ def test_synthetic_navigator(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert answer and evidence and not evidence.action_id
                 language_ok = (
                     bool(answer.text)
-                    and answer.language == spec.language
+                    and answer.language == spec.expected_language
                     and (
                         answer.text.isascii()
-                        if spec.language == "en"
+                        if spec.expected_language == "en"
                         else any("\u4e00" <= c <= "\u9fff" for c in answer.text)
                     )
                 )
                 path = [(r.name, r.outcome) for r in tools]
+                checks: dict[str, bool] = {}
                 if spec.kind == "control":
                     correct = (
                         not trial.attempts
                         and not trial.counts
                         and not trial.status
                         and not rows
-                        and len(path) == 1
+                        and not path
                         and not evidence.generated
-                        and evidence.decision == spec.target
-                        and bool(evidence.features) == (spec.target == "WEB_ONLY")
+                        and evidence.decision == "UNAVAILABLE"
+                        and not evidence.features
+                        and not evidence.operation
                     )
                 elif spec.kind == "guide":
-                    first_step = gateway.sentences(GUIDES[spec.target][spec.language])[
+                    first_step = gateway.sentences(GUIDES[spec.target][spec.expected_language])[
                         0
                     ]
-                    correct = bool(
-                        evidence.features
-                        and evidence.features[0].id == spec.target
-                        and first_step in answer.text
-                        and trial.replays
-                        and trial.signatures
-                        and ("get_feature_guide", "READY") in path
+                    checks.update(
+                        feature=bool(evidence.features and evidence.features[0].id == spec.target),
+                        first_step=first_step in answer.text,
+                        single_guide=path == [("get_feature_guide", "READY")],
+                        no_replays=not trial.replays,
+                        plan_and_answer=trial.attempts - trial.summaries == 2,
                     )
+                    correct = all(checks.values())
                 elif spec.kind == "prepare":
                     correct = (
                         evidence.operation == spec.target
@@ -636,26 +639,29 @@ def test_synthetic_navigator(monkeypatch: pytest.MonkeyPatch) -> None:
                         "both": [env["test_ver_id"], env["train_ver_id"]],
                         "empty": [],
                     }[spec.target]
-                    correct = (
-                        sorted(str(r.id) for r in evidence.resources)
-                        == sorted(expected)
-                        and evidence.search is not None
-                        and path == [("search_datasets", "READY")]
+                    checks.update(
+                        resources=sorted(str(r.id) for r in evidence.resources)
+                        == sorted(expected),
+                        search=evidence.search is not None,
+                        path=path == [("search_datasets", "READY")],
                     )
+                    correct = all(checks.values())
                 if spec.history:
                     history = (
                         Summary.model_validate(thread.semantic)
                         if thread.semantic
                         else None
                     )
-                    correct = bool(
-                        correct
-                        and history
-                        and [c.source for c in history.selected.corrections] == [2]
-                        and history.cursor == thread.cursor
-                        and trial.received_history
-                        and trial.summaries == 1
+                    checks.update(
+                        correction=bool(
+                            history
+                            and [c.source for c in history.selected.corrections] == [2]
+                        ),
+                        cursor=bool(history and history.cursor == thread.cursor),
+                        delivered=trial.received_history,
+                        single_summary=trial.summaries == 1,
                     )
+                    correct = correct and all(checks.values())
                 invoked = (
                     evidence.generated
                     and trial.attempts > 0
@@ -673,6 +679,7 @@ def test_synthetic_navigator(monkeypatch: pytest.MonkeyPatch) -> None:
                 )
                 stats = dict(
                     kind=spec.kind,
+                    checks=checks,
                     language_ok=language_ok,
                     correct=correct,
                     invoked=invoked,

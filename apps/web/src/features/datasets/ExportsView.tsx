@@ -11,9 +11,10 @@ import { useAsyncJobs } from "../jobs/AsyncJobsContext";
 interface ExportsViewProps {
   workspaceId: string;
   locale: Locale;
+  canReadDatasets: boolean;
 }
 
-export function ExportsView({ workspaceId, locale }: ExportsViewProps) {
+export function ExportsView({ workspaceId, locale, canReadDatasets }: ExportsViewProps) {
   const isZh = locale === "zh-CN";
   const { jobsById, openTimeline } = useAsyncJobs();
   const [exports, setExports] = useState<ExportRecordSummary[]>([]);
@@ -158,6 +159,7 @@ export function ExportsView({ workspaceId, locale }: ExportsViewProps) {
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
       )}
       <PaginatedTable
+        navigatorView={canReadDatasets ? "exports" : undefined}
         rows={exports}
         rowKey={r => r.id}
         columns={columns}

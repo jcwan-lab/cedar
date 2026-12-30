@@ -1,5 +1,7 @@
+import { CedarSelect } from "../../components/CedarSelect";
 import { useUnsavedNavigation } from "../../core/navigation/useUnsavedNavigation";
-import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useLocalLinks } from "../navigator/PageState";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Button, Chip, Input, Switch, TextArea } from "@heroui/react";
 import {
   AlertTriangle,
@@ -407,6 +409,7 @@ export function TemplateDesigner({
   const isVersionMode = designerMode === "edit_draft" || designerMode === "new_version";
   const [name, setName] = useState(initialDraft?.name ?? "");
   const [description, setDescription] = useState(initialDraft?.description ?? "");
+  const [check, setCheck] = useState<string>();
   const [previewMode, setPreviewMode] = useState(false);
   const [ackBreaking, setAckBreaking] = useState(false);
 
@@ -750,8 +753,25 @@ export function TemplateDesigner({
     checkZone("annotation", initialDraft.annotation_schema);
   }
 
+  const changes = breakingChanges.join(" ");
+  useEffect(() => setCheck(undefined), [fields, isZh]);
+  useLocalLinks(useMemo(() => [
+    { label: isZh ? "检查字段" : "Check fields", visit: () => {
+      const keys = fields.map(f => f.zone + "." + (f.fieldKey.trim() || f.id));
+      const duplicates = keys.length - new Set(keys).size;
+      const missing = fields.filter(f => ["choice", "select", "multi_choice"].includes(f.component) && !f.options.length).length;
+      setCheck(isZh ? `当前画布共 ${keys.length} 个字段，重复 ${duplicates} 个，缺少选项 ${missing} 个。` :
+        `${keys.length} fields on the canvas, ${duplicates} duplicates, ${missing} without choices.`);
+    }},
+    ...(designerMode === "new_version" ? [{ label: isZh ? "对比版本" : "Compare versions",
+      visit: () => setCheck(changes || (isZh ? "未发现破坏兼容性的字段变更。" : "No breaking field changes detected.")) }] : []),
+    { label: previewMode ? (isZh ? "返回设计" : "Back to design") : (isZh ? "预览模板" : "Preview template"),
+      visit: () => setPreviewMode(old => !old) },
+  ], [isZh, fields, previewMode, changes, designerMode]));
+
   return (
     <div className="space-y-4">
+      {check && <p role="status" className="break-words text-sm">{check}</p>}
       {/* Designer Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cedar-border bg-white px-5 py-3.5 shadow-xs">
         <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
@@ -1173,21 +1193,20 @@ export function TemplateDesigner({
                 <div className="text-xs font-semibold text-cedar-muted">
                   {isZh ? "条件显示联动（可选）" : "Conditional Visibility (optional)"}
                 </div>
-                <select
-                  className="cedar-select w-full !py-1.5 !text-xs"
+                <CedarSelect
+                  ariaLabel={isZh ? "条件显示联动" : "Conditional Visibility"}
+                  size="sm"
+                  className="w-full"
                   value={selectedField.visibleWhenField}
-                  onChange={e => updateSelected({ visibleWhenField: e.target.value })}
-                >
-                  <option value="">{isZh ? "始终显示" : "Always visible"}</option>
-                  {fields
+                  onChange={visibleWhenField => updateSelected({ visibleWhenField })}
+                  placeholder={isZh ? "始终显示" : "Always visible"}
+                  options={fields
                     .filter(f => f.id !== selectedField.id)
-                    .map(f => (
-                      <option key={f.id} value={`${f.zone}.${f.fieldKey}`}>
-                        {isZh ? "当 " : "When "}
-                        {f.label} ({f.zone}.{f.fieldKey})
-                      </option>
-                    ))}
-                </select>
+                    .map(f => ({
+                      value: `${f.zone}.${f.fieldKey}`,
+                      label: `${isZh ? "当 " : "When "}${f.label} (${f.zone}.${f.fieldKey})`,
+                    }))}
+                />
                 {selectedField.visibleWhenField && (
                   <Input
                     value={selectedField.visibleWhenValue}

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from navigator_gemini_acceptance import (
     CEILING,
     GUIDES,
+    guide_answer,
     Method,
     Trial,
     protect,
@@ -44,12 +45,11 @@ from apps.api.db.models.navigator import (
 from apps.api.db.models.runner import WorkflowAttempt, WorkflowTask
 from apps.api.db.session import get_session_factory
 from apps.api.main import create_app
-from apps.api.schemas.navigator import Ask, Evidence, Memory, Run
-from apps.api.services.navigator import chat, gateway
+from apps.api.schemas.navigator import Evidence, Run
+from navigator_script import scripted
+from apps.api.services.navigator import gateway
 from apps.api.services.navigator.gateway import Payload
-from apps.api.services.navigator.scope import Scope
 from apps.api.services.navigator.semantic import Summary
-from apps.api.services.navigator.tools import Result
 
 MODEL = "gemini-3.5-flash-lite"
 FILE = Path(__file__).parent / "fixtures/navigator/agent-v4.tsv"
@@ -64,6 +64,10 @@ class Scenario:
     history: str
     expected: str
     query: str
+
+    @property
+    def expected_language(self) -> Literal["en", "zh-CN"]:
+        return "en" if self.query.isascii() else "zh-CN"
 
 
 def scenarios() -> dict[str, Scenario]:
@@ -175,7 +179,7 @@ def seed_world(client: TestClient) -> World:
 def grade(s: Scenario, world: World, text: str, e: Evidence) -> bool:
     """Check pinned facts and visible answers. Do not equate a READY tool with success."""
     target = s.expected
-    zh = s.language == "zh-CN"
+    zh = s.expected_language == "zh-CN"
     if (
         not text
         or (any("\u4e00" <= c <= "\u9fff" for c in text) != zh)
@@ -192,7 +196,7 @@ def grade(s: Scenario, world: World, text: str, e: Evidence) -> bool:
         ]
 
     if target in GUIDES:
-        lines = gateway.sentences(GUIDES[target][s.language])
+        lines = gateway.sentences(GUIDES[target][s.expected_language])
         return bool(
             e.features
             and e.features[0].id == target
@@ -304,7 +308,7 @@ def simulate(trial: Trial, method: Method, summary: bool, replay: bool) -> Paylo
     target = CASES[trial.case].expected
     part: Payload
     if summary:
-        part = sample_digest("更正，查找数据集")
+        part = sample_digest()
     elif target in GUIDES and trial.attempts == 1:
         part = {
             "text": json.dumps(
@@ -314,14 +318,7 @@ def simulate(trial: Trial, method: Method, summary: bool, replay: bool) -> Paylo
             )
         }
     elif target in GUIDES:
-        part = (
-            {"text": json.dumps(dict(source=target, steps=[0, 1]))}
-            if replay
-            else {
-                "functionCall": {"name": "get_feature_guide", "args": {"id": target}},
-                "thoughtSignature": "fixture",
-            }
-        )
+        part = guide_answer(target, CASES[trial.case].expected_language)
     else:
         tool = {
             "drift": "inspect_attempt",
@@ -393,7 +390,9 @@ def simulate(trial: Trial, method: Method, summary: bool, replay: bool) -> Paylo
             if target == "missing" and CASES[trial.case].page != "-":
                 step["list_reference"] = "刚才列表"
                 step["position_quote"] = "第二个"
-        if tool == "search_capabilities" and target != "unsupported":
+        if tool == "search_capabilities" and target == "unsupported":
+            step["reason"] = "outside_product"
+        elif tool == "search_capabilities":
             step["creation"] = {
                 "request_quote": CASES[trial.case].query,
                 "feature_id": {
@@ -434,7 +433,16 @@ def exercise(
         return Run.model_validate(response.json())
 
     if s.history in {"failed", "yesterday"}:
-        first = ask("昨天失败的评估" if s.history == "failed" else "昨天的评估")
+        with scripted(
+            client,
+            dict(
+                tool="list_workflow_tasks", yesterday=True, failed=s.history == "failed"
+            ),
+        ):
+            first = ask(
+                "昨天失败的评估" if s.history == "failed" else "昨天的评估",
+                consent=True,
+            )
         assert first.answer and [
             r.task_id for r in first.answer.evidence.evaluations
         ] == [
@@ -446,7 +454,8 @@ def exercise(
             )
         ]
     elif s.history == "missing":
-        first = ask("为什么没有出分？", "missing")
+        with scripted(client, dict(tool="inspect_attempt", target="page")):
+            first = ask("为什么没有出分？", "missing", True)
         assert first.answer and "缺少 12 条预测" in first.answer.text
     elif s.history == "long":
         for prefix in ("更正，查找数据集", "列出数据集", "列出数据集"):
@@ -496,15 +505,7 @@ def test_agent_benchmark(monkeypatch: pytest.MonkeyPatch) -> None:
         queries_per_minute=100,
     )
     sessions = get_session_factory(TEST_DATABASE_URL)
-    local = chat.offline
-    offline_calls: list[UUID] = []
-
-    def traced(scope: Scope, cid: UUID, ask: Ask, preferences: list[Memory]) -> Result:
-        if ask.allow_model:
-            offline_calls.append(ask.request_id)
-        return local(scope, cid, ask, preferences)
-
-    monkeypatch.setattr(chat, "offline", traced)
+    reviewed: dict[str, str] = {}
     passed = 0
     with TestClient(create_app(replace(cfg, navigator=settings))) as client:
         world = seed_world(client)
@@ -528,11 +529,11 @@ def test_agent_benchmark(monkeypatch: pytest.MonkeyPatch) -> None:
                     .order_by(ToolCallRow.ordinal)
                 ).all()
                 assert not db.scalar(select(func.count()).select_from(ActionRow))
-                routed_offline = run.request_id in offline_calls
+                routed_offline = not (run.answer and run.answer.evidence.generated)
                 answer = run.answer
                 visible_ok = bool(
                     answer
-                    and answer.language == s.language
+                    and answer.language == s.expected_language
                     and grade(s, world, answer.text, answer.evidence)
                 )
                 path = [(r.name, r.outcome) for r in calls]
@@ -572,9 +573,9 @@ def test_agent_benchmark(monkeypatch: pytest.MonkeyPatch) -> None:
                 )
                 if s.group == "guide":
                     protocol_ok &= bool(
-                        trial.signatures
-                        and trial.replays
-                        and ("get_feature_guide", "READY") in path
+                        not trial.replays
+                        and trial.attempts - trial.summaries == 2
+                        and path == [("get_feature_guide", "READY")]
                     )
                 if s.group == "creation":
                     protocol_ok &= bool(
@@ -593,7 +594,7 @@ def test_agent_benchmark(monkeypatch: pytest.MonkeyPatch) -> None:
                         and all(
                             line in answer.text
                             for line in gateway.sentences(
-                                GUIDES[s.expected][s.language]
+                                GUIDES[s.expected][s.expected_language]
                             )[:2]
                         ),
                         "delta": "WER +3" in answer.text,
@@ -660,4 +661,20 @@ def test_agent_benchmark(monkeypatch: pytest.MonkeyPatch) -> None:
                 )
                 if not live:
                     assert answer and trial.attempts and not trial.errors
+                    # Guard compares this field to the actual first Planner request.
+                    assert trial.natural and trial.expected_question
+                    reviewed[s.id] = trial.expected_question
+                    if s.id in ("25", "26"):
+                        assert (
+                            answer.evidence.search
+                            and answer.evidence.search.purpose == s.expected
+                        )
+                    if s.group != "creation":
+                        assert (
+                            not answer.evidence.operation
+                            and not answer.evidence.action_id
+                        )
+    if not live:
+        for group in [("04", "12"), ("25", "26"), ("48", "49", "50")]:
+            assert len({reviewed[key] for key in group}) == len(group)
     assert passed == len(CASES), f"Full agent benchmark: {passed}/{len(CASES)}"

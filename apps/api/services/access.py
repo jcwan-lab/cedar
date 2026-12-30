@@ -25,9 +25,9 @@ from apps.api.db.models.access import (
     WorkspaceModuleGrant,
 )
 from apps.api.db.models.datasets import DatasetFolderMember
-from apps.api.db.models.templates import Project
+from apps.api.db.models.templates import Batch
 from apps.api.db.models.workflow import (
-    ProjectMemberRole,
+    BatchStep,
     StepAttempt,
     StepReservation,
     WorkspaceGroup,
@@ -457,14 +457,14 @@ def remove_workspace_member(db: Session, actor_user_id: UUID, workspace_id: UUID
         select(WorkspaceMember).where(
             WorkspaceMember.workspace_id == workspace_id,
             WorkspaceMember.user_id == target_user_id,
-        )
+        ).with_for_update()
     )
     if member is None:
         raise AccessError(404, AccessErrorCode.MEMBER_NOT_FOUND, "Workspace member not found")
 
     now = _utcnow()
 
-    # 1. Clean up module grants, dataset folder memberships, workspace groups, and project roles atomically
+    # 1. Clean up module grants, dataset folder memberships, workspace groups, and direct assignments atomically
     db.execute(
         delete(WorkspaceModuleGrant).where(
             WorkspaceModuleGrant.workspace_id == workspace_id,
@@ -484,13 +484,14 @@ def remove_workspace_member(db: Session, actor_user_id: UUID, workspace_id: UUID
             WorkspaceGroupMember.group_id.in_(ws_group_ids),
         )
     )
-    ws_project_ids = select(Project.id).where(Project.workspace_id == workspace_id)
-    db.execute(
-        delete(ProjectMemberRole).where(
-            ProjectMemberRole.user_id == target_user_id,
-            ProjectMemberRole.project_id.in_(ws_project_ids),
-        )
-    )
+    for batch in db.scalars(select(Batch).where(
+        Batch.workspace_id == workspace_id, Batch.reviewer_user_ids.bool_op("?")(str(target_user_id)),
+    ).with_for_update()):
+        batch.reviewer_user_ids = [u for u in batch.reviewer_user_ids if u != str(target_user_id)]
+    for step in db.scalars(select(BatchStep).join(Batch).where(
+        Batch.workspace_id == workspace_id, BatchStep.assigned_user_ids.bool_op("?")(str(target_user_id)),
+    ).with_for_update(of=BatchStep)):
+        step.assigned_user_ids = [u for u in step.assigned_user_ids if u != str(target_user_id)]
 
     # 2. Release in-flight step attempt leases & personal designations (preserving drafts) and reservations
     held_attempts = list(

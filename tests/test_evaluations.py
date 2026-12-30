@@ -260,12 +260,6 @@ def _setup_asr_eval_fixture(client: TestClient) -> dict[str, Any]:
 
     # Create project, batch, annotate & approve 2 ASR utterances
     proj = client.post(f"/api/workspaces/{ws_id}/projects", json={"name": "ASR Proj"}, headers=admin_h).json()
-    for role in ("annotator", "reviewer"):
-        client.post(
-            f"/api/workspaces/{ws_id}/projects/{proj['id']}/roles/members",
-            json={"user_id": str(admin.id), "role": role},
-            headers=admin_h,
-        )
     batch = client.post(
         f"/api/workspaces/{ws_id}/projects/{proj['id']}/batches",
         json={"name": "ASR B1", "template_version_id": asr_ver_id},
@@ -275,8 +269,8 @@ def _setup_asr_eval_fixture(client: TestClient) -> dict[str, Any]:
         f"/api/workspaces/{ws_id}/batches/{batch['id']}/steps",
         json={
             "steps": [
-                {"name": "Annotate", "kind": "annotate", "allowed_role": "annotator"},
-                {"name": "Review", "kind": "review", "allowed_role": "reviewer", "allow_self_review": True},
+                {"name": "Annotate", "kind": "annotate", "assigned_user_ids": [str(admin.id)]},
+                {"name": "Review", "kind": "review", "assigned_user_ids": [str(admin.id)], "allow_self_review": True},
             ]
         },
         headers=admin_h,

@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { RecordId } from "../../components/RecordId";
+import { CedarSelect } from "../../components/CedarSelect";
+import { usePageLayer, useLocalLinks } from "../navigator/PageState";
+import { useEffect, useState, useRef, useMemo } from "react";
 import { Button, Chip, Input } from "@heroui/react";
 import {
   ArrowLeft,
@@ -433,7 +436,31 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
     setValResult(null);
   }
 
+  const selectedTemplate = templates.find(t => t.id === selectedTemplateId) ?? null;
+  const activeVersion = selectedTemplate?.versions.find(v => v.id === selectedVersionId)
+    ?? selectedTemplate?.versions.at(-1) ?? null;
+  const validationSequence = useRef(0);
+  usePageLayer(designerOpen ? {
+    view: "template_designer", template_id: designerDraft?.templateId ?? undefined,
+    version_id: designerDraft?.versionId ?? undefined,
+  } : null, undefined, 4);
+  usePageLayer(selectedTemplate && !designerOpen && (detailTab !== "validate" || activeVersion)
+    ? { view: "template", object_id: selectedTemplate.id, template_version_id: activeVersion?.id, template_tab: detailTab }
+    : null, selectedTemplate?.name);
+  useEffect(() => {
+    validationSequence.current++;
+    setValResult(null);
+  }, [workspaceId, selectedTemplateId, activeVersion?.id, valInputs, valAnnotations]);
+  // Validate in the template UI. Sample fields never enter a chat request.
+  useLocalLinks(useMemo(() => selectedTemplate && activeVersion && detailTab === "validate" && !designerOpen
+    ? [{
+        label: isZh ? "校验当前样本" : "Validate current sample",
+        visit: () => void handleRunValidation(selectedTemplate, activeVersion),
+      }]
+    : [], [workspaceId, selectedTemplate, activeVersion, detailTab, designerOpen, isZh, valInputs, valAnnotations]));
+
   async function handleRunValidation(template: TemplateItem, version: TemplateVersion) {
+    const sequence = ++validationSequence.current;
     const inSchemaProps = (version.input_schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
     const annSchemaProps = (version.annotation_schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
     const inObj: Record<string, unknown> = {};
@@ -452,7 +479,10 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
       annObj,
     );
     const apiRes = await validateSampleOnServer(workspaceId, template.id, version.id, inObj, annObj);
-    const apiIssues = apiRes.ok ? apiRes.data.issues : [];
+    if (sequence !== validationSequence.current) return;
+    const apiIssues = apiRes.ok ? apiRes.data.issues : [
+      { path: "API", message: isZh ? "校验服务不可用，请重试。" : "Validation unavailable. Try again." },
+    ];
     setValResult({
       valid: localIssues.length === 0 && apiIssues.length === 0 && apiRes.ok,
       localIssues,
@@ -479,12 +509,7 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
   }
 
   // === Full-Page Template Detail Workspace (Versions | Schema & Layout | Validation Test) ===
-  const selectedTemplate = templates.find(t => t.id === selectedTemplateId) ?? null;
   if (selectedTemplate) {
-    const activeVersion =
-      selectedTemplate.versions.find(v => v.id === selectedVersionId) ??
-      selectedTemplate.versions[selectedTemplate.versions.length - 1] ??
-      null;
 
     const inputProps = (activeVersion?.input_schema?.properties as Record<string, Record<string, unknown>>) ?? {};
     const annProps = (activeVersion?.annotation_schema?.properties as Record<string, Record<string, unknown>>) ?? {};
@@ -763,15 +788,14 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
                           <span className="font-mono text-[10px] text-cedar-subtle">{propType}</span>
                         </div>
                         {propType === "boolean" ? (
-                          <select
-                            className="cedar-select w-full"
+                          <CedarSelect
+                            ariaLabel={k}
+                            className="w-full"
                             value={valInputs[k] ?? ""}
-                            onChange={e => setValInputs(prev => ({ ...prev, [k]: e.target.value }))}
-                          >
-                            <option value="">{isZh ? "（未填）" : "(empty)"}</option>
-                            <option value="true">true</option>
-                            <option value="false">false</option>
-                          </select>
+                            onChange={value => setValInputs(prev => ({ ...prev, [k]: value }))}
+                            placeholder={isZh ? "（未填）" : "(empty)"}
+                            options={[{ value: "true", label: "true" }, { value: "false", label: "false" }]}
+                          />
                         ) : (
                           <Input
                             value={valInputs[k] ?? ""}
@@ -810,15 +834,14 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
                           <span className="font-mono text-[10px] text-cedar-subtle">{propType}</span>
                         </div>
                         {propType === "boolean" ? (
-                          <select
-                            className="cedar-select w-full"
+                          <CedarSelect
+                            ariaLabel={k}
+                            className="w-full"
                             value={valAnnotations[k] ?? ""}
-                            onChange={e => setValAnnotations(prev => ({ ...prev, [k]: e.target.value }))}
-                          >
-                            <option value="">{isZh ? "（未填）" : "(empty)"}</option>
-                            <option value="true">true</option>
-                            <option value="false">false</option>
-                          </select>
+                            onChange={value => setValAnnotations(prev => ({ ...prev, [k]: value }))}
+                            placeholder={isZh ? "（未填）" : "(empty)"}
+                            options={[{ value: "true", label: "true" }, { value: "false", label: "false" }]}
+                          />
                         ) : (
                           <Input
                             value={valAnnotations[k] ?? ""}
@@ -917,7 +940,7 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
               </Chip>
             )}
           </div>
-          <div className="text-xs text-cedar-muted">{t.description || t.id.slice(0, 8)}</div>
+          <div className="text-xs text-cedar-muted">{t.description}</div>
         </button>
       ),
     },
@@ -950,9 +973,12 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
       render: t => (
         <div className="flex flex-wrap gap-1.5">
           {t.versions.map(v => (
-            <Chip key={v.id} size="sm" variant="soft" color={v.status === "published" ? "success" : "warning"}>
-              v{v.version} · {v.status}
-            </Chip>
+            <span key={v.id} className="inline-flex items-center gap-1">
+              <Chip size="sm" variant="soft" color={v.status === "published" ? "success" : "warning"}>
+                v{v.version} · {v.status}
+              </Chip>
+              <RecordId value={v.id} locale={locale} />
+            </span>
           ))}
         </div>
       ),
@@ -1022,6 +1048,7 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
       )}
 
       <PaginatedTable
+        navigatorView="templates"
         rows={templates}
         rowKey={t => t.id}
         columns={columns}

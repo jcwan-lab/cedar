@@ -94,6 +94,7 @@ def create_runner(
     actor_user_id: UUID,
     name: str,
     description: str = "",
+    commit: bool = True,
 ) -> RunnerResponse:
     runner = Runner(
         workspace_id=workspace_id,
@@ -102,7 +103,10 @@ def create_runner(
         created_by=actor_user_id,
     )
     db.add(runner)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return _to_runner(db, runner)
 
 
@@ -113,20 +117,24 @@ def update_runner(
     runner_id: UUID,
     name: str,
     description: str = "",
+    commit: bool = True,
 ) -> RunnerResponse:
     runner = db.scalar(select(Runner).where(Runner.id == runner_id, Runner.workspace_id == workspace_id))
     if runner is None:
         raise EvaluationError(404, EvaluationErrorCode.RUNNER_NOT_FOUND, "Runner not found")
     runner.name = name.strip()
     runner.description = description
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return _to_runner(db, runner)
 
 
 def list_runners(db: Session, workspace_id: UUID) -> list[RunnerResponse]:
     rows = list(
         db.scalars(
-            select(Runner).where(Runner.workspace_id == workspace_id).order_by(Runner.created_at.asc())
+            select(Runner).where(Runner.workspace_id == workspace_id).order_by(Runner.created_at.asc(), Runner.id)
         ).all()
     )
     return [_to_runner(db, r) for r in rows]
@@ -361,6 +369,7 @@ def create_model(
     actor_user_id: UUID,
     name: str,
     description: str = "",
+    commit: bool = True,
 ) -> ModelResponse:
     model = Model(
         workspace_id=workspace_id,
@@ -369,13 +378,16 @@ def create_model(
         created_by=actor_user_id,
     )
     db.add(model)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return _to_model(db, model)
 
 
 def list_models(db: Session, workspace_id: UUID) -> list[ModelResponse]:
     rows = list(
-        db.scalars(select(Model).where(Model.workspace_id == workspace_id).order_by(Model.created_at.asc())).all()
+        db.scalars(select(Model).where(Model.workspace_id == workspace_id).order_by(Model.created_at.asc(), Model.id)).all()
     )
     return [_to_model(db, m) for m in rows]
 

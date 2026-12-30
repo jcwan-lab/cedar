@@ -5,6 +5,7 @@ from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
+from navigator_script import with_answers
 from fastapi.testclient import TestClient
 from navigator_gemini_acceptance import fixture_plan
 from sqlalchemy import select
@@ -73,23 +74,28 @@ def test_planner_and_rolling_sources(monkeypatch: pytest.MonkeyPatch) -> None:
         if "Summarize reviewed" in text:
             assert set(schema["required"]) == {
                 "summary",
+                "retire",
                 "current_goal",
                 "corrections",
                 "key_facts",
                 "decisions",
                 "pending_tasks",
             }
-            assert "source" in schema["$defs"]["Citation"]["required"]
+            ids = schema["$defs"]["Quote"]["enum"]
+            assert ids
+            headline = schema["properties"]["summary"]
+            if summaries:
+                assert headline["enum"] == [k for k in ids if not k.startswith("P")]
+            else:
+                assert headline["$ref"] == "#/$defs/Quote"
             summaries += 1
             ctx = json.loads(body["contents"][0]["parts"][0]["text"])["context"]
             seq = ctx["sources"][-1]["sequence"]
             if summaries > 1:
                 assert ctx["previous"] and ctx["previous"]["schema_version"] == 2
             reply = {
-                "summary": {
-                    "source": seq if not invalid else 999999,
-                    "text": ctx["sources"][-1]["question"][:12],
-                },
+                "summary": "Q999999.1" if invalid else f"Q{seq}.1",
+                "retire": [],
                 "current_goal": None,
                 "key_facts": [],
                 "corrections": [],
@@ -106,6 +112,7 @@ def test_planner_and_rolling_sources(monkeypatch: pytest.MonkeyPatch) -> None:
             allowed = {
                 t
                 for b in schema["properties"]["call"]["anyOf"]
+                if "tool" in b["properties"]
                 for t in b["properties"]["tool"]["enum"]
             }
             assert set(request["context"]["contracts"]) == allowed
@@ -125,7 +132,7 @@ def test_planner_and_rolling_sources(monkeypatch: pytest.MonkeyPatch) -> None:
             "candidates": [{"content": {"parts": [{"text": json.dumps(reply)}]}}],
         }
 
-    monkeypatch.setattr(gateway, "post", fake)
+    monkeypatch.setattr(gateway, "post", with_answers(fake))
     cfg = replace(
         AppSettings.from_env(),
         navigator=replace(
@@ -227,7 +234,7 @@ def test_planner_and_rolling_sources(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(gateway, "post", unavailable)
         assert submit(16, "列出数据集")["fallback"] == "model_unavailable"
         assert calls == ["countTokens"] and snapshot() == second
-        monkeypatch.setattr(gateway, "post", fake)
+        monkeypatch.setattr(gateway, "post", with_answers(fake))
         steps.append({"tool": "create_dataset", "finish": True})
         blocked = submit(17, "帮我创建数据集")
         assert blocked["fallback"] == "invalid_tool"
@@ -275,7 +282,7 @@ def test_planner_and_rolling_sources(monkeypatch: pytest.MonkeyPatch) -> None:
                 .where(ModelCallRow.run_id == UUID(resumed["id"]))
                 .order_by(ModelCallRow.ordinal)
             ).all()
-            assert ordinals == [1, 5, 6]
+            assert ordinals == [1, 2, 5, 6]
         steps.append(
             {
                 "tool": "search_capabilities",
@@ -444,7 +451,7 @@ def test_partial_answers_and_exclusions(monkeypatch: pytest.MonkeyPatch) -> None
             ],
         }
 
-    monkeypatch.setattr(gateway, "post", fake)
+    monkeypatch.setattr(gateway, "post", with_answers(fake))
     with TestClient(
         create_app(
             replace(
@@ -552,9 +559,6 @@ def test_online_skips_shortcuts_even_on_an_evaluation_page(
     from apps.api.schemas.navigator import Run
     from apps.api.db.models.navigator import ActionRow
 
-    def reject(*args: object, **kwargs: object) -> None:
-        pytest.fail("Online request consulted a local semantic rule")
-
     query = "帮我创建一个标注项目"
     asked = []
 
@@ -597,7 +601,7 @@ def test_online_skips_shortcuts_even_on_an_evaluation_page(
         headers = login(client)
         url = base + "/navigator/conversations"
         cid = client.post(url, headers=headers).json()["id"]
-        monkeypatch.setattr(gateway, "post", provider)
+        monkeypatch.setattr(gateway, "post", with_answers(provider))
         for module, attr in [
             (chat, "offline"),
             (planner, "local_route"),
@@ -605,7 +609,7 @@ def test_online_skips_shortcuts_even_on_an_evaluation_page(
             (memory, "search_features"),
             (resources, "parse_search"),
         ]:
-            monkeypatch.setattr(module, attr, reject)
+            assert not hasattr(module, attr)
         answer = client.post(
             url + "/" + cid + "/messages",
             headers=headers,
@@ -674,16 +678,20 @@ def test_ordered_pair_and_version_page_creation(
         props = next(
             b["properties"]
             for b in schema["properties"]["call"]["anyOf"]
-            if plan["tool"] in b["properties"]["tool"]["enum"]
+            if "tool" in b["properties"] and plan["tool"] in b["properties"]["tool"]["enum"]
+            and ("creation" not in plan or "creation" in b["properties"])
         )
         if plan["tool"] == "compare_runs":
             assert "positions" in props and "second_position" not in props
         else:
             assert "positions" not in props
+            creation = props["creation"]["properties"]
             assert (
-                "evaluations.create"
-                in props["creation"]["properties"]["feature_id"]["enum"]
+                creation["feature_id"]
+                == creation["following"]["items"]
+                == {"$ref": "#/$defs/operation"}
             )
+            assert "evaluations.create" in schema["$defs"]["operation"]["enum"]
             assert "create_evaluation_run" not in props["tool"]["enum"]
         return {
             "modelVersion": route.model,
@@ -693,7 +701,7 @@ def test_ordered_pair_and_version_page_creation(
             ],
         }
 
-    monkeypatch.setattr(gateway, "post", provider)
+    monkeypatch.setattr(gateway, "post", with_answers(provider))
     settings = replace(enabled(), review_text=approve_fixture, writes_enabled=True)
     with TestClient(
         create_app(replace(AppSettings.from_env(), navigator=settings))

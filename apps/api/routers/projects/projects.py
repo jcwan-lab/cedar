@@ -10,7 +10,7 @@ from apps.api.enums.access import ModuleKey
 from apps.api.schemas.datasets import CreateProjectExportTaskRequest, ProjectExportTaskResponse
 from apps.api.schemas.templates import (
     BatchResponse,
-    CreateBatchRequest,
+    CreateWorkflowBatchRequest,
     CreateProjectRequest,
     ProjectResponse,
     UpdateProjectRequest,
@@ -103,7 +103,7 @@ def get_project_batches(
 def post_create_batch(
     workspace_id: UUID,
     project_id: UUID,
-    payload: CreateBatchRequest,
+    payload: CreateWorkflowBatchRequest,
     auth: Annotated[AuthenticatedContext, Depends(get_current_auth)],
     db: Annotated[Session, Depends(get_db)],
 ) -> BatchResponse:
@@ -115,6 +115,7 @@ def post_create_batch(
         project_id=project_id,
         name=payload.name,
         template_version_id=payload.template_version_id,
+        steps=payload.steps,
     )
 
 

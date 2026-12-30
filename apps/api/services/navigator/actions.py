@@ -6,7 +6,7 @@ from hashlib import sha256
 from uuid import UUID, uuid4
 
 from pydantic import TypeAdapter
-from sqlalchemy import or_, select, update
+from sqlalchemy import Select, or_, select, update
 
 from apps.api.core.errors import CedarError
 from apps.api.core.storage import get_object_storage
@@ -21,12 +21,16 @@ from apps.api.db.models.datasets import (
 from apps.api.db.models.evaluation import Model, ModelVersion
 from apps.api.db.models.navigator import ActionRow, ConversationRow, RunRow
 from apps.api.db.models.runner import Runner, RunnerVersion
-from apps.api.db.models.templates import Batch, Template, TemplateVersion
+from apps.api.db.models.templates import Batch, Template, TemplateVersion, Project
 from apps.api.db.models.workflow import SourceItem
 from apps.api.enums.access import ModuleKey
 from apps.api.enums.templates import TemplateOwnership
 from apps.api.schemas.navigator import (
     ActionView,
+    ControlledDraft,
+    BatchDraft,
+    EditRunnerDraft,
+    EditProjectDraft,
     Confirmation,
     DatasetDraft,
     Draft,
@@ -35,6 +39,8 @@ from apps.api.schemas.navigator import (
     Option,
     Options,
     ProjectDraft,
+    RunnerDraft,
+    ModelDraft,
 )
 from apps.api.services.access import assert_workspace_module_access
 from apps.api.services.datasets.folders import get_accessible_folder_ids
@@ -42,13 +48,22 @@ from apps.api.services.datasets.regression import (
     create_dataset,
     validate_dataset_target,
 )
+from apps.api.services.evaluation.registry import (
+    create_runner,
+    create_model,
+    update_runner,
+)
 from apps.api.services.evaluation.runs import (
     create_evaluation_run,
     validate_evaluation_target,
 )
-from apps.api.services.navigator.registry import TOOLS, WRITES
+from sqlalchemy.orm import Session
+from apps.api.schemas.navigator_extra import WebDraft
+from apps.api.services.navigator import web_forms
+from apps.api.services.navigator.registry import TOOLS, WRITES, ISOLATED, FORMS
+from apps.api.services.navigator import controlled
 from apps.api.services.navigator.scope import Scope, conflict, missing
-from apps.api.services.templates import create_project
+from apps.api.services.templates import create_project, update_project, create_batch
 
 DRAFT = TypeAdapter(Draft)
 OPERATION = TypeAdapter(Operation)
@@ -62,8 +77,29 @@ def check(scope: Scope, tool: str, *, writing: bool = True) -> None:
         or (writing and not scope.settings.writes_enabled)
     ):
         raise missing()
+    if tool in ISOLATED:
+        controlled.require_local(scope)
+        if not web_forms.permitted(scope, tool):
+            raise missing()
+        if WRITES[tool].value == "tasks":
+            # Personal leases use the workflow role and lease gate, not a module grant.
+            return
     assert_workspace_module_access(
         scope.db, scope.user_id, scope.workspace_id, ModuleKey(WRITES[tool])
+    )
+
+
+def published_versions(ws: UUID) -> Select[tuple[TemplateVersion, str]]:
+    return (
+        select(TemplateVersion, Template.name)
+        .join(Template, Template.id == TemplateVersion.template_id)
+        .where(
+            TemplateVersion.status == "published",
+            or_(
+                Template.workspace_id == ws,
+                Template.ownership == TemplateOwnership.SYSTEM,
+            ),
+        )
     )
 
 
@@ -72,9 +108,56 @@ def options(
 ) -> Options:
     check(scope, tool)
     db, ws = scope.db, scope.workspace_id
+    if tool in FORMS:
+        return Options(
+            targets=web_forms.options(scope, tool, offset),
+            fields=web_forms.fields(tool),
+        )
+    if tool in ISOLATED:
+        return Options(targets=controlled.options(scope, tool, offset))
     result = Options()
     folders = get_accessible_folder_ids(db, ws, scope.user_id)
-    if tool == "create_dataset":
+    if tool in ("update_project", "create_batch"):
+        result.projects = [
+            Option(
+                id=r.id,
+                label=r.name,
+                description=r.description if tool == "update_project" else "",
+            )
+            for r in db.scalars(
+                select(Project)
+                .where(Project.workspace_id == ws)
+                .order_by(Project.name, Project.id)
+                .offset(offset)
+                .limit(10)
+            )
+        ]
+        if tool == "create_batch":
+            result.templates = [
+                Option(id=v.id, label=f"{title} · v{v.version}")
+                for v, title in db.execute(
+                    published_versions(ws)
+                    .order_by(
+                        Template.name,
+                        TemplateVersion.version.desc(),
+                        TemplateVersion.id,
+                    )
+                    .offset(offset)
+                    .limit(10)
+                )
+            ]
+    elif tool == "update_runner":
+        result.runners = [
+            Option(id=r.id, label=r.name, description=r.description)
+            for r in db.scalars(
+                select(Runner)
+                .where(Runner.workspace_id == ws)
+                .order_by(Runner.name, Runner.id)
+                .offset(offset)
+                .limit(10)
+            )
+        ]
+    elif tool == "create_dataset":
         result.folders = [
             Option(id=f.id, label=f.name, template_id=f.template_id)
             for f in db.scalars(
@@ -182,7 +265,46 @@ def options(
 
 def labels(scope: Scope, command: Draft) -> dict[str, str]:
     check(scope, command.tool)
+    if isinstance(command, WebDraft):
+        return web_forms.labels(scope, command)
+    if isinstance(command, ControlledDraft):
+        return controlled.labels(scope, command)
     db, ws = scope.db, scope.workspace_id
+    if isinstance(command, (EditRunnerDraft, EditProjectDraft, BatchDraft)):
+        if isinstance(command, EditRunnerDraft):
+            target = db.scalar(
+                select(Runner)
+                .where(Runner.id == command.runner_id, Runner.workspace_id == ws)
+                .with_for_update()
+            )
+        else:
+            target = db.scalar(
+                select(Project)
+                .where(Project.id == command.project_id, Project.workspace_id == ws)
+                .with_for_update()
+            )
+        if not target:
+            raise missing()
+        if isinstance(command, BatchDraft):
+            selected = db.execute(
+                published_versions(ws)
+                .where(TemplateVersion.id == command.template_version_id)
+                .with_for_update(read=True)
+            ).one_or_none()
+            if not selected:
+                raise missing()
+            v, title = selected
+            return {
+                "template": f"{title} · v{v.version}",
+                "schema_digest": v.schema_digest,
+                "project": target.name,
+            }
+        if (command.name, command.description) == (target.name, target.description):
+            raise CedarError(422, "navigator.no_changes", "No changes to preview")
+        return {
+            "previous_name": target.name,
+            "previous_description": target.description,
+        }
     if isinstance(command, DatasetDraft):
         db.scalar(
             select(DatasetFolder.id)
@@ -264,6 +386,8 @@ def prepare(scope: Scope, run: RunRow, command: Draft, version: int) -> UUID:
         state=PENDING,
         expires_at=utcnow() + timedelta(minutes=10),
     )
+    if isinstance(command, WebDraft):
+        row.payload = web_forms.retain(row.session_id, row.id, row.expires_at, command)
     row.fingerprint = digest(row, data)
     scope.db.add(row)
     scope.db.flush()
@@ -271,11 +395,28 @@ def prepare(scope: Scope, run: RunRow, command: Draft, version: int) -> UUID:
 
 
 def invalidate(scope: Scope, cid: UUID) -> None:
-    scope.db.execute(
+    changed = scope.db.execute(
         update(ActionRow)
         .where(ActionRow.conversation_id == cid, ActionRow.state == PENDING)
         .values(state="stale", payload=None)
+        .returning(ActionRow.session_id, ActionRow.id)
     )
+    for session, action in changed:
+        web_forms.discard(session, action)
+
+
+def stored(row: ActionRow) -> Draft | None:
+    if row.tool not in FORMS:
+        return DRAFT.validate_python(row.payload)
+    command = web_forms.restore(row.session_id, row.id)
+    if (
+        command
+        and command.tool == row.tool
+        and row.payload
+        == {"digest": controlled.state_digest(command.model_dump(mode="json"))}
+    ):
+        return command
+    return None
 
 
 def view(row: ActionRow, fields: dict[str, str]) -> ActionView:
@@ -288,17 +429,75 @@ def view(row: ActionRow, fields: dict[str, str]) -> ActionView:
             fingerprint=row.fingerprint,
             execution_key=row.execution_key,
         ),
-        parameters=DRAFT.validate_python(row.payload) if row.state == PENDING else None,
-        labels=fields if row.state == PENDING else {},
+        parameters=stored(row) if row.state == PENDING else None,
+        labels=fields
+        if row.state == PENDING
+        else (
+            {"job_id": fields["job_id"]}
+            if row.state == "succeeded" and "job_id" in fields
+            else {}
+        ),
         expires_at=row.expires_at,
         resource_id=row.resource_id if row.state == "succeeded" else None,
         attempt_id=row.attempt_id,
     )
 
 
-def execute(scope: Scope, row: ActionRow, command: Draft) -> None:
+def execute(
+    scope: Scope, row: ActionRow, command: Draft, fields: dict[str, str]
+) -> None:
     db = scope.db
-    if isinstance(command, ProjectDraft):
+    if isinstance(command, WebDraft):
+        with Session(
+            bind=db.connection(), join_transaction_mode="create_savepoint"
+        ) as child:
+            row.resource_id = web_forms.execute(
+                scope, child, command, row.execution_key
+            )
+            child.commit()
+    elif isinstance(command, ControlledDraft):
+        receipt = controlled.execute(scope, command, row.execution_key, fields)
+        row.resource_id = receipt.resource
+        row.attempt_id = receipt.attempt
+    elif isinstance(command, BatchDraft):
+        row.resource_id = create_batch(
+            db,
+            scope.workspace_id,
+            scope.user_id,
+            command.project_id,
+            command.name,
+            command.template_version_id,
+            commit=False,
+        ).id
+    elif isinstance(command, EditRunnerDraft):
+        row.resource_id = update_runner(
+            db,
+            workspace_id=scope.workspace_id,
+            runner_id=command.runner_id,
+            name=command.name,
+            description=command.description,
+            commit=False,
+        ).id
+    elif isinstance(command, EditProjectDraft):
+        row.resource_id = update_project(
+            db,
+            workspace_id=scope.workspace_id,
+            project_id=command.project_id,
+            name=command.name,
+            description=command.description,
+            commit=False,
+        ).id
+    elif isinstance(command, (RunnerDraft, ModelDraft)):
+        service = create_runner if isinstance(command, RunnerDraft) else create_model
+        row.resource_id = service(
+            db,
+            workspace_id=scope.workspace_id,
+            actor_user_id=scope.user_id,
+            name=command.name,
+            description=command.description,
+            commit=False,
+        ).id
+    elif isinstance(command, ProjectDraft):
         row.resource_id = create_project(
             db,
             workspace_id=scope.workspace_id,
@@ -367,7 +566,11 @@ def review(
     )
     if not row:
         raise missing()
-    if WRITES.get(row.tool) not in scope.allowed and row.state == PENDING:
+    if row.state == PENDING and (
+        WRITES.get(row.tool) not in scope.allowed
+        or not web_forms.permitted(scope, row.tool)
+    ):
+        web_forms.discard(row.session_id, row.id)
         row.state = "stale"
         row.payload = None
         db.commit()
@@ -403,7 +606,10 @@ def review(
                     "succeeded",
                 )
                 db.commit()
-        if row.state == "succeeded" and row.tool != "create_project":
+        if row.state == "succeeded" and row.tool in (
+            "create_dataset",
+            "create_evaluation_run",
+        ):
             folders = get_accessible_folder_ids(db, scope.workspace_id, scope.user_id)
             if row.tool == "create_dataset":
                 if not db.scalar(
@@ -423,6 +629,25 @@ def review(
                     user_id=scope.user_id,
                     run_id=row.resource_id,
                 )
+        if row.tool in ISOLATED and row.state == "succeeded" and row.resource_id:
+            if row.tool in FORMS:
+                return view(
+                    row, web_forms.receipt_labels(scope, row.tool, row.resource_id)
+                )
+            else:
+                controlled.check_receipt(scope, row.tool, row.resource_id)
+        if row.tool == "create_batch" and row.state == "succeeded":
+            parent = db.scalar(
+                select(Batch.project_id).where(
+                    Batch.id == row.resource_id,
+                    Batch.workspace_id == scope.workspace_id,
+                )
+            )
+            if not parent:
+                raise missing()
+            return view(row, {}).model_copy(
+                update={"labels": {"project_id": str(parent)}}
+            )
         return view(row, {})
     if row.session_id != scope.auth.session_id:
         raise missing()
@@ -455,7 +680,12 @@ def review(
         row.state = "stale"
     fields: dict[str, str] = {}
     if row.state == PENDING:
-        command = DRAFT.validate_python(row.payload)
+        command = stored(row)
+        if command is None:
+            row.state = "stale"
+            row.payload = None
+            db.commit()
+            return view(row, {})
         try:
             fields = labels(scope, command)
         except CedarError:
@@ -472,15 +702,26 @@ def review(
             # A failed database transaction after storage upload must never cause an automatic second upload.
             try:
                 with db.begin_nested():
-                    execute(scope, row, command)
+                    execute(scope, row, command, fields)
             except Exception:
                 row.state = (
                     "outcome_unknown"
                     if isinstance(command, EvaluationDraft)
+                    or row.tool
+                    in ("cancel_evaluation", "trigger_evaluation", "retry_node")
                     else "failed"
                 )
     if row.state != PENDING:
+        web_forms.discard(row.session_id, row.id)
         row.payload = None
+    if row.tool in FORMS and row.resource_id and row.state == "succeeded":
+        fields = web_forms.receipt_labels(scope, row.tool, row.resource_id)
     response = view(row, fields)
+    if (
+        row.tool == "create_batch"
+        and row.state == "succeeded"
+        and isinstance(command, BatchDraft)
+    ):
+        response.labels = {"project_id": str(command.project_id)}
     db.commit()
     return response

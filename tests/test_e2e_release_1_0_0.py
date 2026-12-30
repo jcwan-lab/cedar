@@ -134,8 +134,6 @@ def test_release_1_0_0_e2e_four_customer_service_dialogues_and_asr_walkthrough()
             json={"name": "客服对话质检项目"},
             headers=admin_h,
         ).json()
-        client.post(f"/api/workspaces/{ws_id}/projects/{cs_proj['id']}/roles/members", json={"user_id": ann_user["id"], "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{cs_proj['id']}/roles/members", json={"user_id": rev_user["id"], "role": "reviewer"}, headers=admin_h)
 
         def _make_dlg_batch(name: str) -> tuple[str, str, str]:
             b = client.post(
@@ -147,8 +145,8 @@ def test_release_1_0_0_e2e_four_customer_service_dialogues_and_asr_walkthrough()
                 f"/api/workspaces/{ws_id}/batches/{b['id']}/steps",
                 json={
                     "steps": [
-                        {"name": "Annotate", "kind": "annotate", "allowed_role": "annotator"},
-                        {"name": "Review", "kind": "review", "allowed_role": "reviewer", "allow_self_review": False},
+                        {"name": "Annotate", "kind": "annotate", "assigned_user_ids": [ann_user["id"]]},
+                        {"name": "Review", "kind": "review", "assigned_user_ids": [rev_user["id"]], "allow_self_review": False},
                     ]
                 },
                 headers=admin_h,
@@ -380,8 +378,6 @@ def test_release_1_0_0_e2e_four_customer_service_dialogues_and_asr_walkthrough()
         client.post(f"/api/workspaces/{ws_id}/templates/{asr_tpl['id']}/versions/{asr_ver}/publish", headers=admin_h)
 
         asr_proj = client.post(f"/api/workspaces/{ws_id}/projects", json={"name": "ASR Benchmark Proj"}, headers=admin_h).json()
-        client.post(f"/api/workspaces/{ws_id}/projects/{asr_proj['id']}/roles/members", json={"user_id": str(admin.id), "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{asr_proj['id']}/roles/members", json={"user_id": str(admin.id), "role": "reviewer"}, headers=admin_h)
         asr_batch = client.post(
             f"/api/workspaces/{ws_id}/projects/{asr_proj['id']}/batches",
             json={"name": "ASR B1", "template_version_id": asr_ver},
@@ -391,8 +387,8 @@ def test_release_1_0_0_e2e_four_customer_service_dialogues_and_asr_walkthrough()
             f"/api/workspaces/{ws_id}/batches/{asr_batch['id']}/steps",
             json={
                 "steps": [
-                    {"name": "Transcribe", "kind": "annotate", "allowed_role": "annotator"},
-                    {"name": "QA", "kind": "review", "allowed_role": "reviewer", "allow_self_review": True},
+                    {"name": "Transcribe", "kind": "annotate", "assigned_user_ids": [str(admin.id)]},
+                    {"name": "QA", "kind": "review", "assigned_user_ids": [str(admin.id)], "allow_self_review": True},
                 ]
             },
             headers=admin_h,

@@ -2,11 +2,12 @@ from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import os
+from typing import TypedDict
 from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 
 from apps.api.core.errors import WorkflowError
 from apps.api.core.security import login_rate_limiter
@@ -15,24 +16,16 @@ from apps.api.db.models.workflow import AcceptedItem, StepAttempt
 from apps.api.db.session import get_engine, get_session_factory
 from apps.api.enums.workflow import (
     ActivitySignalType,
-    ClaimMode,
     DraftModule,
-    ProjectRole,
-    StepAttemptStatus,
-    StepKind,
-    WorkItemLifecycle,
 )
 from apps.api.main import create_app
 from apps.api.services.access import bootstrap_platform_admin
 from apps.api.services.drafts import DraftKey, close_draft, load_draft, save_draft
 from apps.api.services.workflow import (
     claim_next,
-    open_reserved_attempt,
-    release_remaining,
     report_active_time,
     save_attempt_draft,
     submit_annotation,
-    submit_review_decision,
     get_attempt_active_time,
 )
 
@@ -66,7 +59,21 @@ def clean_workflow_db(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, 
     login_rate_limiter.clear_all()
 
 
-def _bootstrap_env(client: TestClient) -> dict[str, object]:
+class WorkflowUser(TypedDict):
+    id: str
+    headers: dict[str, str]
+
+
+class WorkflowEnv(TypedDict):
+    ws_id: str
+    admin_id: str
+    admin_h: dict[str, str]
+    users: dict[str, WorkflowUser]
+    template_version_id: str
+    project_id: str
+
+
+def _bootstrap_env(client: TestClient) -> WorkflowEnv:
     session = get_session_factory(TEST_DATABASE_URL)()
     try:
         admin = bootstrap_platform_admin(session, "admin", "AdminPass123!")
@@ -87,7 +94,7 @@ def _bootstrap_env(client: TestClient) -> dict[str, object]:
         headers=admin_h,
     )
 
-    users: dict[str, dict[str, object]] = {}
+    users: dict[str, WorkflowUser] = {}
     for name in ("ann1", "ann2", "rev1"):
         u = client.post(
             "/api/admin/users",
@@ -199,10 +206,6 @@ def test_w1_w2_w3_concurrent_claim_return_rework_single_accepted_and_cancel() ->
         users = env["users"]
         proj_id = str(env["project_id"])
 
-        # Bind direct roles
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": users["ann1"]["id"], "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": users["ann2"]["id"], "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": users["rev1"]["id"], "role": "reviewer"}, headers=admin_h)
 
         # Two-step batch (annotate -> review)
         batch = client.post(
@@ -214,8 +217,8 @@ def test_w1_w2_w3_concurrent_claim_return_rework_single_accepted_and_cancel() ->
             f"/api/workspaces/{ws_id}/batches/{batch['id']}/steps",
             json={
                 "steps": [
-                    {"name": "Annotate", "kind": "annotate", "allowed_role": "annotator"},
-                    {"name": "Review", "kind": "review", "allowed_role": "reviewer"},
+                    {"name": "Annotate", "kind": "annotate", "assigned_user_ids": [users["ann1"]["id"], users["ann2"]["id"]]},
+                    {"name": "Review", "kind": "review", "assigned_user_ids": [users["rev1"]["id"]]},
                 ]
             },
             headers=admin_h,
@@ -349,7 +352,7 @@ def test_w1_w2_w3_concurrent_claim_return_rework_single_accepted_and_cancel() ->
         ).json()
         s_steps = client.post(
             f"/api/workspaces/{ws_id}/batches/{batch2['id']}/steps",
-            json={"steps": [{"name": "AnnotateOnly", "kind": "annotate", "allowed_role": "annotator"}]},
+            json={"steps": [{"name": "AnnotateOnly", "kind": "annotate", "assigned_user_ids": [users["ann1"]["id"], users["ann2"]["id"]]}]},
             headers=admin_h,
         ).json()
         s_items = client.post(
@@ -422,12 +425,6 @@ def test_w4_group_assignment_dedup_self_review_guard_and_leave_group_recovery() 
         client.post(f"/api/workspaces/{ws_id}/groups/{g_rev['id']}/members", json={"user_id": users["ann1"]["id"]}, headers=admin_h)
         client.post(f"/api/workspaces/{ws_id}/groups/{g_rev['id']}/members", json={"user_id": users["rev1"]["id"]}, headers=admin_h)
 
-        # Bind groups + direct ann1 -> deduped annotator count must be 2 (ann1 + ann2), not 3
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/groups", json={"group_id": g_ann["id"], "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": users["ann1"]["id"], "role": "annotator"}, headers=admin_h)
-        roles = client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/groups", json={"group_id": g_rev["id"], "role": "reviewer"}, headers=admin_h).json()
-        assert roles["deduped_annotator_count"] == 2
-        assert roles["deduped_reviewer_count"] == 2
 
         batch = client.post(
             f"/api/workspaces/{ws_id}/projects/{proj_id}/batches",
@@ -438,8 +435,8 @@ def test_w4_group_assignment_dedup_self_review_guard_and_leave_group_recovery() 
             f"/api/workspaces/{ws_id}/batches/{batch['id']}/steps",
             json={
                 "steps": [
-                    {"name": "Annotate", "kind": "annotate", "allowed_role": "annotator", "assigned_group_ids": [g_ann["id"]]},
-                    {"name": "Review", "kind": "review", "allowed_role": "reviewer", "assigned_group_ids": [g_rev["id"]]},
+                    {"name": "Annotate", "kind": "annotate", "assigned_group_ids": [g_ann["id"]]},
+                    {"name": "Review", "kind": "review", "assigned_group_ids": [g_rev["id"]]},
                 ]
             },
             headers=admin_h,
@@ -521,8 +518,6 @@ def test_w5_batch_reserve_5_complete_2_release_3_and_expiry() -> None:
         users = env["users"]
         proj_id = str(env["project_id"])
 
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": users["ann1"]["id"], "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": users["ann2"]["id"], "role": "annotator"}, headers=admin_h)
 
         batch = client.post(
             f"/api/workspaces/{ws_id}/projects/{proj_id}/batches",
@@ -536,7 +531,7 @@ def test_w5_batch_reserve_5_complete_2_release_3_and_expiry() -> None:
                     {
                         "name": "QuickAnnotate",
                         "kind": "annotate",
-                        "allowed_role": "annotator",
+                        "assigned_user_ids": [users["ann1"]["id"], users["ann2"]["id"]],
                         "claim_mode": "batch_reserve",
                         "max_reserved_per_user": 5,
                         "reservation_seconds": 300,
@@ -617,8 +612,6 @@ def test_w6_controllable_clock_active_time_heartbeat_audio_confirm_and_handover(
         ann1_id = UUID(str(users["ann1"]["id"]))
         ann2_id = UUID(str(users["ann2"]["id"]))
 
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": str(ann1_id), "role": "annotator"}, headers=admin_h)
-        client.post(f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members", json={"user_id": str(ann2_id), "role": "annotator"}, headers=admin_h)
 
         batch = client.post(
             f"/api/workspaces/{ws_id}/projects/{proj_id}/batches",
@@ -627,14 +620,14 @@ def test_w6_controllable_clock_active_time_heartbeat_audio_confirm_and_handover(
         ).json()
         steps = client.post(
             f"/api/workspaces/{ws_id}/batches/{batch['id']}/steps",
-            json=[{"name": "AudioStep", "kind": "annotate", "allowed_role": "annotator", "lease_seconds": 900, "inactivity_threshold_seconds": 180}]
+            json=[{"name": "AudioStep", "kind": "annotate", "assigned_user_ids": [str(ann1_id), str(ann2_id)], "lease_seconds": 900, "inactivity_threshold_seconds": 180}]
             if False
             else {
                 "steps": [
                     {
                         "name": "AudioStep",
                         "kind": "annotate",
-                        "allowed_role": "annotator",
+                        "assigned_user_ids": [str(ann1_id), str(ann2_id)],
                         "lease_seconds": 900,
                         "inactivity_threshold_seconds": 180,
                     }

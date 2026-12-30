@@ -1,11 +1,3 @@
-export const PROJECT_ROLES = {
-  PROJECT_ADMIN: "project_admin",
-  ANNOTATOR: "annotator",
-  REVIEWER: "reviewer",
-} as const;
-
-export type ProjectRole = (typeof PROJECT_ROLES)[keyof typeof PROJECT_ROLES];
-
 export const STEP_KINDS = {
   ANNOTATE: "annotate",
   REVIEW: "review",

@@ -4,12 +4,19 @@ import json
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from apps.api.db.serialization import CedarInputSchema
-from apps.api.enums.navigator import Target
-from apps.api.services.navigator.gateway import Payload, Unavailable, encoded
+from apps.api.enums.navigator import Destination, Target
+from apps.api.services.navigator.gateway import (
+    DIRECT_ANSWER_LIMIT,
+    Payload,
+    Unavailable,
+    encoded,
+)
 from apps.api.services.navigator.natural import Reviewed
+from apps.api.services.navigator.discovery import PROJECT_READS, READS
+from apps.api.services.navigator.registry import FORMS
 from apps.api.services.navigator.planner import FEATURES
 
 type Fact = Literal[
@@ -51,6 +58,15 @@ type CallIdentity = tuple[str, str | None, tuple[int, ...]]
 
 
 class Creation(CedarInputSchema):
+    following: list[str] = Field(default_factory=list, max_length=2)
+
+    @model_validator(mode="after")
+    def validate_following(self) -> "Creation":
+        keys = [self.feature_id, *self.following]
+        if len(set(keys)) != len(keys) or any(k not in FEATURES for k in keys):
+            raise ValueError("Unknown or duplicate creation step")
+        return self
+
     feature_id: str = Field(min_length=1, max_length=64)
     request_quote: str = Field(
         min_length=2,
@@ -68,21 +84,45 @@ class Creation(CedarInputSchema):
 
 
 class Step(CedarInputSchema):
+    topics: list[Destination] = Field(default_factory=list, min_length=1, max_length=3)
+
+    @field_validator("topics")
+    @classmethod
+    def distinct_topics(cls, topics: list[Destination]) -> list[Destination]:
+        if len(set(topics)) != len(topics):
+            raise ValueError("Duplicate knowledge topic")
+        return topics
+
+    saved_inputs: bool = Field(default=False, strict=True)
+    reason: Literal["outside_product"] | None = None
+    roster_quote: str | None = Field(
+        default=None, min_length=2, max_length=240, repr=False
+    )
     facts: list[Fact] = Field(
         default_factory=list,
         max_length=3,
-        description="All requested outputs, once each. Use [] outside fact queries.",
+        description="All requested facts once each.",
     )
     tool: str = Field(min_length=1, max_length=64)
     feature_id: str | None = Field(default=None, max_length=64)
+    project_source: Literal["page", "previous", "list"] | None = None
+    module: str | None = Field(default=None, min_length=1, max_length=32)
+    action: str | None = Field(default=None, min_length=1, max_length=64)
     positions: list[Annotated[int, Field(strict=True, ge=1, le=10)]] = Field(
         default_factory=list,
         min_length=1,
         max_length=3,
-        description="1-based entries in user order. One ordinal: [2]. A pair: [2,1]. Omit unless selecting list entries.",
+        description="One-based result positions in user order.",
     )
 
-    @field_validator("positions")
+    page_positions: list[Annotated[int, Field(strict=True, ge=1, le=100)]] = Field(
+        default_factory=list,
+        min_length=1,
+        max_length=10,
+        description="One-based visible rows in user order.",
+    )
+
+    @field_validator("positions", "page_positions")
     @classmethod
     def distinct_positions(cls, values: list[int]) -> list[int]:
         if len(set(values)) != len(values):
@@ -94,20 +134,20 @@ class Step(CedarInputSchema):
         min_length=1,
         max_length=120,
         repr=False,
-        description="Quote explicit list provenance only. An ordinal alone is not a list reference.",
+        description="Quote explicit list provenance, excluding the ordinal.",
     )
     position_quote: str | None = Field(
         default=None,
         min_length=1,
         max_length=64,
         repr=False,
-        description="Verbatim ordinal, separate from list_reference when choosing a list over the page.",
+        description="Quote the ordinal separately.",
     )
     target: Target | None = None
     each_result: bool = Field(
         default=False,
         strict=True,
-        description="Read details of each NEW list result only if explicitly asked.",
+        description="Only for explicit per-result details.",
     )
     keyword: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
     yesterday: bool = Field(default=False, strict=True)
@@ -116,7 +156,7 @@ class Step(CedarInputSchema):
     metric_keys: list[Literal["WER", "CER", "Accuracy"]] = Field(
         default_factory=list,
         max_length=3,
-        description="Distinct requested measures within one report or comparison.",
+        description="Distinct requested measures.",
     )
     purpose: Literal["train", "test"] | None = None
     exclude: Literal["train", "test"] | None = None
@@ -127,14 +167,20 @@ class Step(CedarInputSchema):
         # Irrelevant model arguments must not defeat duplicate detection.
         return (
             self.tool,
-            self.creation.feature_id
+            ",".join(sorted(self.topics))
+            if self.topics
+            else self.creation.feature_id
             if self.creation
-            else self.feature_id
+            else self.feature_id or self.action or self.module
             if self.tool in FEATURE_TOOLS
             else self.facts[0]
             if self.facts
             else None,
-            tuple(self.positions) if self.tool in READ_FACTS else (),
+            tuple(self.page_positions)
+            if self.tool in ("inspect_page_rows", "get_report_samples")
+            else tuple(self.positions)
+            if self.tool in READ_FACTS
+            else (),
         )
 
 
@@ -144,6 +190,8 @@ class References:
     previous: int = 0
     ordered: int = 0
     version: bool = False
+    projects: int = 0
+    open_project: bool = False
 
     def options(self) -> list[Target]:
         choices = [Target.UNRESOLVED]
@@ -162,6 +210,8 @@ class References:
             "page": "run" if self.page else "dataset_version" if self.version else None,
             "previous": "one run" if self.previous == 1 else None,
             "list_positions": list(range(1, self.ordered + 1)),
+            **({"project_page": True} if self.open_project else {}),
+            **({"project_previous": True} if self.projects == 1 else {}),
         }
 
 
@@ -172,18 +222,40 @@ def _field_schemas(
     references: References = References(),
     *,
     creations: tuple[str, ...] = (),
+    permitted: set[str] | None = None,
 ) -> Payload:
     schema = Step.model_json_schema()
     props = schema["properties"]
     definitions = schema.pop("$defs")
     props["tool"]["enum"] = available
+    del props["topics"]
+    if "get_domain_knowledge" in available:
+        topics = sorted({key.split(".")[0] for key in features} & set(Destination))
+        if not topics:
+            raise Unavailable("invalid_tool")
+        props["topics"] = {
+            "type": "array",
+            "items": {"type": "string", "enum": topics},
+            "minItems": 1,
+            "maxItems": min(3, len(topics)),
+            "description": "Distinct domains needed for the explanation, most relevant first.",
+        }
     props["target"] = {
         "type": "string",
         "enum": [t.value for t in references.options()],
-        "description": "Existing reference for a fact read only. Omit for a new search or action.",
+        "description": "Existing reference for a fact read.",
     }
-    if not references.ordered:
+    if not references.ordered and not references.projects:
         del props["positions"]
+    sources = (
+        (["page"] if references.open_project else [])
+        + (["previous"] if references.projects == 1 else [])
+        + (["list"] if references.projects else [])
+    )
+    if sources:
+        props["project_source"] = {"type": "string", "enum": sources}
+    else:
+        del props["project_source"]
     if not (references.ordered and references.page):
         del props["list_reference"], props["position_quote"]
     if "search_datasets" not in available:
@@ -192,12 +264,19 @@ def _field_schemas(
     if "search_capabilities" in available and choices:
         creation = definitions["Creation"]
         creation["description"] = (
-            "Explicit request to create. Use only with search_capabilities, without top-level feature_id."
+            "Explicit request to act now. Check permission and missing inputs before preview."
         )
         creation["properties"] = {
             "feature_id": {"type": "string", "enum": choices},
-            "request_quote": {"type": "string"},
+            "request_quote": creation["properties"]["request_quote"],
+            "following": {
+                "type": "array",
+                "items": {"type": "string", "enum": choices},
+                "maxItems": 2,
+                "description": "Other requested actions in order.",
+            },
         }
+        creation["properties"]["request_quote"].pop("title", None)
         props["creation"] = creation
     else:
         del props["creation"]
@@ -225,11 +304,34 @@ def _field_schemas(
             "enum": [key for key, _ in current.bindings],
             "description": "Use the exact placeholder for a named search.",
         }
+    # Only advertise lookups backed by a visible reader. This directory grants no execution rights.
+    directory = {
+        name: spec
+        for name, spec in READS.items()
+        if spec.feature in features and (permitted is None or name in permitted)
+    }
+    if directory:
+        props["module"] = {
+            "type": "string",
+            "enum": sorted({key.split(".")[0] for key in features}),
+            "description": "Discover a module when the reader is unknown.",
+        }
+        unloaded = sorted(directory.keys() - set(available))
+        if unloaded:
+            props["action"] = {
+                "type": "string",
+                "enum": unloaded,
+                "description": "Load a reader from discovery to query next.",
+            }
+        else:
+            del props["action"]
+    else:
+        del props["module"], props["action"]
     if features:
         props["feature_id"] = {
             "type": "string",
             "enum": features,
-            "description": "Guide, navigation or capability lookup. Use creation for a requested form.",
+            "description": "Visible feature for guidance, navigation or availability.",
         }
     else:
         del props["feature_id"]
@@ -242,7 +344,6 @@ def _field_schemas(
                 spec.update(choices[0])
         spec.pop("default", None)
         spec.pop("title", None)
-        spec.pop("description", None)
         spec.pop("minLength", None)
         spec.pop("maxLength", None)
     return props
@@ -251,8 +352,16 @@ def _field_schemas(
 # Step is the normalized internal operation. Only these fields appear on the wire.
 _REFERENCE = ("target", "positions", "list_reference", "position_quote")
 _ARGUMENTS: dict[str, tuple[str, ...]] = {
+    **{
+        name: ("keyword", "project_source", "positions")
+        if name in PROJECT_READS
+        else ("page_positions",)
+        if name in ("inspect_page_rows", "get_report_samples")
+        else ()
+        for name in READS
+    },
     "inspect_attempt": (*_REFERENCE, "outputs"),
-    "get_evaluation_context": (*_REFERENCE, "detail", "outputs"),
+    "get_evaluation_context": (*_REFERENCE, "detail", "saved_inputs", "outputs"),
     "get_pipeline_snapshot": (*_REFERENCE, "outputs"),
     "summarize_report": (*_REFERENCE, "metric_keys", "outputs"),
     "get_dataset_version": (*_REFERENCE, "outputs"),
@@ -264,11 +373,13 @@ _ARGUMENTS: dict[str, tuple[str, ...]] = {
     "list_workflow_tasks": ("keyword", "yesterday", "failed", "each_result", "facts"),
     "list_my_tasks": ("keyword", "task_status", "failed"),
     "inspect_background_job": ("keyword", "failed"),
+    "get_domain_knowledge": ("topics",),
     "get_feature_guide": ("feature_id",),
     "navigate_to": ("feature_id",),
     "search_features": ("feature_id",),
-    "search_capabilities": ("creation", "feature_id"),
+    "search_capabilities": ("creation", "feature_id", "action", "module", "reason"),
     "get_page_context": (),
+    "list_workspace_members": ("roster_quote",),
     "search_memory": (),
     "propose_memory": (),
     "forget_memory": (),
@@ -277,6 +388,21 @@ _ARGUMENTS: dict[str, tuple[str, ...]] = {
     "create_dataset": (),
     "create_evaluation_run": (),
     "create_project": (),
+    "create_runner": (),
+    "create_model": (),
+    "create_batch": (),
+    "publish_template": (),
+    "publish_runner": (),
+    "freeze_dataset": (),
+    "submit_annotation": (),
+    "submit_review": (),
+    "trigger_evaluation": (),
+    "rerun_evaluation": (),
+    "cancel_evaluation": (),
+    "retry_node": (),
+    **{name: () for name in FORMS},
+    "update_project": (),
+    "update_runner": (),
 }
 
 
@@ -286,8 +412,8 @@ class Contract:
     required: tuple[str, ...] = ()
 
     def variants(self) -> tuple["Contract", ...]:
-        if "creation" in self.fields:
-            return (Contract(("creation",), ("creation",)), Contract(("feature_id",)))
+        if "reason" in self.fields:
+            return tuple(Contract((key,), (key,)) for key in self.fields)
         return (self,)
 
 
@@ -297,15 +423,29 @@ def contract(name: str, fields: Payload) -> Contract:
     required: tuple[str, ...] = ()
     if name in ("get_feature_guide", "search_features", "navigate_to"):
         required = ("feature_id",)
+    if name == "get_domain_knowledge":
+        required = ("topics",)
     if name == "get_evaluation_context":
         required = ("detail",)
     return Contract(tuple(k for k in _ARGUMENTS[name] if k in fields), required)
+
+
+class DirectAnswer(CedarInputSchema):
+    """Initial, tool-free response. No action, argument or reference is accepted."""
+
+    direct_answer: str = Field(
+        min_length=1,
+        max_length=DIRECT_ANSWER_LIMIT,
+        repr=False,
+        description="Use finish=true for greetings, general conversation, reasoning and explaining prior evidence in recent history. Never answer a new CEDAR question from a title or index. Obtain the relevant tool evidence for new concepts, procedures, current facts and action requests. No digits, links, identifiers or execution claims.",
+    )
 
 
 @dataclass(frozen=True)
 class PlannerSchema:
     fields: Payload
     tools: dict[str, Contract]
+    allow_direct: bool = False
 
     def wire(self) -> Payload:
         # Only identical signatures share a branch. Capability lookup and form requests are exclusive.
@@ -315,18 +455,34 @@ class PlannerSchema:
                 groups.setdefault(variant, []).append(name)
         branches: list[Payload] = []
         definitions: Payload = {}
-        for spec, names in groups.items():
+        for spec in groups:
+            names = groups[spec]
             props: Payload = {"tool": {"type": "string", "enum": names}}
             for key in spec.fields:
                 rule = self.fields[key]
-                if (
-                    len(encoded(rule)) < 40
-                    or sum(key in branch.fields for branch in groups) == 1
-                ):
+                if key == "creation":
+                    # Both fields draw from the same permission-filtered set.
+                    fields = dict(rule["properties"])
+                    definitions["operation"] = fields["feature_id"]
+                    fields["feature_id"] = {"$ref": "#/$defs/operation"}
+                    fields["following"] = {
+                        **fields["following"],
+                        "items": fields["feature_id"],
+                    }
+                    rule = {**rule, "properties": fields}
+                shared = "outputs" if key == "facts" else key
+                uses = sum(
+                    len(tools)
+                    for branch, tools in groups.items()
+                    if shared in branch.fields
+                    or shared == "outputs"
+                    and "facts" in branch.fields
+                )
+                if len(encoded(rule)) < 40 or uses == 1:
                     props[key] = rule
                 else:
-                    definitions[key] = rule
-                    props[key] = {"$ref": f"#/$defs/{key}"}
+                    definitions[shared] = rule
+                    props[key] = {"$ref": f"#/$defs/{shared}"}
             branches.append(
                 {
                     "type": "object",
@@ -335,17 +491,29 @@ class PlannerSchema:
                     "additionalProperties": False,
                 }
             )
+        if self.allow_direct:
+            direct = DirectAnswer.model_json_schema()
+            direct.pop("title", None)
+            direct.pop("description", None)
+            direct["properties"]["direct_answer"].pop("title", None)
+            branches.insert(0, direct)
         if not branches:
             raise Unavailable("invalid_tool")
         return {
             "type": "object",
             "$defs": definitions,
-            "properties": {"call": {"anyOf": branches}, "finish": {"type": "boolean"}},
+            "properties": {
+                "call": {"anyOf": branches},
+                "finish": {
+                    "type": "boolean",
+                    "description": "Use true for a single lookup or explanation: the answer writer receives all results automatically. False only to plan a distinct additional tool.",
+                },
+            },
             "required": ["call", "finish"],
             "additionalProperties": False,
         }
 
-    def parse(self, raw: str) -> Step:
+    def parse(self, raw: str) -> Step | DirectAnswer:
         response = json.loads(raw)
         if (
             not isinstance(response, dict)
@@ -354,18 +522,35 @@ class PlannerSchema:
         ):
             raise Unavailable("invalid_reply")
         payload = response["call"]
+        if isinstance(payload, dict) and "direct_answer" in payload:
+            if not self.allow_direct or not response["finish"]:
+                raise Unavailable("invalid_reply")
+            return DirectAnswer.model_validate(payload, strict=True)
         if not isinstance(payload, dict) or not isinstance(payload.get("tool"), str):
             raise Unavailable("invalid_reply")
         name = payload["tool"]
         spec = self.tools.get(name)
         if not spec or not any(
-            set(payload).issubset({"tool", *v.fields}) for v in spec.variants()
+            set(payload).issubset({"tool", *v.fields})
+            and set(v.required).issubset(payload)
+            for v in spec.variants()
         ):
             raise Unavailable("invalid_tool")
         if not all(k in payload for k in spec.required) or any(
             v is None for v in payload.values()
         ):
             raise Unavailable("invalid_reply")
+        if "reason" in payload and payload["reason"] != "outside_product":
+            raise Unavailable("invalid_tool")
+        if "topics" in payload:
+            topics = payload["topics"]
+            if not isinstance(topics, list) or any(
+                item not in self.fields["topics"]["items"]["enum"] for item in topics
+            ):
+                raise Unavailable("invalid_tool")
+        for key in ("module", "action", "project_source"):
+            if key in payload and payload[key] not in self.fields[key]["enum"]:
+                raise Unavailable("invalid_tool")
         if "outputs" in spec.fields:
             requested = payload.pop("outputs", [])
             if not isinstance(requested, list):
@@ -392,15 +577,42 @@ def plan_schema(
     references: References = References(),
     *,
     creations: tuple[str, ...] = (),
+    permitted: set[str] | None = None,
+    manual: tuple[str, ...] = (),
+    allow_direct: bool = False,
 ) -> PlannerSchema:
     fields = _field_schemas(
-        available, features, current, references, creations=creations
+        available,
+        features,
+        current,
+        references,
+        creations=creations,
+        permitted=permitted,
     )
+    if "search_capabilities" in available:
+        fields["reason"] = {
+            "type": "string",
+            "enum": ["outside_product"],
+            "description": "Only when unrelated to CEDAR.",
+        }
+    if manual:
+        fields["action"] = {
+            "type": "string",
+            "enum": list(manual),
+            "description": "Check the selected Web action.",
+        }
     if "facts" in fields:
         fields["outputs"] = fields["facts"]
+    if "list_workspace_members" in available:
+        fields["roster_quote"] = {
+            "type": "string",
+            "description": "Omit for totals. Only quote a current explicit request to list individual user names.",
+        }
     if "get_evaluation_context" in available:
         fields["detail"] = {"type": "string", "enum": ["inputs", "model_name"]}
-    return PlannerSchema(fields, {name: contract(name, fields) for name in available})
+    return PlannerSchema(
+        fields, {name: contract(name, fields) for name in available}, allow_direct
+    )
 
 
 def compile_reads(proposal: Step, allowed: list[str], remaining: int) -> list[Step]:
@@ -408,11 +620,25 @@ def compile_reads(proposal: Step, allowed: list[str], remaining: int) -> list[St
     facts = proposal.facts
     if proposal.tool not in allowed or len(set(facts)) != len(facts):
         raise Unavailable("invalid_tool")
+    if proposal.page_positions and proposal.tool not in (
+        "inspect_page_rows",
+        "get_report_samples",
+    ):
+        raise Unavailable("invalid_tool")
+    if proposal.project_source and proposal.tool not in PROJECT_READS:
+        raise Unavailable("invalid_tool")
+    if proposal.tool in PROJECT_READS and (
+        (proposal.keyword and (proposal.project_source or proposal.positions))
+        or (bool(proposal.positions) != (proposal.project_source == "list"))
+        or len(proposal.positions) > 1
+        or proposal.target
+    ):
+        raise Unavailable("invalid_tool")
     if proposal.positions and proposal.target not in (None, Target.LIST):
         raise Unavailable("invalid_tool")
     if (
         proposal.positions or proposal.target not in (None, Target.UNRESOLVED)
-    ) and proposal.tool not in READ_FACTS | {"resolve_reference"}:
+    ) and proposal.tool not in READ_FACTS | PROJECT_READS | {"resolve_reference"}:
         raise Unavailable("invalid_tool")
     if (proposal.list_reference or proposal.position_quote) and not proposal.positions:
         raise Unavailable("invalid_tool")
@@ -435,6 +661,14 @@ def compile_reads(proposal: Step, allowed: list[str], remaining: int) -> list[St
         raise Unavailable("invalid_tool")
     if (proposal.purpose or proposal.exclude) and proposal.tool != "search_datasets":
         raise Unavailable("invalid_tool")
+    if (proposal.action or proposal.module) and (
+        proposal.tool != "search_capabilities"
+        or proposal.creation
+        or proposal.feature_id
+        or proposal.action
+        and proposal.module
+    ):
+        raise Unavailable("invalid_tool")
     if proposal.creation and (
         proposal.tool != "search_capabilities"
         or proposal.feature_id is not None
@@ -442,9 +676,11 @@ def compile_reads(proposal: Step, allowed: list[str], remaining: int) -> list[St
         or facts
     ):
         raise Unavailable("invalid_tool")
+    if bool(proposal.topics) != (proposal.tool == "get_domain_knowledge"):
+        raise Unavailable("invalid_tool")
     if proposal.feature_id and proposal.tool not in FEATURE_TOOLS:
         raise Unavailable("invalid_tool")
-    if proposal.keyword and proposal.tool not in {
+    if proposal.keyword and proposal.tool not in PROJECT_READS | {
         "search_datasets",
         "search_projects",
         "list_workflow_tasks",

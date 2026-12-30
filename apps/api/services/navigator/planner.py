@@ -1,21 +1,60 @@
 """Capability decisions are independent of the language used for rendering."""
 
-from typing import Literal
-
 from apps.api.enums.navigator import Destination
 from apps.api.schemas.navigator import Ask, Evidence, Operation
 from apps.api.schemas.navigator_tools import Decision, ToolData, ToolResult
 from apps.api.services.navigator.catalog import (
-    documents,
     get_feature_guide,
-    normalize,
 )
-from apps.api.services.navigator.registry import WRITES
+from apps.api.services.navigator import web_forms
+from apps.api.services.navigator.registry import WRITES, ISOLATED, FORMS
 from apps.api.services.navigator.scope import Scope
 from apps.api.services.navigator.tools import Result
 
 FEATURES: dict[str, Operation] = {
+    "projects.configure": "configure_batch_steps",
+    "projects.step": "update_batch_step",
+    "projects.samples": "import_batch_samples",
+    "projects.preannotations": "import_preannotations",
+    "projects.dialogues": "import_dialogue_package",
+    "projects.assign": "assign_attempt",
+    "projects.cancel": "cancel_work_item",
+    "projects.export": "create_project_export",
+    "projects.migrate": "migrate_project_data",
+    "tasks.claim": "claim_task",
+    "tasks.open": "open_reserved",
+    "tasks.release": "release_claims",
+    "tasks.save": "save_attempt_draft",
+    "tasks.skip": "skip_attempt",
+    "templates.create": "create_template",
+    "templates.derive": "create_template_version",
+    "templates.edit": "update_template_version",
+    "datasets.folder": "create_folder",
+    "datasets.rename": "update_folder",
+    "datasets.move": "move_folder",
+    "datasets.edit": "update_dataset",
+    "datasets.derive": "derive_dataset_draft",
+    "datasets.review": "review_dataset_draft",
+    "datasets.save": "save_item_draft",
+    "exports.create": "create_export",
+    "runners.derive": "create_runner_version",
+    "runners.update": "update_runner_version",
+    "runners.version": "create_model_version",
+    "templates.publish": "publish_template",
+    "runners.publish": "publish_runner",
+    "datasets.freeze": "freeze_dataset",
+    "tasks.submit": "submit_annotation",
+    "tasks.review": "submit_review",
+    "evaluations.trigger": "trigger_evaluation",
+    "evaluations.rerun": "rerun_evaluation",
+    "evaluations.cancel": "cancel_evaluation",
+    "evaluations.retry": "retry_node",
     "projects.create": "create_project",
+    "projects.edit": "update_project",
+    "projects.newbatch": "create_batch",
+    "runners.edit": "update_runner",
+    "runners.create": "create_runner",
+    "runners.model": "create_model",
     "datasets.create": "create_dataset",
     "evaluations.create": "create_evaluation_run",
 }
@@ -26,7 +65,6 @@ MANUAL = {
     "projects.batch",
     "datasets.freeze",
     "datasets.draft",
-    "runners.create",
     "runners.publish",
     "exports.create",
     "exports.download",
@@ -86,7 +124,10 @@ def projection(result: Result) -> ToolResult:
     return envelope(
         code,
         ToolData(
-            tool=result.tool, count=count, refs=[f"item_{i+1}" for i in range(count)]
+            tool=result.tool,
+            counts=ev.counts,
+            count=count,
+            refs=[f"item_{i+1}" for i in range(count)],
         ),
     )
 
@@ -104,12 +145,39 @@ def search_capabilities(scope: Scope, feature_id: str) -> ToolResult:
     data.feature_id = feature_id
     data.permission_granted = data.product_supported = True
     operation = FEATURES.get(feature_id)
-    if operation and scope.settings.writes_enabled:
+    if (
+        operation
+        and operation in FORMS
+        and scope.settings.isolated_actions
+        and not web_forms.permitted(scope, operation)
+    ):
+        data.permission_granted = False
+        return envelope(Decision.FORBIDDEN, data)
+    if (
+        operation
+        and scope.settings.writes_enabled
+        and (operation not in ISOLATED or scope.settings.isolated_actions)
+    ):
         data.tool = operation
         data.confirmation_required = True
         data.navigator_supported = True
         data.missing_parameters = {
+            **{name: ["target_id", "params"] for name in FORMS},
+            "publish_template": ["target_id"],
+            "publish_runner": ["target_id"],
+            "freeze_dataset": ["target_id", "purpose"],
+            "submit_annotation": ["target_id"],
+            "submit_review": ["target_id", "decision"],
+            "trigger_evaluation": ["target_id"],
+            "rerun_evaluation": ["target_id"],
+            "cancel_evaluation": ["target_id"],
+            "retry_node": ["target_id", "node"],
             "create_project": ["name"],
+            "create_runner": ["name"],
+            "update_project": ["project_id", "name", "description"],
+            "update_runner": ["runner_id", "name", "description"],
+            "create_batch": ["project_id", "name", "template_version_id"],
+            "create_model": ["name"],
             "create_dataset": ["name", "folder_id"],
             "create_evaluation_run": [
                 "dataset_version_id",
@@ -124,11 +192,13 @@ def search_capabilities(scope: Scope, feature_id: str) -> ToolResult:
     )
 
 
-def present(
-    scope: Scope, ask: Ask, decision: ToolResult, *, tool: str = "search_capabilities"
-) -> Result:
+def capability_evidence(scope: Scope, ask: Ask, decision: ToolResult) -> Evidence:
+    """Only the server can issue cards or bind a proposed operation."""
     value = decision.data
-    ev = Evidence(decision=decision.code.value)
+    ev = Evidence(
+        decision=decision.code.value,
+        page=ask.page if value.confirmation_required else None,
+    )
     if value.feature_id:
         guide = get_feature_guide(scope.allowed, ask.language, value.feature_id)
         if guide:
@@ -136,46 +206,15 @@ def present(
             ev.requires = [guide.destination]
             if decision.code == Decision.MISSING:
                 ev.operation = FEATURES.get(guide.id)
+    return ev
+
+
+def present(
+    scope: Scope, ask: Ask, decision: ToolResult, *, tool: str = "search_capabilities"
+) -> Result:
+    """Local presentation for explicit shortcuts only."""
+    ev = capability_evidence(scope, ask, decision)
     return Result(MESSAGES[decision.code][int(ask.language == "zh-CN")], ev, tool)
-
-
-WEB_ACTIONS = {
-    "evaluations.home": (
-        "重跑评估",
-        "重新评估",
-        "取消评估",
-        "rerun evaluation",
-        "cancel evaluation",
-    ),
-    "evaluations.pipeline": (
-        "重试节点",
-        "重试失败节点",
-        "retry node",
-        "retry failed node",
-    ),
-    "evaluations.report": ("下载报告", "导出报告", "download report", "export report"),
-    "projects.batch": ("创建批次", "新建批次", "create batch", "create a batch"),
-    "datasets.draft": ("修改草稿", "编辑草稿", "edit draft"),
-    "datasets.freeze": (
-        "冻结数据集",
-        "发布数据集",
-        "freeze dataset",
-        "freeze the dataset",
-    ),
-    "tasks.claim": ("领取任务", "claim a task", "claim task"),
-    "acl.members": ("添加成员", "移除成员", "add member", "remove member"),
-}
-
-
-def direct_command(text: str) -> str | None:
-    """Offline fallback accepts complete catalog commands, never infers a verb from a substring."""
-    value = text.strip(" ，,。!！").removeprefix("先").removeprefix("帮我")
-    if "?" in value or "？" in value or value.startswith("how "):
-        return None
-    query = normalize(value)
-    return next(
-        (doc.feature.id for doc in documents("en") if query in doc.aliases), None
-    )
 
 
 def preview(scope: Scope, ask: Ask) -> Result:
@@ -191,80 +230,9 @@ def preview(scope: Scope, ask: Ask) -> Result:
 
         raise missing()
     return Result(
-        "请核对操作内容，确认后才会创建。"
+        "请核对操作内容，确认后才会执行。"
         if ask.language == "zh-CN"
-        else "Review the details before confirming creation.",
+        else "Review the details before confirming.",
         Evidence(operation=operation, decision="READY", requires=[WRITES[operation]]),
         operation,
     )
-
-
-def local_route(scope: Scope, ask: Ask) -> Result | None:
-    query = ask.text.casefold()
-    if not ask.ignore_memory:
-        forget = any(word in query for word in ("忘记", "忘掉", "forget"))
-        remember = any(
-            word in query
-            for word in ("请记住", "以后", "我习惯", "remember", "i prefer", "usually")
-        )
-        if forget or remember:
-            name: Literal["propose_memory", "forget_memory"] = (
-                "forget_memory" if forget else "propose_memory"
-            )
-            text = (
-                (
-                    "请选择要移除的偏好。"
-                    if forget
-                    else "请核对这条长期偏好，只有确认后才会保存。"
-                )
-                if ask.language == "zh-CN"
-                else (
-                    "Select a preference to forget."
-                    if forget
-                    else "Review this preference before saving it."
-                )
-            )
-            return Result(text, Evidence(memory_action=name), name)
-    # A requested side effect may only be offered if the product actually exposes it.
-    for feature, aliases in WEB_ACTIONS.items():
-        if query.removeprefix("帮我").strip(" 。!") in aliases:
-            value = search_capabilities(scope, feature)
-            if value.data.permission_granted:
-                value.data.navigator_supported = False
-                value = envelope(Decision.WEB_ONLY, value.data)
-            return present(scope, ask, value)
-    if any(word in query for word in ("删除", "delete ", "remove all", "清空所有")):
-        return present(scope, ask, search_capabilities(scope, "unknown"))
-    if any(word in query for word in ("发邮件", "send email", "send an email")):
-        return present(scope, ask, search_capabilities(scope, "external.email"))
-    # These are offline catalog shortcuts. The online planner receives the question, not a label.
-    chunks = [query]
-    for separator in ("然后", "并创建", "再创建", "接着", "再发起", " and ", " then "):
-        chunks = [
-            part
-            for chunk in chunks
-            for part in chunk.replace(
-                separator,
-                "|"
-                + (
-                    separator[1:] if separator in ("并创建", "再创建", "再发起") else ""
-                ),
-            ).split("|")
-        ]
-    order = [direct_command(chunk) for chunk in chunks]
-    if not order or not order[0]:
-        return None
-    first = order[0]
-    if len(order) == 1 and (first in FEATURES or first in MANUAL):
-        return present(scope, ask, search_capabilities(scope, first))
-    if (
-        scope.settings.writes_enabled
-        and 1 < len(order) <= 3
-        and len(set(order)) == len(order)
-        and all(item and item in FEATURES for item in order)
-    ):
-        res = present(scope, ask, search_capabilities(scope, first))
-        if res.evidence.operation:
-            res.evidence.remaining = [FEATURES[item] for item in order[1:] if item]
-        return res
-    return None

@@ -115,12 +115,6 @@ def _seed_project_with_items(client: TestClient) -> dict[str, Any]:
         headers=headers,
     ).json()
     proj_id = proj["id"]
-    for role in ("annotator", "reviewer"):
-        client.post(
-            f"/api/workspaces/{ws_id}/projects/{proj_id}/roles/members",
-            json={"user_id": str(admin.id), "role": role},
-            headers=headers,
-        )
 
     batch = client.post(
         f"/api/workspaces/{ws_id}/projects/{proj_id}/batches",
@@ -132,8 +126,8 @@ def _seed_project_with_items(client: TestClient) -> dict[str, Any]:
         f"/api/workspaces/{ws_id}/batches/{batch_id}/steps",
         json={
             "steps": [
-                {"name": "Annotate", "kind": "annotate", "allowed_role": "annotator"},
-                {"name": "Review", "kind": "review", "allowed_role": "reviewer", "allow_self_review": True},
+                {"name": "Annotate", "kind": "annotate", "assigned_user_ids": [str(admin.id)]},
+                {"name": "Review", "kind": "review", "assigned_user_ids": [str(admin.id)], "allow_self_review": True},
             ]
         },
         headers=headers,

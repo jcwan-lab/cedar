@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from apps.api.schemas.workflow import BatchStepInput
 from apps.api.db.serialization import CedarInputSchema, CedarSchema
 from apps.api.enums.templates import (
     TemplateOwnership,
@@ -96,6 +97,10 @@ class ProjectResponse(CedarSchema):
 class CreateBatchRequest(CedarInputSchema):
     name: str = Field(min_length=1, max_length=128)
     template_version_id: UUID
+
+
+class CreateWorkflowBatchRequest(CreateBatchRequest):
+    steps: list[BatchStepInput] | None = Field(default=None, min_length=1)
 
 
 class BatchResponse(CedarSchema):

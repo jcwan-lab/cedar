@@ -153,10 +153,22 @@ class ModelCallRow(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     elapsed_ms: Mapped[int | None]
 
 
+class MemorySettingRow(Base):
+    __tablename__ = "navigator_memory_setting"
+
+    member_id: Mapped[UUID] = mapped_column(
+        ForeignKey("workspace_members.id", ondelete="CASCADE"), primary_key=True
+    )
+    enabled: Mapped[bool]
+
+
 class MemoryRow(Owned, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "navigator_memory"
     __table_args__ = (
-        UniqueConstraint("member_id", "topic", "key", name="uq_nav_memory_topic"),
+        Index("uq_nav_memory_fixed", "member_id", "topic", "key", unique=True,
+              postgresql_where=text("key <> 'note'")),
+        Index("uq_nav_memory_note", "member_id", "topic", "value", unique=True,
+              postgresql_where=text("key = 'note'")),
     )
 
     topic: Mapped[str] = mapped_column(String(64), server_default="workspace")

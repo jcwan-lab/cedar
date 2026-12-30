@@ -258,19 +258,6 @@ def main() -> None:
         assert isinstance(proj_done, dict)
     proj_done_id = proj_done["id"]
 
-    for uid, role in [
-        (ann_id, "annotator"),
-        (rev_id, "reviewer"),
-        (admin_uid, "annotator"),
-        (admin_uid, "reviewer"),
-    ]:
-        api.request(
-            "POST",
-            f"/api/workspaces/{ws_id}/projects/{proj_done_id}/roles/members",
-            body={"user_id": uid, "role": role},
-            headers=admin_h,
-        )
-
     batch_done_name = "Corpus-Batch-01"
     _, existing_batches = api.request("GET", f"/api/workspaces/{ws_id}/projects/{proj_done_id}/batches", headers=admin_h)
     assert isinstance(existing_batches, list)
@@ -291,9 +278,9 @@ def main() -> None:
             f"/api/workspaces/{ws_id}/batches/{bid}/steps",
             body={
                 "steps": [
-                    {"name": "Transcribe", "kind": "annotate", "allowed_role": "annotator"},
-                    {"name": "QA Review", "kind": "review", "allowed_role": "reviewer", "allow_self_review": False},
-                    {"name": "Final Acceptance", "kind": "acceptance", "allowed_role": "reviewer", "allow_self_review": False},
+                    {"name": "Transcribe", "kind": "annotate", "assigned_user_ids": [ann_id, admin_uid]},
+                    {"name": "QA Review", "kind": "review", "assigned_user_ids": [rev_id, admin_uid], "allow_self_review": False},
+                    {"name": "Final Acceptance", "kind": "acceptance", "assigned_user_ids": [rev_id, admin_uid], "allow_self_review": False},
                 ]
             },
             headers=admin_h,
@@ -442,19 +429,6 @@ def main() -> None:
         assert isinstance(proj_live, dict)
     proj_live_id = proj_live["id"]
 
-    for uid, role in [
-        (ann_id, "annotator"),
-        (rev_id, "reviewer"),
-        (admin_uid, "annotator"),
-        (admin_uid, "reviewer"),
-    ]:
-        api.request(
-            "POST",
-            f"/api/workspaces/{ws_id}/projects/{proj_live_id}/roles/members",
-            body={"user_id": uid, "role": role},
-            headers=admin_h,
-        )
-
     batch_live_name = "Sandbox-Batch-01"
     _, live_batches = api.request("GET", f"/api/workspaces/{ws_id}/projects/{proj_live_id}/batches", headers=admin_h)
     assert isinstance(live_batches, list)
@@ -473,9 +447,9 @@ def main() -> None:
             f"/api/workspaces/{ws_id}/batches/{lbid}/steps",
             body={
                 "steps": [
-                    {"name": "Transcribe", "kind": "annotate", "allowed_role": "annotator"},
-                    {"name": "QA Review", "kind": "review", "allowed_role": "reviewer", "allow_self_review": False},
-                    {"name": "Final Acceptance", "kind": "acceptance", "allowed_role": "reviewer", "allow_self_review": False},
+                    {"name": "Transcribe", "kind": "annotate", "assigned_user_ids": [ann_id, admin_uid]},
+                    {"name": "QA Review", "kind": "review", "assigned_user_ids": [rev_id, admin_uid], "allow_self_review": False},
+                    {"name": "Final Acceptance", "kind": "acceptance", "assigned_user_ids": [rev_id, admin_uid], "allow_self_review": False},
                 ]
             },
             headers=admin_h,

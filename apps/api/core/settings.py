@@ -6,6 +6,7 @@ from datetime import timedelta
 from functools import lru_cache
 import os
 
+from apps.api.core.navigator_policy import review_screened_text
 from apps.api.enums.mcp import MCPHttpMode
 
 CEDAR_VERSION = "1.0.3"
@@ -224,6 +225,8 @@ class RedactedText:
 
 @dataclass(frozen=True)
 class NavigatorSettings:
+    # Explicitly injected by isolated acceptance fixtures, never read from a client or environment.
+    isolated_actions: bool = False
     context: ContextPolicy = field(default_factory=ContextPolicy)
     enabled: bool = False
     request_timeout_seconds: int = 60
@@ -237,7 +240,9 @@ class NavigatorSettings:
     key: str = field(default="", repr=False)
     writes_enabled: bool = False
     allow_model: bool = False
-    # Server-owned approval of each source. No client or environment switch grants text access.
+    generated_history_only: bool = False
+    requires_external_consent: bool = False
+    # Only an explicitly selected server policy can approve a text source.
     review_text: Callable[
         [UUID, UUID, Literal["current", "history", "reply"], str], str | RedactedText | None
     ] | None = field(default=None, repr=False)
@@ -256,7 +261,11 @@ class NavigatorSettings:
             except ValueError:
                 return 0
 
+        screened = os.getenv("CEDAR_NAVIGATOR_TEXT_POLICY") == "screened-v1"
         return cls(
+            review_text=review_screened_text if screened else None,
+            requires_external_consent=screened,
+            generated_history_only=screened,
             enabled=bool(_env_bool("CEDAR_NAVIGATOR_ENABLED", False)),
             writes_enabled=bool(_env_bool("CEDAR_NAVIGATOR_WRITES_ENABLED", False)),
             allow_model=bool(_env_bool("CEDAR_NAVIGATOR_ALLOW_MODEL", False)),

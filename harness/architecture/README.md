@@ -15,6 +15,7 @@ Web 和 CLI 都通过 HTTP 调用 API；后端采用分层清晰的模块化单�
 | HTTP 路由控制器（分域子目录） | [routers/system/](../../apps/api/routers/system/__init__.py) · [routers/access/](../../apps/api/routers/access/__init__.py) · [routers/templates/](../../apps/api/routers/templates/__init__.py) · [routers/projects/](../../apps/api/routers/projects/__init__.py) · [routers/dialogue/](../../apps/api/routers/dialogue/__init__.py) · [routers/datasets/](../../apps/api/routers/datasets/__init__.py) · [routers/evaluations/](../../apps/api/routers/evaluations/__init__.py) · [routers/storage/](../../apps/api/routers/storage/__init__.py) · [routers/jobs/](../../apps/api/routers/jobs/__init__.py) |
 | 浏览器前端结构与 TS 枚举/类型 | [app/App.tsx](../../apps/web/src/app/App.tsx) · [core/enums/](../../apps/web/src/core/enums/index.ts) · [core/types/](../../apps/web/src/core/types/access.ts) · [vite.config.ts](../../apps/web/vite.config.ts) |
 | 命令行入口与子命令 | [cli/__main__.py](../../apps/cli/__main__.py) · [cli/client.py](../../apps/cli/client.py) · [CLI 说明](../../apps/cli/README.md) |
+| 工作区成员、人员组与批次权限 | [步骤分配、数据集验收与升级](step-assignments.md) |
 | Runner、任务类型与多次执行 | [Runner 与任务类型](runner.md) |
 | OAuth 客户端预注册、授权流程与迁移 | [从一次授权理解五张表](oauth.md) |
 | MCP 工具发现、会话认证与调用 | [MCP 架构与调用流程](mcp.md) · [运行说明](../../apps/mcp/README.md) · [server.py](../../apps/mcp/server.py) · [评估诊断](../../apps/api/services/agent_tools/inspect_attempt.py) |

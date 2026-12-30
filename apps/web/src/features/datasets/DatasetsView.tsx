@@ -1,3 +1,5 @@
+import { RecordId } from "../../components/RecordId";
+import { usePageLayer } from "../navigator/PageState";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Input, Switch, Tabs } from "@heroui/react";
 import {
@@ -725,6 +727,18 @@ export function DatasetsView({
     [folders, selectedFolder],
   );
 
+  const expanded = folderDatasets.filter(d => expandedDatasets[d.id]);
+  const activeRow = expanded.length === 1 ? expanded[0] : null;
+  const focusedDataset = activeCanvasItem?.dataset ?? managedDataset ?? activeRow;
+  const rowVersions = versions.filter(v => v.dataset_id===activeRow?.id).sort((a,b)=>b.version_number-a.version_number);
+  const activeVersion = activeRow ? (selectedVersionByDataset[activeRow.id] ?? (activeRow.has_draft ? null : rowVersions[0]?.id)) : null;
+  useEffect(() => {
+    if (managedDataset && !activeCanvasItem) return;
+    onNavigatorVersion?.(activeCanvasItem ? activeCanvasItem.versionId : activeVersion ?? null);
+    return () => onNavigatorVersion?.(null);
+  },[managedDataset,activeCanvasItem,activeVersion,onNavigatorVersion]);
+  usePageLayer(focusedDataset ? {view:"dataset", object_id:focusedDataset.id,source_item_id:activeCanvasItem?.item.source_item_id} :
+    selectedFolder ? {view:"folder", object_id:selectedFolder.id} : {view:"dataset_folders"}, focusedDataset?.name ?? selectedFolder?.name);
   // Full-Page Dataset Item Annotation Canvas (opened in a new tab via ?datasetId=...&itemId=...)
   if (activeCanvasItem) {
     const tpl = templates.find(t => t.id === activeCanvasItem.dataset.template_id) ?? null;
@@ -1100,6 +1114,7 @@ export function DatasetsView({
                   <h1 className="text-lg font-bold tracking-tight text-cedar-ink">
                     {selectedFolder.name}
                   </h1>
+                  <RecordId value={selectedFolder.id} locale={locale} />
                   {selectedFolder.template_id && templateNameById.get(selectedFolder.template_id) ? (
                     <Chip size="sm" variant="soft" color="accent">
                       {isZh
@@ -1288,7 +1303,8 @@ export function DatasetsView({
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-cedar-separator bg-cedar-bg text-cedar-muted">
-                        <th className="px-5 py-2.5 font-semibold rounded-tl-2xl">{isZh ? "数据集" : "Dataset"}</th>
+                        <th className="w-px whitespace-nowrap px-4 py-3">ID</th>
+                        <th className="px-5 py-2.5 font-semibold">{isZh ? "数据集" : "Dataset"}</th>
                         <th className="px-4 py-2.5 font-semibold">{isZh ? "语言描述" : "Language"}</th>
                         <th className="px-4 py-2.5 font-semibold">{isZh ? "绑定模板" : "Template"}</th>
                         <th className="px-4 py-2.5 font-semibold text-center">{isZh ? "样本数" : "Samples"}</th>
@@ -1315,6 +1331,7 @@ export function DatasetsView({
                         return (
                           <Fragment key={d.id}>
                             <tr className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors">
+                              <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={d.id} locale={locale} /></td>
                               <td className="px-5 py-3">
                                 <div className="flex items-center gap-2">
                                   <button
@@ -1338,10 +1355,15 @@ export function DatasetsView({
                                       {d.name}
                                     </div>
                                     <div className="text-[11px] text-cedar-muted">
-                                      {d.description || d.id.slice(0, 8)}
+                                      {d.description}
                                     </div>
                                   </button>
                                 </div>
+                                {activeVersion && (
+                                  <div className="ml-8 flex items-center gap-1 text-[11px] text-cedar-muted">
+                                    {isZh ? "版本 ID" : "Version ID"} <RecordId value={activeVersion.id} locale={locale} />
+                                  </div>
+                                )}
                               </td>
                               <td className="px-4 py-3">
                                 {d.language ? (
@@ -1500,7 +1522,7 @@ export function DatasetsView({
                             </tr>
                             {isExpanded && (
                               <tr className="border-b border-cedar-separator bg-cedar-bg/60">
-                                <td colSpan={6} className="px-6 py-3">
+                                <td colSpan={7} className="px-6 py-3">
                                   <DatasetItemsPanel
                                     key={`${workspaceId}:${d.id}:${activeVerId ?? "draft"}`}
                                     workspaceId={workspaceId} datasetId={d.id} version={activeVersion} isZh={isZh}
@@ -1526,6 +1548,8 @@ export function DatasetsView({
             {/* TAB 2: EXPORTS IN THIS FOLDER */}
             <Tabs.Panel id="exports" className="pt-4">
               <PaginatedTable
+                navigatorView="exports"
+                navigatorFolder={selectedFolder.id}
                 rows={folderExports}
                 rowKey={e => e.id}
                 columns={[

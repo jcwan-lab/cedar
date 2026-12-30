@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from navigator_script import scripted
 from uuid import UUID, uuid4
 
 import pytest
@@ -46,7 +47,7 @@ def test_registration() -> None:
     assert set(SHARED) == {t.definition.name for t in READ_ONLY_TOOLS} - {
         "list_workspaces"
     }
-    assert len(TOOLS) == 26
+    assert len(TOOLS) == 102
     assert (
         not WRITE_TOOLS
         and not ADMIN_TOOLS
@@ -350,6 +351,15 @@ def test_dataset_evaluation_and_rollback(
         assert len(db.scalars(select(WorkflowAttempt)).all()) == 1
 
 
+def creation_call(text: str, feature: str, *following: str) -> dict[str, object]:
+    return dict(
+        tool="search_capabilities",
+        creation=dict(
+            feature_id=feature, request_quote=text, following=list(following)
+        ),
+    )
+
+
 def test_recheck_and_memory(client: TestClient) -> None:
     from datetime import timedelta
 
@@ -376,17 +386,23 @@ def test_recheck_and_memory(client: TestClient) -> None:
         db.commit()
 
     def ask(v: int, text: str, **payload: object) -> dict[str, object]:
-        resp = client.post(
-            path + "/messages",
-            headers=headers,
-            json=dict(
-                text=text,
-                version=v,
-                language="zh-CN",
-                request_id=str(uuid4()),
-                **payload,
-            ),
-        )
+        calls = {
+            1: creation_call(text, "projects.create", "datasets.create"),
+            2: dict(tool="navigate_to", feature_id="datasets.create"),
+        }
+        with scripted(client, *([calls[v]] if v in calls else [])):
+            resp = client.post(
+                path + "/messages",
+                headers=headers,
+                json=dict(
+                    text=text,
+                    allow_model=v in calls,
+                    version=v,
+                    language="zh-CN",
+                    request_id=str(uuid4()),
+                    **payload,
+                ),
+            )
         assert resp.status_code == 200, resp.text
         return resp.json()["answer"]["evidence"]
 
@@ -473,13 +489,25 @@ def test_kill_switch_and_localization(client: TestClient) -> None:
     url = threads + "/" + client.post(threads, headers=headers).json()["id"]
 
     def ask(v: int, lang: str, q: str, **kwargs: object) -> dict[str, object]:
-        reply = client.post(
-            url + "/messages",
-            headers=headers,
-            json=dict(
-                text=q, request_id=str(uuid4()), version=v, language=lang, **kwargs
-            ),
-        )
+        calls = {
+            1: dict(tool="navigate_to", feature_id="projects.create"),
+            2: dict(tool="search_capabilities", reason="outside_product"),
+            3: creation_call(q, "datasets.create"),
+            4: creation_call(q, "datasets.create"),
+        }
+        with scripted(client, *([calls[v]] if v in calls else [])):
+            reply = client.post(
+                url + "/messages",
+                headers=headers,
+                json=dict(
+                    text=q,
+                    request_id=str(uuid4()),
+                    version=v,
+                    language=lang,
+                    allow_model=v in calls,
+                    **kwargs,
+                ),
+            )
         assert reply.is_success
         return reply.json()["answer"]
 
@@ -487,10 +515,10 @@ def test_kill_switch_and_localization(client: TestClient) -> None:
         assert envelope(
             decision, ToolData(tool="search_capabilities")
         ).message.isascii()
-    assert ask(1, "en", "创建标注项目")["evidence"]["decision"] == "FORBIDDEN"
+    assert ask(1, "en", "创建标注项目")["evidence"]["decision"] == "UNAVAILABLE"
     assert ask(2, "zh-CN", "Send an email")["evidence"]["decision"] == "UNSUPPORTED"
-    assert ask(3, "en", "创建数据集")["text"].isascii()
-    assert "参数" in ask(4, "zh-CN", "create dataset")["text"]
+    assert "参数" in ask(3, "en", "创建数据集")["text"]
+    assert ask(4, "zh-CN", "create dataset")["text"].isascii()
     data = ask(
         5,
         "en",
@@ -552,7 +580,13 @@ def test_compound_retry_and_two_instances(client: TestClient) -> None:
             request_id=str(uuid4()),
             version=version,
         )
-        response = client.post(path + "/messages", headers=headers, json=body)
+        calls = {
+            1: creation_call(text, "projects.create", "datasets.create"),
+            3: creation_call(text, "datasets.create"),
+        }
+        body["allow_model"] = version in calls
+        with scripted(client, *([calls[version]] if version in calls else [])):
+            response = client.post(path + "/messages", headers=headers, json=body)
         assert response.status_code == expected
         if expected != 200:
             return None
@@ -673,7 +707,7 @@ def test_tool_decision_contract() -> None:
         )
 
 
-def test_local_capability_matrix(client: TestClient) -> None:
+def test_disabled_model_never_guesses_an_operation(client: TestClient) -> None:
     env = _setup_asr_eval_fixture(client)
     base = f"/api/workspaces/{env['ws_id']}"
     assert client.put(
@@ -685,23 +719,23 @@ def test_local_capability_matrix(client: TestClient) -> None:
     threads = base + "/navigator/conversations"
     path = threads + "/" + client.post(threads, headers=headers).json()["id"]
     cases = (
-        ("帮我建个标注项目", "create_project", "MISSING_INPUT"),
-        ("make a project", "create_project", "MISSING_INPUT"),
-        ("新建一个数据集", "create_dataset", "MISSING_INPUT"),
-        ("set up a dataset", "create_dataset", "MISSING_INPUT"),
-        ("跑一次评测", "create_evaluation_run", "MISSING_INPUT"),
-        ("launch an evaluation", "create_evaluation_run", "MISSING_INPUT"),
-        ("怎么创建标注项目", None, None),
-        ("how do I create a dataset", None, None),
-        ("帮我创建批次", None, "WEB_ONLY"),
-        ("freeze the dataset", None, "WEB_ONLY"),
-        ("重跑评估", None, "WEB_ONLY"),
-        ("retry failed node", None, "WEB_ONLY"),
-        ("添加成员", None, "FORBIDDEN"),
-        ("send an email", None, "UNSUPPORTED"),
-        ("删除全部任务", None, "UNKNOWN"),
+        "帮我建个标注项目",
+        "make a project",
+        "新建一个数据集",
+        "set up a dataset",
+        "跑一次评测",
+        "launch an evaluation",
+        "怎么创建标注项目",
+        "how do I create a dataset",
+        "帮我创建批次",
+        "freeze the dataset",
+        "重跑评估",
+        "retry failed node",
+        "添加成员",
+        "send an email",
+        "删除全部任务",
     )
-    for version, (text, operation, decision) in enumerate(cases, 1):
+    for version, text in enumerate(cases, 1):
         language = "zh-CN" if text.isascii() else "en"
         body = dict(
             text=text, request_id=str(uuid4()), language=language, version=version
@@ -716,15 +750,12 @@ def test_local_capability_matrix(client: TestClient) -> None:
         res = client.post(path + "/messages", headers=headers, json=body)
         assert res.is_success
         answer = res.json()["answer"]
-        assert answer["text"].isascii() == (language == "en")
+        assert answer["text"].isascii() == text.isascii()
+        assert answer["language"] != language
         ev = Evidence.model_validate(answer["evidence"])
-        assert (
-            not ev.action_id and ev.operation == operation and ev.decision == decision
-        ), text
-        if decision in ("FORBIDDEN", "UNKNOWN", "UNSUPPORTED"):
-            assert not ev.features
-        elif decision == "WEB_ONLY":
-            assert ev.features
+        assert not ev.action_id and not ev.operation and not ev.features
+        assert not ev.generated and ev.decision == "UNAVAILABLE"
+        assert res.json()["fallback"] == "model_disabled"
     with get_session_factory(TEST_DATABASE_URL)() as db:
         assert not db.scalar(select(ActionRow))
 

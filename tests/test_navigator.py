@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
+from navigator_script import scripted
 from test_evaluations import (
     ALICE_TEST_PASSWORD,
     TEST_DATABASE_URL,
@@ -76,8 +77,9 @@ def test_private_chat_and_memory() -> None:
         response = client.post(path + "/messages", json=ask, headers=headers)
         assert response.status_code == 200, response.text
         run = response.json()
-        assert client.get(path).json()["title"] == "发起评估"
-        assert run["answer"]["evidence"]["features"][0]["title"] == "发起评估"
+        assert client.get(path).json()["title"] == "工作区查询"
+        assert run["fallback"] == "model_disabled"
+        assert not run["answer"]["evidence"]["features"]
         assert run["answer"]["evidence"]["memory_ids"] == []
         assert client.post(path + "/messages", json=ask, headers=headers).json() == run
         for change in [dict(ask, text="其他"), dict(ask, request_id=str(uuid4()))]:
@@ -134,6 +136,9 @@ def test_private_chat_and_memory() -> None:
 
 def test_follow_up_keeps_original_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
     now = datetime(2026, 12, 29, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
+    from apps.api.services.navigator import agent
+
+    monkeypatch.setattr(agent, "utcnow", lambda: now)
     monkeypatch.setattr(tools, "utcnow", lambda: now)
     with TestClient(create_app()) as client:
         env = _setup_asr_eval_fixture(client)
@@ -188,18 +193,39 @@ def test_follow_up_keeps_original_attempt(monkeypatch: pytest.MonkeyPatch) -> No
         url = base + "/navigator/conversations"
         path = url + "/" + client.post(url, headers=headers).json()["id"]
 
+        listing_call = dict(tool="list_workflow_tasks", yesterday=True, failed=True)
+        second_call = dict(tool="inspect_attempt", positions=[2])
+        calls = {
+            1: listing_call,
+            2: dict(tool="get_evaluation_context", detail="inputs", positions=[2], saved_inputs=True),
+            3: dict(tool="get_evaluation_context", detail="inputs", positions=[2]),
+            9: second_call,
+            10: dict(tool="get_evaluation_context", detail="model_name", positions=[2]),
+            11: second_call,
+            12: dict(tool="get_pipeline_snapshot", positions=[2]),
+            13: dict(tool="get_dataset_version", positions=[2]),
+            14: dict(tool="compare_runs", positions=[1, 2]),
+            15: second_call,
+            16: dict(tool="inspect_attempt", positions=[1]),
+            17: listing_call,
+            20: dict(tool="inspect_attempt", positions=[3]),
+            21: dict(tool="resolve_reference"),
+        }
+
         def ask(question: str, version: int) -> Message:
-            res = client.post(
-                path + "/messages",
-                headers=headers,
-                json={
-                    "text": question,
-                    "version": version,
-                    "request_id": str(uuid4()),
-                    "language": "zh-CN",
-                    "timezone": "Asia/Shanghai",
-                },
-            )
+            with scripted(client, *([calls[version]] if version in calls else [])):
+                res = client.post(
+                    path + "/messages",
+                    headers=headers,
+                    json={
+                        "text": question,
+                        "allow_model": version in calls,
+                        "version": version,
+                        "request_id": str(uuid4()),
+                        "language": "zh-CN",
+                        "timezone": "Asia/Shanghai",
+                    },
+                )
             assert res.status_code == 200, res.text
             assert "private-" not in res.text
             return Message.model_validate(res.json()["answer"])
@@ -247,6 +273,16 @@ def test_follow_up_keeps_original_attempt(monkeypatch: pytest.MonkeyPatch) -> No
                 assert segment.start == cursor + 1 and segment.end == cursor + 2 * segment.turns
                 cursor = segment.end
             assert thread.cursor == cursor
+            from sqlalchemy import select
+            from apps.api.db.models.navigator import RunRow as BudgetRun
+
+            ranges = sorted(
+                (entry["previous_cursor"], entry["cursor"])
+                for raw in db.scalars(select(BudgetRun.budget).where(BudgetRun.conversation_id == thread.id))
+                if raw and (entry := raw["local"])["compacted"] and "working" in entry["triggers"]
+            )
+            assert len(ranges) >= 2 and ranges[0][0] == 0 and ranges[-1][1] == cursor
+            assert all(a[1] == b[0] for a, b in zip(ranges, ranges[1:]))
         answer = ask("第二个为什么没有出分？", 9)
         assert "12 条预测" in answer.text
         assert str(answer.evidence.evaluations[0].attempt_id) == second
@@ -259,17 +295,19 @@ def test_follow_up_keeps_original_attempt(monkeypatch: pytest.MonkeyPatch) -> No
         first = ask("那第一个呢", 16)
         assert "暂无缺失" in first.text and "runner_spec_drift" in first.text
         assert ask("还是昨天的", 17).evidence.search == listing.evidence.search
-        conflict = client.post(
-            path + "/messages",
-            headers=headers,
-            json={
-                "version": 18,
-                "text": "第二个为什么没有出分？",
-                "language": "zh-CN",
-                "request_id": str(uuid4()),
-                "page": {"page": "evaluations", "task_id": runs[0]},
-            },
-        ).json()["answer"]
+        with scripted(client, second_call):
+            conflict = client.post(
+                path + "/messages",
+                headers=headers,
+                json={
+                    "version": 18,
+                    "allow_model": True,
+                    "text": "第二个为什么没有出分？",
+                    "language": "zh-CN",
+                    "request_id": str(uuid4()),
+                    "page": {"page": "evaluations", "task_id": runs[0]},
+                },
+            ).json()["answer"]
         assert conflict["evidence"]["pending"]
         resolved = client.post(
             path + "/messages",
@@ -293,11 +331,11 @@ def test_follow_up_keeps_original_attempt(monkeypatch: pytest.MonkeyPatch) -> No
             == 200
         )
         assert all(
-            "产品指南" in row["text"] or "请补充" in row["text"]
+            "产品指南" in row["text"] or "Navigator 聊天暂不可用" in row["text"]
             for row in client.get(path + "/messages").json()
         )
         assert not client.get(path).json()["title"]
-        assert "有效条目" in ask("第二个", 21).text
+        assert not ask("第二个", 21).evidence.evaluations
 
 
 def test_two_sessions_ownership_and_switch() -> None:
@@ -351,24 +389,34 @@ def test_cancel_during_tool_and_replay(monkeypatch: pytest.MonkeyPatch) -> None:
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
-    from apps.api.schemas.navigator import Ask, Memory
+    from apps.api.schemas.navigator import Ask
     from apps.api.services.navigator import chat
-    from apps.api.services.navigator.scope import Scope
 
     started, release = Event(), Event()
+    from apps.api.services.navigator.scope import Scope
 
-    def slow(scope: Scope, cid: UUID, ask: Ask, preferences: list[Memory]) -> tools.Result:
+    original = chat.shortcuts.click
+
+    def slow(scope: Scope, ask: Ask) -> tools.Result:
         started.set()
         assert release.wait(8)
-        return tools.respond(scope, cid, ask, preferences)
+        return original(scope, ask)
 
-    monkeypatch.setattr(chat, "respond", slow)
+    monkeypatch.setattr(chat.shortcuts, "click", slow)
     with TestClient(create_app()) as client, TestClient(create_app()) as second:
         env = _setup_asr_eval_fixture(client)
         first_headers, second_headers = login(client), login(second)
         url = f"/api/workspaces/{env['ws_id']}/navigator/conversations"
         path = url + "/" + client.post(url, headers=first_headers).json()["id"]
-        payload = {"text": "打开模型评估", "language": "zh-CN", "version": 1, "request_id": str(uuid4())}
+        revision = str(uuid4())
+        payload = {
+            "text": "我的队列",
+            "language": "zh-CN",
+            "version": 1,
+            "request_id": str(uuid4()),
+            "page": dict(page="tasks", schema_version=2, revision=revision),
+            "quick": dict(key="tasks.queues", revision=revision),
+        }
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(client.post, path + "/messages", json=payload, headers=first_headers)
             try:
@@ -385,7 +433,7 @@ def test_cancel_during_tool_and_replay(monkeypatch: pytest.MonkeyPatch) -> None:
                 release.set()
             assert future.result().json()["state"] == "cancelled"
         assert len(client.get(path + "/messages").json()) == 1
-        retry = dict(payload, version=2, request_id=str(uuid4()), retry_of=payload["request_id"])
+        retry = dict(payload, version=2, request_id=str(uuid4()), quick=None, retry_of=payload["request_id"])
         assert (
             client.post(path + "/messages", json=retry, headers=first_headers).json()["state"] == "completed"
         )
@@ -417,6 +465,7 @@ def test_migration_round_trip_on_isolated_database() -> None:
         d105_navigator_usage,
         d106_navigator_topics,
         d107_navigator_actions,
+        d109_navigator_memory,
     )
     from apps.api.db.session import get_engine
 
@@ -427,15 +476,17 @@ def test_migration_round_trip_on_isolated_database() -> None:
         with get_engine(TEST_DATABASE_URL).begin() as conn:
             before = set(inspect(conn).get_table_names())
             with Operations.context(MigrationContext.configure(conn)):
+                d109_navigator_memory.downgrade()
                 d107_navigator_actions.downgrade()
                 d106_navigator_topics.downgrade()
                 d105_navigator_usage.downgrade()
                 d104_navigator.downgrade()
-                assert len(before - set(inspect(conn).get_table_names())) == 7
+                assert len(before - set(inspect(conn).get_table_names())) == 8
                 d104_navigator.upgrade()
                 d105_navigator_usage.upgrade()
                 d106_navigator_topics.upgrade()
                 d107_navigator_actions.upgrade()
+                d109_navigator_memory.upgrade()
             assert set(inspect(conn).get_table_names()) == before
             assert (
                 conn.scalar(text("SELECT count(*) FROM datasets WHERE id=:id"), {"id": env["dataset_id"]})
@@ -485,18 +536,28 @@ def test_restart_prefs_and_trace_permissions() -> None:
         path = url + "/" + client.post(url, headers=headers).json()["id"]
 
         def ask(text: str, version: int, ignore: bool = False) -> Message:
-            res = client.post(
-                path + "/messages",
-                headers=headers,
-                json={
-                    "request_id": str(uuid4()),
-                    "version": version,
-                    "text": text,
-                    "language": "zh-CN",
-                    "ignore_memory": ignore,
-                    "page": {"page": "evaluations", "task_id": task["id"]},
-                },
-            )
+            call = {
+                1: dict(tool="resolve_reference"),
+                3: dict(tool="summarize_report", metric_keys=["CER"]),
+                5: dict(tool="navigate_to", feature_id="tasks.claim"),
+                8: dict(tool="trace_version"),
+                9: dict(tool="trace_version"),
+                10: dict(tool="trace_version"),
+            }.get(version, dict(tool="summarize_report"))
+            with scripted(client, call):
+                res = client.post(
+                    path + "/messages",
+                    headers=headers,
+                    json={
+                        "request_id": str(uuid4()),
+                        "version": version,
+                        "text": text,
+                        "language": "zh-CN",
+                        "ignore_memory": ignore,
+                        "allow_model": True,
+                        "page": {"page": "evaluations", "task_id": task["id"]},
+                    },
+                )
             assert res.status_code == 200, res.text
             return Message.model_validate(res.json()["answer"])
 
@@ -543,11 +604,20 @@ def test_acceptance_metrics_and_stale_reference() -> None:
         path = url + "/" + client.post(url, headers=head).json()["id"]
 
         def send(query: str, version: int) -> Message:
-            response = client.post(
-                path + "/messages",
-                headers=head,
-                json={"text": query, "version": version, "language": "zh-CN", "request_id": str(uuid4())},
-            )
+            with scripted(
+                client, *([dict(tool="navigate_to", feature_id="evaluations.home")] if version == 1 else [])
+            ):
+                response = client.post(
+                    path + "/messages",
+                    headers=head,
+                    json={
+                        "text": query,
+                        "allow_model": version == 1,
+                        "version": version,
+                        "language": "zh-CN",
+                        "request_id": str(uuid4()),
+                    },
+                )
             assert response.status_code == 200
             return Message.model_validate(response.json()["answer"])
 

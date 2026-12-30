@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from apps.api.core.errors import WorkflowError
+from apps.api.db.models.access import WorkspaceMember
 from apps.api.db.models.templates import Batch
 from apps.api.db.models.workflow import (
     AnnotationRevision,
@@ -148,11 +149,22 @@ def claim_next(
     if batch is None:
         raise WorkflowError(404, WorkflowErrorCode.BATCH_NOT_FOUND, "Batch not found")
 
-    step = db.scalar(select(BatchStep).where(BatchStep.id == step_id, BatchStep.batch_id == batch.id))
+    # Membership removal and step edits take exclusive locks in this same order.
+    member = db.scalar(
+        select(WorkspaceMember.id).where(
+            WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user_id,
+        ).with_for_update(read=True)
+    )
+    if member is None:
+        raise WorkflowError(403, WorkflowErrorCode.NOT_ELIGIBLE, "User is not eligible for this step")
+    step = db.scalar(
+        select(BatchStep).where(BatchStep.id == step_id, BatchStep.batch_id == batch.id)
+        .with_for_update(read=True)
+    )
     if step is None:
         raise WorkflowError(404, WorkflowErrorCode.STEP_NOT_FOUND, "Batch step not found")
 
-    eligible = get_eligible_user_ids_for_step(db, workspace_id, batch.project_id, step)
+    eligible = get_eligible_user_ids_for_step(db, workspace_id, step)
     if user_id not in eligible:
         raise WorkflowError(403, WorkflowErrorCode.NOT_ELIGIBLE, "User is not eligible for this step")
 
@@ -347,7 +359,7 @@ def open_reserved_attempt(
     if batch is None or step is None:
         raise WorkflowError(404, WorkflowErrorCode.STEP_NOT_FOUND, "Batch step not found")
 
-    eligible = get_eligible_user_ids_for_step(db, workspace_id, batch.project_id, step)
+    eligible = get_eligible_user_ids_for_step(db, workspace_id, step)
     if user_id not in eligible:
         raise WorkflowError(403, WorkflowErrorCode.NOT_ELIGIBLE, "User is no longer eligible for this step")
 
@@ -486,10 +498,10 @@ def assign_attempt(
         raise WorkflowError(404, WorkflowErrorCode.STEP_NOT_FOUND, "Batch step not found")
 
     if target_user_id is not None:
-        eligible = get_eligible_user_ids_for_step(db, workspace_id, batch.project_id, step)
+        eligible = get_eligible_user_ids_for_step(db, workspace_id, step)
         if target_user_id not in eligible:
             raise WorkflowError(403, WorkflowErrorCode.NOT_ELIGIBLE, "Target user is not eligible for this step")
-        if step.kind == StepKind.REVIEW.value and not step.allow_self_review and attempt.input_revision_id:
+        if step.kind in (StepKind.REVIEW.value, StepKind.ACCEPTANCE.value) and not step.allow_self_review and attempt.input_revision_id:
             rev = db.get(AnnotationRevision, attempt.input_revision_id)
             if rev is not None and rev.author_id == target_user_id:
                 raise WorkflowError(

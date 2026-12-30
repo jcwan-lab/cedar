@@ -1,4 +1,7 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { RecordId } from "./RecordId";
+import { CedarSelect } from "./CedarSelect";
+import { usePageLayer } from "../features/navigator/PageState";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, Chip, Input, Pagination } from "@heroui/react";
 import { ChevronLeft, ChevronRight, Inbox, Search } from "lucide-react";
 import type { Locale } from "../core/enums";
@@ -12,6 +15,9 @@ export interface TableColumnDef<T> {
 }
 
 interface PaginatedTableProps<T> {
+  navigatorView?: "runners" | "models" | "projects" | "templates" | "runs" | "outputs" | "matrix" | "groups" | "exports";
+  navigatorFolder?: string;
+  navigatorAttempt?: (row: T) => string | null;
   rows: T[];
   rowKey: (row: T) => string;
   columns: TableColumnDef<T>[];
@@ -34,9 +40,12 @@ interface PaginatedTableProps<T> {
 const PAGE_SIZES = [10, 20, 50];
 
 export function PaginatedTable<T>({
+  navigatorView,
+  navigatorFolder,
+  navigatorAttempt,
   rows,
   rowKey,
-  columns,
+  columns: dataColumns,
   locale,
   serverTotal,
   page: controlledPage,
@@ -50,6 +59,10 @@ export function PaginatedTable<T>({
   emptyDescription,
   isLoading = false,
 }: PaginatedTableProps<T>) {
+  const columns: TableColumnDef<T>[] = [
+    { key: "id", header: "ID", width: "1%", render: row => <RecordId value={rowKey(row)} locale={locale} /> },
+    ...dataColumns,
+  ];
   const [innerPage, setInnerPage] = useState(1);
   const [innerPageSize, setInnerPageSize] = useState(10);
   const [query, setQuery] = useState("");
@@ -74,6 +87,21 @@ export function PaginatedTable<T>({
     return filtered.slice(start, start + pageSize);
   }, [filtered, rows, serverTotal, safePage, pageSize]);
 
+  const list = navigatorView ? {
+    bound: true, query: query.trim().slice(0, 256), number: safePage,
+    size: pageSize, rows: visibleRows.map(rowKey),
+  } : null;
+  usePageLayer(navigatorView && list ? navigatorView === "outputs"
+    ? { view: "outputs", samples: list }
+    : navigatorView === "exports" ? {view: navigatorView, folder_id:navigatorFolder, window:list}
+    : { view: navigatorView, window: list, attempts: navigatorAttempt && visibleRows.map(navigatorAttempt) }
+    : null, undefined, 2);
+
+  const registryId=navigatorView === "runners" || navigatorView === "models" ? new URLSearchParams(window.location.search).get("registryId") : null;
+  const targetIndex=registryId?rows.findIndex(row=>rowKey(row)===registryId):-1;
+  useEffect(()=>{
+    if (targetIndex>=0) setInnerPage(Math.floor(targetIndex/pageSize)+1);
+  },[targetIndex,registryId]);
   function handlePage(next: number) {
     const clamped = Math.max(1, Math.min(totalPages, next));
     if (onPageChange) onPageChange(clamped);
@@ -165,7 +193,8 @@ export function PaginatedTable<T>({
               </tr>
             ) : (
               visibleRows.map(row => (
-                <tr key={rowKey(row)} className="transition-colors hover:bg-[#faf9fe]">
+                <tr key={rowKey(row)} id={navigatorView ? "nav-target-"+rowKey(row):undefined}
+                  className={registryId===rowKey(row)?"bg-cedar-primary-soft":"transition-colors hover:bg-[#faf9fe]"}>
                   {columns.map(col => (
                     <td
                       key={col.key}
@@ -193,17 +222,14 @@ export function PaginatedTable<T>({
           </span>
           <label className="flex items-center gap-1.5">
             <span>{isZh ? "每页" : "Rows"}</span>
-            <select
-              className="cedar-select !py-1 !pl-2.5 !pr-7 !text-xs !rounded-lg"
-              value={pageSize}
-              onChange={e => handlePageSize(Number(e.target.value))}
-            >
-              {PAGE_SIZES.map(sz => (
-                <option key={sz} value={sz}>
-                  {sz}
-                </option>
-              ))}
-            </select>
+            <CedarSelect
+              ariaLabel={isZh ? "每页" : "Rows"}
+              size="sm"
+              className="!py-1 !rounded-lg"
+              value={String(pageSize)}
+              onChange={value => handlePageSize(Number(value))}
+              options={PAGE_SIZES.map(size => ({ value: String(size), label: String(size) }))}
+            />
           </label>
         </div>
 

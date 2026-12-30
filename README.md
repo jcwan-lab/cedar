@@ -131,11 +131,15 @@ Beyond the traditional Web UI and HTTP API, CEDAR provides a zero-dependency, cr
 
 With a model connected, ask about progress on the current project, investigate an evaluation, or download data in chat. Try the following with an ID from your dataset list.
 
-> Download dataset 2 for me.
+> Download dataset 1 for me.
 
 1. **Check the dataset.** Navigator opens a **Dataset export** card in the same conversation. Check the dataset ID and name, then select a frozen version.
 2. **Choose a file.** Click **Download** to reuse a ready export. For a new file, choose the format and whether to include attachments, then click **Preview export**.
 3. **Start the export.** Check the scope and click **Confirm export & download**. Only this click creates a job. The card tracks progress and the browser downloads the ZIP when it is ready. You can stay in the conversation.
+
+<p align="center">
+  <img src="assets/screenshot-navigator-export-en.png" width="480" alt="Navigator previews frozen version v2 of dataset 1 in chat before exporting the CSV and attachments" />
+</p>
 
 For annotation projects, filter by batch and annotation status in chat. Downloads use your existing Web permissions. Without a model, open Navigator on the dataset or project page and click **Export & download** to open the same card.
 

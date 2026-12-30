@@ -96,14 +96,14 @@ CEDAR 用一套可扩展的工作台覆盖多种 AI 数据标注形态，业务�
 *可视化编排多轮分支、工具调用（Tool Calls）与节点属性面板，内置缩略图导航与分支排序，草稿保存受行锁与乐观锁（CAS）并发保护。*
 
 <p align="center">
-  <img src="assets/screenshot-dialogue-canvas.png" width="100%" alt="CEDAR Dialogue 多轮分支对话树标注画布" />
+  <img src="assets/screenshot-dialogue-canvas-zh.png" width="100%" alt="CEDAR Dialogue 多轮分支对话树标注画布" />
 </p>
 
 #### ASR 语音转写标注工作台
 *支持内联音频试听、自动续期租约、活跃工时计时、草稿暂存与一键提交下一条。*
 
 <p align="center">
-  <img src="assets/screenshot-asr-annotation.png" width="100%" alt="CEDAR ASR 语音转写标注工作台" />
+  <img src="assets/screenshot-asr-annotation-zh.png" width="100%" alt="CEDAR ASR 语音转写标注工作台" />
 </p>
 
 👉 详见[模板与数据契约](harness/plan/release_1.0.0/data.md) · [标注交换与预标注回显](harness/plan/release_1.0.0/annotation-exchange.md)。
@@ -129,13 +129,17 @@ CEDAR 使用 **Runner** 封装一份可复用、有版本的评估方案。维�
 
 ### 5. CEDAR Navigator 在当前对话中完成操作
 
-连接模型后，可以用自然语言查询当前项目进度、排查评估问题，或直接在对话里下载数据。以下载数据集为例，用列表中的实际编号替换下方的 2。
+连接模型后，可以用自然语言查询当前项目进度、排查评估问题，或直接在对话里下载数据。以下载数据集为例，用列表中的实际编号替换下方的 1。
 
-> 帮我下载数据集 2。
+> 帮我下载数据集 1。
 
 1. **核对数据集**。Navigator 在当前会话展开「数据集导出」卡片，显示你有权访问的数据集。核对编号和名称，选择冻结版本。
 2. **选择下载方式**。已有合适的文件时，直接点击「下载」。需要新文件时，选择格式和是否包含附件，再点「预览导出」。
 3. **点击开始**。核对范围后点击「确认导出并下载」，此时才会创建导出任务。卡片跟踪进度，文件就绪后由浏览器下载 ZIP，无需跳转到导出页面。
+
+<p align="center">
+  <img src="assets/screenshot-navigator-export-zh.png" width="400" alt="Navigator 在对话中预览数据集 1 的冻结版本 v2，确认后导出并下载 CSV 和附件" />
+</p>
 
 标注项目也可以在对话中按批次和标注状态导出。下载沿用本人在 Web 的权限。没有连接模型时，可在数据集或项目页点击 Navigator 的「导出与下载」打开同一张卡片。
 

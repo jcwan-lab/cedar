@@ -2,9 +2,9 @@
 
 **1.0.3 的目标是让 Navigator 跟随当前业务对象，并覆盖 Web 的每项业务动作。** 在项目详情问进度应直接得到这个项目的统计。在评估页也能跨模块创建标注项目。每项动作必须能查到事实、确认后执行，或明确说明限制并引导本人操作。
 
-本版范围以[候选版冻结记录](rc-acceptance.md)为准。项目进度、Runner 数量、当前页行号与历史列表、固定执行对比和画布快捷操作已接入，完整动作覆盖仍在开发。先读[页面与右侧面板](page-context.md)、[105 项动作映射](coverage.md)和 [Tool Discovery](tools.md#tool-discovery)。[本地验收报告](local-acceptance.md)列出实测结果、截图和未接入项。[第十五轮真实合成验收](gemini-round-15.md)基础题 11/12、业务题 50/50、新增回合 11/11。滚动摘要、跨页和百项列表通过，一道评估指南题仍需修正。
+本版范围以[候选版冻结记录](rc-acceptance.md)为准。项目进度、Runner 数量、当前页行号与历史列表、固定执行对比和画布快捷操作已接入，完整动作覆盖仍在开发。先读[页面与右侧面板](page-context.md)、[105 项动作映射](coverage.md)和 [Tool Discovery](tools.md#tool-discovery)。[本地验收报告](local-acceptance.md)列出实测结果、截图和未接入项。[候选版真实合成验收](rc-acceptance.md)首轮严格通过基础题 6/12、业务题 43/50、扩展回合 7/11。指南、跨页进度查询和连续滚动摘要仍待复验。
 
-当前 `release/1.0.3` 已接入六项创建与两项编辑。另有 37 项受控写入限于[隔离验证](local-acceptance.md#受控写入的授权和验证范围)，普通部署无法启用。使用前在隔离开发库经 [d108](../../architecture/step-assignments.md#升级旧数据) 升级至 d109。API 开启 `CEDAR_NAVIGATOR_ENABLED=true` 可使用只读功能，再显式开启 `CEDAR_NAVIGATOR_WRITES_ENABLED=true` 才能预览和确认写入。设置 `CEDAR_NAVIGATOR_ALLOW_MODEL=false` 可切换到仅快捷操作。以下为设计目标，实际边界见[验收记录](checklist.md#验收记录)。
+当前 `release/1.0.3` 已接入六项创建与两项编辑。另有 37 项受控写入限于[隔离验证](local-acceptance.md#受控写入的授权和验证范围)，普通部署无法启用。使用前在隔离开发库经 [d108](../../architecture/step-assignments.md#升级旧数据) 依次升级至 d109 和 [d110](../../../apps/api/db/migrations/versions/d110_display_ids.py)。API 开启 `CEDAR_NAVIGATOR_ENABLED=true` 可使用只读功能，再显式开启 `CEDAR_NAVIGATOR_WRITES_ENABLED=true` 才能预览和确认写入。设置 `CEDAR_NAVIGATOR_ALLOW_MODEL=false` 可切换到仅快捷操作。以下为设计目标，实际边界见[验收记录](checklist.md#验收记录)。
 
 [开发与验收清单](checklist.md) · [Web 操作盘点](web-actions.md) · [工具与能力契约](tools.md) · [执行与模型协议](runtime.md) · [只读基线记录](baseline-checklist.md#验收记录)
 

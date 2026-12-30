@@ -76,7 +76,7 @@ function comparisonOption(run: EvaluationRunSummary) {
   const modelVersion = snap.model_version_label ?? run.model_version_id.slice(0, 8);
   return {
     value: run.id,
-    label: `${snap.dataset_name ?? "Dataset"} ${version} · ${snap.model_name ?? "Model"} ${modelVersion} · #${run.display_id}`,
+    label: `${snap.dataset_name ?? "Dataset"} ${version} · ${snap.model_name ?? "Model"} ${modelVersion} · ${run.display_id}`,
   };
 }
 

@@ -199,7 +199,7 @@ export function RunnersRegistryTab({
                   v{v.version} · {v.status}
                 </Chip>
                 <span className="font-mono text-[#1e1b2e]">{v.workflow_template_name}</span>
-                <RecordId value={v.id} displayId={v.display_id} locale={locale} />
+                <RecordId value={v.id} displayId={v.display_id} />
                 <Chip size="sm" variant="soft">
                   {templateNameById.get(v.template_id) ?? v.template_id.slice(0, 8)}
                 </Chip>

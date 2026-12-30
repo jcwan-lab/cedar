@@ -509,7 +509,7 @@ export function ProjectExportPanel({
                       key={task.id}
                       className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors"
                     >
-                      <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={task.id} displayId={task.display_id} locale={locale} /></td>
+                      <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={task.id} displayId={task.display_id} /></td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <Chip

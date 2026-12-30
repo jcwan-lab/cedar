@@ -719,7 +719,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                   >
                     {item.stable_sample_key}
                   </button>
-                  <RecordId value={item.id} displayId={item.display_id} locale={locale} />
+                  <RecordId value={item.id} displayId={item.display_id} />
                 </div>
               ))}
             </div>
@@ -762,7 +762,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
               <Chip size="sm" variant="soft" color="accent">
                 {activeAttempt.stable_sample_key}
               </Chip>
-              <RecordId value={activeAttempt.id} displayId={activeAttempt.display_id} locale={locale} />
+              <RecordId value={activeAttempt.id} displayId={activeAttempt.display_id} />
               <Chip size="sm" variant="soft">
                 Round {activeAttempt.round}
               </Chip>
@@ -960,7 +960,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                       <span className="truncate font-mono text-xs font-bold text-cedar-ink">
                         {item.stable_sample_key}
                       </span>
-                      <RecordId value={item.attempt_id} displayId={item.display_id} locale={locale} />
+                      <RecordId value={item.attempt_id} displayId={item.display_id} />
                       <Chip size="sm" variant="soft" color={isInProg ? "warning" : "accent"}>
                         {isInProg
                           ? isZh ? "进行中" : "In Progress"
@@ -1070,7 +1070,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                       </Chip>
                     </div>
                   </button>
-                  <RecordId value={project.project_id} displayId={project.display_id} locale={locale} />
+                  <RecordId value={project.project_id} displayId={project.display_id} />
                 </div>
 
                 {/* Level 2: Expanded Batches & Per-Step Progress List */}
@@ -1086,7 +1086,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-semibold text-[#1e1b2e]">{batch.name}</span>
-                              <RecordId value={batch.id} displayId={batch.display_id} locale={locale} />
+                              <RecordId value={batch.id} displayId={batch.display_id} />
                               <Chip size="sm" variant="soft">
                                 {batch.template_name}
                               </Chip>
@@ -1131,7 +1131,7 @@ export function MyTasksView({ workspaceId, locale }: MyTasksViewProps) {
                                       <Chip size="sm" variant="soft" color={meta.color} className="shrink-0">
                                         {meta.label}
                                       </Chip>
-                                      <RecordId value={step.id} displayId={step.display_id} locale={locale} />
+                                      <RecordId value={step.id} displayId={step.display_id} />
                                     </div>
                                   </div>
 

@@ -146,7 +146,7 @@ export function DatasetItemDetailModal({
               </Chip>
             </div>
             <p className="text-xs text-cedar-muted">
-              Membership #{item.membership_display_id} · Item #{item.display_id}
+              Membership {item.membership_display_id} · Item {item.display_id}
             </p>
           </div>
         </div>
@@ -273,7 +273,7 @@ export function DatasetItemDetailModal({
                               {m.diff_status.toUpperCase()}
                             </Chip>
                             <span className="font-mono text-[11px] text-cedar-muted">
-                              Membership #{m.membership_display_id}
+                              Membership {m.membership_display_id}
                             </span>
                             {isCurrent && (
                               <Chip size="sm" variant="soft" color="accent">

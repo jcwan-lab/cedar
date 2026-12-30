@@ -952,11 +952,12 @@ export function Navigator({
                           >
                             <ArrowRight className="float-right text-cedar-primary" size={16} />
                             <strong>
-                              {i + 1}. {item.label}{item.dataset_display_id && ` #${item.dataset_display_id}`}
+                              {i + 1}. {item.kind === "job" ? item.display_id ?? item.label : item.label}
+                              {item.dataset_display_id && ` ${item.dataset_display_id}`}
                             </strong>
                             <p className="text-xs text-cedar-muted">
                               {item.detail}
-                              {item.kind !== "job" && item.display_id && `${item.detail ? " · " : ""}#${item.display_id}`}
+                              {item.kind !== "job" && item.display_id && `${item.detail ? " · " : ""}${item.display_id}`}
                             </p>
                           </button>
                         ))}
@@ -992,7 +993,7 @@ export function Navigator({
                               {ref.model || (locale === "zh-CN" ? "评估任务" : "Evaluation")}
                             </strong>
                             <p className="text-xs text-cedar-muted">
-                              {ref.display_id && `#${ref.display_id} · `}
+                              {ref.display_id && `${ref.display_id} · `}
                               {locale === "zh-CN" ? "执行" : "Attempt"} #{ref.attempt_number ?? "—"} · {ref.status}
                             </p>
                             <p className="text-xs text-cedar-muted">

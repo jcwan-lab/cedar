@@ -32,7 +32,7 @@
 
 ## 📊 开发进度与当前能力
 
-**[1.0.3 候选版](harness/plan/release_1.0.3/rc-acceptance.md)** 已冻结 Navigator V1 范围。项目、数据集、任务和导出等列表显示固定的自增编号，点击即可复制。每张表独立编号，分享时请带上类型，例如 **项目 #12**。原链接和 API 继续使用 UUID。升级 API 和 Web 前须应用 [d110 迁移](apps/api/db/migrations/versions/d110_display_ids.py)。共注册 102 个工具，普通环境可按需开启八项需确认的写入。标准服务的聊天要求明确的文本审核策略、每日额度和逐条同意。真实合成验收仍有指南、跨页进度与摘要保留问题，未部署。
+**[1.0.3 候选版](harness/plan/release_1.0.3/rc-acceptance.md)** 已冻结 Navigator V1 范围。项目、数据集、任务和导出等列表以纯数字显示固定的自增编号。每张表独立编号，分享时请带上类型，例如 **项目 12**。原链接和 API 继续使用 UUID。升级 API 和 Web 前须应用 [d110 迁移](apps/api/db/migrations/versions/d110_display_ids.py)。共注册 102 个工具，普通环境可按需开启八项需确认的写入。标准服务的聊天要求明确的文本审核策略、每日额度和逐条同意。真实合成验收仍有指南、跨页进度与摘要保留问题，未部署。
 
 Navigator 普通对话已支持从 Gemini 经 API 到 Web 的 [Markdown 流式显示](harness/plan/release_1.0.3/runtime.md#对话怎样流式返回)。生成过程中可以停止。业务数据和操作卡片在校验完成后显示，断流时按原请求 ID 查询结果。
 

@@ -1002,7 +1002,7 @@ export function DatasetsView({
                     </button>
 
                     <div className="flex flex-wrap items-center gap-3 shrink-0">
-                      <RecordId value={folder.id} displayId={folder.display_id} locale={locale} />
+                      <RecordId value={folder.id} displayId={folder.display_id} />
                       <div className="flex items-center gap-3 text-xs text-cedar-muted tabular-nums">
                         <span>
                           <strong className="text-cedar-ink">{stats.datasetCount}</strong>{" "}
@@ -1122,7 +1122,7 @@ export function DatasetsView({
                   <h1 className="text-lg font-bold tracking-tight text-cedar-ink">
                     {selectedFolder.name}
                   </h1>
-                  <RecordId value={selectedFolder.id} displayId={selectedFolder.display_id} locale={locale} />
+                  <RecordId value={selectedFolder.id} displayId={selectedFolder.display_id} />
                   {selectedFolder.template_id && templateNameById.get(selectedFolder.template_id) ? (
                     <Chip size="sm" variant="soft" color="accent">
                       {isZh
@@ -1348,7 +1348,7 @@ export function DatasetsView({
                         return (
                           <Fragment key={d.id}>
                             <tr className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors">
-                              <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={d.id} displayId={d.display_id} locale={locale} /></td>
+                              <td className="w-px whitespace-nowrap px-4 py-3"><RecordId value={d.id} displayId={d.display_id} /></td>
                               <td className="px-5 py-3">
                                 <div className="flex items-center gap-2">
                                   <button
@@ -1378,7 +1378,7 @@ export function DatasetsView({
                                 </div>
                                 {activeVersion && (
                                   <div className="ml-8 flex items-center gap-1 text-[11px] text-cedar-muted">
-                                    {isZh ? "版本 ID" : "Version ID"} <RecordId value={activeVersion.id} displayId={activeVersion.display_id} locale={locale} />
+                                    {isZh ? "版本 ID" : "Version ID"} <RecordId value={activeVersion.id} displayId={activeVersion.display_id} />
                                   </div>
                                 )}
                               </td>

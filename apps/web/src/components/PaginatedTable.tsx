@@ -60,7 +60,7 @@ export function PaginatedTable<T extends { display_id: number }>({
   isLoading = false,
 }: PaginatedTableProps<T>) {
   const columns: TableColumnDef<T>[] = [
-    { key: "id", header: "ID", width: "1%", render: row => <RecordId displayId={row.display_id} value={rowKey(row)} locale={locale} /> },
+    { key: "id", header: "ID", width: "1%", render: row => <RecordId displayId={row.display_id} value={rowKey(row)} /> },
     ...dataColumns,
   ];
   const [innerPage, setInnerPage] = useState(1);

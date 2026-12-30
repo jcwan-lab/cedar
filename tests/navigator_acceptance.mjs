@@ -57,9 +57,6 @@ try {
       : route.abort(),
   );
   await page.addInitScript(() => {
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true, value: { writeText: async (text) => { window.copiedRecord = text; } },
-    });
     if (!localStorage.getItem("cedar.locale")) localStorage.setItem("cedar.locale", "zh-CN");
   });
   await page.goto(root + "/");
@@ -73,16 +70,13 @@ try {
   await page.locator("input[type=password]").press("Enter");
   const panel = page.locator(".cedar-nav");
   const open = async () => page.getByRole("button", { name: "CEDAR Navigator", exact: true }).click();
+  const recordId = (id) => page.locator('bdi[title="UUID ' + id + '"]').first();
   const verifyId = async (id) => {
-    const button = page.locator('button[aria-label^="复制编号"][title*="' + id + '"]').first();
-    await button.waitFor();
-    const number = await button.locator("bdi").innerText();
-    assert.match(number, /^#[1-9][0-9]*$/);
-    await page.evaluate(() => { window.copiedRecord = null; });
-    const before = page.url();
-    await button.click();
-    await page.waitForFunction((value) => window.copiedRecord === value, number.slice(1));
-    assert.equal(page.url(), before);
+    const field = recordId(id);
+    await field.waitFor();
+    const number = await field.innerText();
+    assert.match(number, /^[1-9][0-9]*$/);
+    assert.equal(await field.evaluate(el => el.closest('button, [role="button"]') === null), true);
     return number;
   };
   const checkPlacement = async (trigger, menu) => {
@@ -520,8 +514,8 @@ try {
     const taskFilter = page.getByLabel("导出任务编号");
     await taskFilter.fill("#9007199254740991");
     await page.getByText("没有匹配该编号的导出任务。").waitFor();
-    await taskFilter.fill(exportNumber.slice(1));
-    await page.locator('button[title*="' + queued.resource_id + '"]').waitFor();
+    await taskFilter.fill(exportNumber);
+    await recordId(queued.resource_id).waitFor();
   } else if (task === "actions") {
     await open();
     await send("先创建标注项目，然后创建数据集，然后发起评估");
@@ -936,9 +930,9 @@ try {
     const projectNumber = await verifyId(project);
     const filter = page.getByPlaceholder("搜索项目名称或编号...");
     await filter.fill("#9007199254740991");
-    await page.locator('button[title*="' + project + '"]').waitFor({state:"hidden"});
+    await recordId(project).waitFor({state:"hidden"});
     await filter.fill(projectNumber);
-    await page.locator('button[title*="' + project + '"]').waitFor();
+    await recordId(project).waitFor();
     await filter.clear();
     await mainView
       .getByText(/ASR Proj/)
@@ -1345,11 +1339,11 @@ try {
     await panel
       .locator("article")
       .last()
-      .getByRole("button", { name: new RegExp(jobNumber + "\\b") })
+      .getByRole("button", { name: new RegExp(jobNumber.slice(1) + "\\b") })
       .click();
     await page.getByLabel("Close timeline").waitFor();
     await page.locator("#nav-target-" + oldJob).waitFor();
-    assert.equal(await verifyId(oldJob), jobNumber);
+    assert.equal(await verifyId(oldJob), jobNumber.slice(1));
     await page.keyboard.press("Control+k");
     await panel.getByRole("button", { name: "返回作业" }).waitFor();
     const selectedJob = page.waitForResponse(

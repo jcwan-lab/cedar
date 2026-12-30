@@ -977,7 +977,7 @@ export function TemplatesView({ workspaceId, locale }: TemplatesViewProps) {
               <Chip size="sm" variant="soft" color={v.status === "published" ? "success" : "warning"}>
                 v{v.version} · {v.status}
               </Chip>
-              <RecordId value={v.id} displayId={v.display_id} locale={locale} />
+              <RecordId value={v.id} displayId={v.display_id} />
             </span>
           ))}
         </div>

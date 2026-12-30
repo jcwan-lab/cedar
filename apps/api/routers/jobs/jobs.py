@@ -114,7 +114,16 @@ async def workspace_jobs_ws(
         has_active = any(j.status in _ACTIVE_STATUSES for j in initial_jobs)
 
         while True:
-            await asyncio.sleep(0.4 if has_active else 1.5)
+            # An idle timeline may never send a second snapshot. Observe the
+            # disconnect even when nothing changed, without letting messages
+            # from the client advance the polling schedule.
+            try:
+                async with asyncio.timeout(0.4 if has_active else 1.5):
+                    while True:
+                        if (await websocket.receive())["type"] == "websocket.disconnect":
+                            return
+            except TimeoutError:
+                pass
             poll_session = sessions()
             try:
                 assert_workspace_member(poll_session, user_id, workspace_id)

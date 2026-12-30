@@ -1,3 +1,4 @@
+import { saveArtifact } from "../../core/api/download";
 import { matchesDisplayId, RecordId } from "../../components/RecordId";
 import { usePageLayer } from "../navigator/PageState";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -46,6 +47,7 @@ import {
   fetchDataset,
   fetchDatasets,
   fetchDatasetVersions,
+  fetchExportRecord,
   fetchExportRecords,
   grantFolderMemberApi,
   moveDatasetFolderApi,
@@ -162,6 +164,9 @@ export function DatasetsView({
 
   // Export & Lineage & Full-Page Version Management
   const [exportVersion, setExportVersion] = useState<DatasetVersionListItem | null>(null);
+  const [downloadAfterExport, setDownloadAfterExport] = useState(false);
+  const [submittingExport, setSubmittingExport] = useState(false);
+  const [download, setDownload] = useState<{ workspace: string; record: ExportRecordSummary } | null>(null);
   const [managedDataset, setManagedDataset] = useState<DatasetSummary | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get("folderId"),
@@ -520,8 +525,58 @@ export function DatasetsView({
     await loadAll();
   }
 
+  function openExport(version: DatasetVersionListItem, quick = false) {
+    if (!canExport) return;
+    setDownloadAfterExport(quick);
+    setExportVersion(version);
+    setRecipeName(`${version.dataset_name}-${version.version_label}`);
+    setMappingRows([]);
+  }
+
+  // Refresh the authorized URL for this exact export, even when the list has been open for hours.
+  useEffect(() => {
+    if (!download) return;
+    if (!canExport || workspaceId !== download.workspace) {
+      setDownload(null);
+      return;
+    }
+    const { record } = download;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const started = Date.now();
+    async function check() {
+      try {
+        const res = await fetchExportRecord(workspaceId, record.id);
+        if (stopped) return;
+        if (!res.ok || res.data.id !== record.id || res.data.dataset_version_id !== record.dataset_version_id) {
+          throw new Error();
+        }
+        const fresh = res.data;
+        if (fresh.status === "pending" || fresh.status === "running") {
+          if (Date.now() - started < 600_000) {
+            timer = setTimeout(() => void check(), 3000);
+            return;
+          }
+          setNotice(isZh ? "导出仍在进行，稍后可在导出历史中下载。" : "Still exporting. Download later from Exports.");
+        } else {
+          setExportsList(rows => rows.map(row => row.id === fresh.id ? fresh : row));
+          setLatestExport(row => row?.id === fresh.id ? null : row);
+          if (fresh.status !== "ready" || !fresh.download_url) throw new Error();
+          saveArtifact(fresh.download_url, `export-${fresh.display_id}.zip`);
+          setNotice(isZh ? `已请求下载「${fresh.recipe_name}」` : `Download requested for “${fresh.recipe_name}”`);
+        }
+      } catch {
+        if (stopped) return;
+        setError(isZh ? "下载失败，请检查导出状态和访问权限。" : "Download failed. Check export status and access.");
+      }
+      setDownload(null);
+    }
+    void check();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [download, canExport, workspaceId, isZh]);
+
   async function handleRunExport() {
-    if (!exportVersion) return;
+    if (!canExport || !exportVersion || submittingExport) return;
     setError(null);
     const fieldMapping: Record<string, unknown> = {};
     for (const row of mappingRows) {
@@ -542,14 +597,16 @@ export function DatasetsView({
           mapping: parseEnumMapParam(row.param),
         };
     }
+    setSubmittingExport(true);
     const res = await createExportApi(
-      workspaceId,
-      exportVersion.id,
-      recipeName.trim() || "Training Export",
-      exportFmt,
-      fieldMapping,
-      includeAttachments,
-    );
+      workspaceId, exportVersion.id, recipeName.trim() || "Training Export",
+      exportFmt, fieldMapping, includeAttachments,
+    ).catch(() => null).finally(() => setSubmittingExport(false));
+    if (!res) {
+      setError(isZh ? "请先核对导出记录，避免重复提交。" : "Check Exports before submitting again.");
+      setExportVersion(null);
+      return;
+    }
     if (!res.ok) {
       setError(res.error?.message ?? "Export failed");
       return;
@@ -558,11 +615,16 @@ export function DatasetsView({
       trackJob(res.data.job_id);
     }
     setLatestExport(res.data);
-    setNotice(
-      isZh
-        ? `已创建异步导出任务「${res.data.recipe_name}」，可在「导出历史」或统一异步任务时间线中实时查看进度与下载。`
-        : `Queued async export task "${res.data.recipe_name}". Track live progress in Exports or Async Timeline.`,
-    );
+    if (downloadAfterExport) {
+      setDownload({ workspace: workspaceId, record: res.data });
+      setNotice(isZh ? "导出完成后将自动下载 ZIP。" : "The ZIP will download automatically when ready.");
+    } else {
+      setNotice(
+        isZh
+          ? `已创建异步导出任务「${res.data.recipe_name}」，可在「导出历史」或统一异步任务时间线中实时查看进度与下载。`
+          : `Queued async export task "${res.data.recipe_name}". Track live progress in Exports or Async Timeline.`,
+      );
+    }
     setExportVersion(null);
     void refreshJobs();
     await loadAll();
@@ -800,12 +862,7 @@ export function DatasetsView({
           }}
           onDeriveDraft={handleDeriveDraft}
           onPublishVersion={openPublishModalForDataset}
-          onExportVersion={v => {
-            if (!canExport) return;
-            setExportVersion(v);
-            setRecipeName(`${v.dataset_name}-${v.version_label}`);
-            setMappingRows([]);
-          }}
+          onExportVersion={openExport}
         />
         <PublishDatasetVersionModal
           open={Boolean(publishDialog)}
@@ -1345,6 +1402,17 @@ export function DatasetsView({
                           ? (dsVersions.find(v => v.id === activeVerId) ?? null)
                           : null;
                         const isVersionMenuOpen = openVersionMenuFor === d.id;
+                        const artifact = activeVersion && folderExports.find(row =>
+                          row.dataset_version_id === activeVersion.id && row.status === "ready" && row.download_url
+                        );
+                        const downloading = !!activeVersion && download?.record.dataset_version_id === activeVersion.id;
+                        const downloadTitle = downloading
+                          ? (isZh ? "停止等待下载，保留导出任务" : "Stop waiting without cancelling the export")
+                          : !activeVersion
+                            ? (isZh ? "请先选择或发布冻结版本" : "Select or publish a frozen version first")
+                            : artifact
+                              ? (isZh ? `下载最新导出 · ${artifact.recipe_name}` : `Download latest export · ${artifact.recipe_name}`)
+                              : (isZh ? "导出并下载当前版本" : "Export and download this version");
                         return (
                           <Fragment key={d.id}>
                             <tr className="border-b border-cedar-separator last:border-b-0 hover:bg-cedar-surface-subtle transition-colors">
@@ -1429,7 +1497,30 @@ export function DatasetsView({
                                     <GitBranch className="h-3.5 w-3.5" />
                                   </button>
 
-                                  {/* 3. Version Switcher Dropdown (shows current version + quick switch) */}
+                                  {canExport && (
+                                    <button
+                                      type="button"
+                                      title={downloadTitle}
+                                      aria-label={downloading ? downloadTitle : (isZh ? "快速下载" : "Quick download")}
+                                      disabled={!activeVersion || (!!download && !downloading) || submittingExport}
+                                      onClick={() => {
+                                        if (!activeVersion) return;
+                                        if (downloading) {
+                                          setDownload(null);
+                                          setNotice(null);
+                                          return;
+                                        }
+                                        setError(null);
+                                        if (artifact) setDownload({ workspace: workspaceId, record: artifact });
+                                        else openExport(activeVersion, true);
+                                      }}
+                                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-sky-50/80 text-sky-700 hover:border-sky-300 hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                      {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                                    </button>
+                                  )}
+
+                                  {/* Version switcher */}
                                   <div className="relative" onClick={e => e.stopPropagation()}>
                                     <button
                                       type="button"
@@ -1544,11 +1635,7 @@ export function DatasetsView({
                                     key={`${workspaceId}:${d.id}:${activeVerId ?? "draft"}`}
                                     workspaceId={workspaceId} datasetId={d.id} version={activeVersion} isZh={isZh}
                                     onSwitchToDraft={hasDraft ? () => handleSelectDatasetVersion(d, null) : undefined}
-                                    onExport={canExport && activeVersion ? () => {
-                                      setExportVersion(activeVersion);
-                                      setRecipeName(`${d.name}-${activeVersion.version_label}`);
-                                      setMappingRows([]);
-                                    } : undefined}
+                                    onExport={canExport && activeVersion ? () => openExport(activeVersion) : undefined}
                                   />
                                 </td>
                               </tr>
@@ -1971,9 +2058,9 @@ export function DatasetsView({
             <Button variant="ghost" size="sm" onPress={() => setExportVersion(null)}>
               {isZh ? "取消" : "Cancel"}
             </Button>
-            <Button variant="primary" size="sm" onPress={() => void handleRunExport()}>
+            <Button variant="primary" size="sm" isDisabled={submittingExport} onPress={() => void handleRunExport()}>
               <Download className="h-4 w-4" />
-              {isZh ? "生成导出文件" : "Generate Export"}
+              {downloadAfterExport ? (isZh ? "导出并下载" : "Export & Download") : (isZh ? "生成导出文件" : "Generate Export")}
             </Button>
           </>
         }

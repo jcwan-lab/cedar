@@ -407,6 +407,7 @@ class MemoryProposal(CedarInputSchema):
 
 
 class Evidence(CedarSchema):
+    export_panel: Literal["dataset", "project"] | None = None
     memory_proposal: MemoryProposal | None = None
     folder_ids: list[UUID] = Field(default_factory=list)
     counts: Counts | None = None

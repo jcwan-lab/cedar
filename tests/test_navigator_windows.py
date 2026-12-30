@@ -635,6 +635,10 @@ def test_each_workspace_handoff(monkeypatch: pytest.MonkeyPatch) -> None:
                 ), entry.key
                 assert [f["id"] for f in evidence["features"]] == [entry.feature]
                 assert evidence["features"][0]["destination"] == entry.module
+                if entry.key in ("source_download_url", "workflow.export.download", "createProjectExportTaskApi"):
+                    assert evidence["export_panel"] == "project"
+                if entry.key in ("datasets.export.download", "createExportApi"):
+                    assert evidence["export_panel"] == "dataset"
                 assert run["answer"]["language"] == language
         with sessions() as db:
             assert not db.scalar(select(func.count(ActionRow.id)))

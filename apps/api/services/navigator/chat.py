@@ -42,6 +42,7 @@ from apps.api.services.navigator.natural import question_language, review
 from apps.api.services.navigator.semantic import roll
 from apps.api.services.navigator.memory import memories, enabled as memory_enabled
 from apps.api.services.navigator import web_forms
+from apps.api.services.navigator.export_panel import attach_export_panel
 from apps.api.services.navigator.registry import TOOLS, WRITES, ISOLATED
 from apps.api.services.navigator.resources import version_visible
 from apps.api.services.navigator.scope import Scope, conflict, missing
@@ -512,6 +513,7 @@ def run_registered(scope: Scope, cid: UUID, ask: Ask) -> Run:
             db.commit()
         assert result is not None
         scope = scope.refresh()
+        attach_export_panel(scope, ask, result.evidence)
         thread = owned(scope, cid, lock=True)
         run = find_run(scope, cid, ask.request_id)
         if run.state != RunState.RUNNING:

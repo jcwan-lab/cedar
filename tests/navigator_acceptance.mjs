@@ -135,7 +135,65 @@ try {
     await choose(form.getByRole("combobox", { name: "Runner", exact: true }));
     await choose(form.getByRole("combobox", { name: "模型", exact: true }));
   };
-  if (task === "select") {
+  if (task === "downloads") {
+    await page.locator(".cedar-nav-trigger").waitFor();
+    const zip = async (button) => {
+      const download = page.waitForEvent("download", { timeout: 15000 });
+      await button.click();
+      const file = await download;
+      assert.equal(await file.failure(), null);
+      assert.equal(fs.readFileSync(await file.path()).subarray(0, 2).toString(), "PK");
+    };
+    for (const [route, question, title] of [
+      ["datasets", "帮我下载数据集id 为 " + process.env.NAV_TEST_DATASET + " 的数据", "数据集导出"],
+      ["projects", "帮我下载标注项目 ASR Proj 的数据", "标注项目导出"],
+    ]) {
+      await page.goto(root + "/" + route);
+      await open();
+      await send(question);
+      const card = panel.getByRole("region", { name: title, exact: true }).last();
+      await card.waitFor();
+      if (route === "datasets") {
+        assert.match(await card.locator("select").first().locator("option:checked").innerText(), /Speech Benchmark/);
+        const version = card.getByLabel("冻结版本");
+        await version.selectOption(await version.locator("option").filter({hasText:"TEST"}).getAttribute("value"));
+      } else {
+        assert.match(await card.locator("select").first().locator("option:checked").innerText(), /ASR Proj/);
+        await card.getByLabel("批次").selectOption({index:1});
+        await card.getByLabel("标注状态").selectOption("all");
+        await card.getByText("已通过标注 JSONL").waitFor();
+        await zip(card.getByText("下载原始数据 ZIP"));
+      }
+      if (route === "datasets") {
+        await card.locator("summary").click();
+        await card.getByText("添加规则").click();
+        assert.ok(await card.getByText("预览导出").isDisabled());
+        await card.getByLabel("输出列名").fill("sample");
+        await card.getByLabel("来源字段").fill("stable_sample_key");
+      }
+      await card.getByLabel("格式").selectOption("csv");
+      await card.getByLabel("包含附件").uncheck();
+      const count = writes.length;
+      await card.getByText("预览导出").click();
+      assert.equal(writes.length, count);
+      await zip(card.getByText("确认导出并下载"));
+      assert.equal(writes.length, count + 1);
+      assert.match(writes.pop(), route === "datasets" ? /\/exports$/ : /\/projects\/[^/]+\/export$/);
+      await zip(card.getByRole("button", { name: "下载", exact: true }).first());
+      assert.equal(writes.length, count);
+      // Simulate access being revoked after the history was displayed.
+      await page.route("**/exports/*", r => r.fulfill({status:403,json:{}}), {times:1});
+      await card.getByRole("button", { name: "下载", exact: true }).first().click();
+      await card.getByRole("alert").waitFor();
+      assert.equal(writes.length, count);
+      assert.ok(page.url().startsWith(root + "/" + route));
+      await page.setViewportSize({width:390,height:844});
+      assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await panel.getByRole("button", { name: "导出与下载", exact: true }).click();
+      await panel.locator("article").last().getByRole("region",{name:title}).waitFor();
+      assert.equal(writes.length, 0);
+    }
+  } else if (task === "select") {
     await page.locator(".cedar-nav-trigger").waitFor();
     await page.goto(root + "/evaluations");
     await open();
@@ -1258,6 +1316,15 @@ try {
     await attach.check();
     await send("为什么没有出分？");
     await panel.getByText(/第 1 次执行状态/).waitFor();
+    const inlineReport = panel.locator("article").last();
+    await inlineReport.getByRole("button", {name: "下载评估报告", exact:true}).click();
+    const reportCard = inlineReport.getByRole("region", {name: "下载评估报告"});
+    await reportCard.getByLabel("文件").selectOption("json");
+    const jsonFile = page.waitForEvent("download");
+    await reportCard.getByRole("button", {name:"下载", exact:true}).click();
+    const data = JSON.parse(fs.readFileSync(await (await jsonFile).path(), "utf-8"));
+    assert.equal(data.run_id, task);
+    assert.equal(data.attempt_number, 1);
     await panel.getByText("查看报告").click();
     await panel.waitFor({ state: "hidden" });
     assert.equal(new URL(page.url()).searchParams.get("attemptId"), attempt);

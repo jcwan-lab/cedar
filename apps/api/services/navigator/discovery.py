@@ -112,12 +112,12 @@ READS = {
     "list_project_exports": Reader(
         (D.PROJECTS,),
         "projects.home",
-        "Project export and migration status and row counts.",
+        "Open the in-chat project ZIP download picker and show export status. Supply the exact project ID digits or name as keyword, or use the current project. The user chooses filters and confirms.",
     ),
     "list_exports": Reader(
         (D.EXPORTS,),
         "exports.home",
-        "Training export status, version, format and attachment counts.",
+        "Open the in-chat dataset export and download picker, including TEST and TRAIN, even without an existing ZIP. For a specific dataset quote its ID digits or name in keyword, otherwise use the current selection. The user chooses version and format.",
         required=(D.DATASETS,),
     ),
     "list_workspace_groups": Reader(
@@ -204,6 +204,7 @@ def active(page: PageContext | None, discovered: set[str]) -> set[str]:
         if (
             view in PAGE_TOOLS.get(name, set())
             or item.modules[0] == page.page
+            or (page.page == D.DATASETS and name == "list_exports")
             or view == "exports"
             and D.EXPORTS in item.modules
             or view in ("runners", "models", "dag")

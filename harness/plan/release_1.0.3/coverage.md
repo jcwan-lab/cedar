@@ -30,7 +30,7 @@
 | `importBatchSamplesApi`、`importMappedPreannotationsApi`、`importDialoguePackageApi` | 预览 · import_batch_samples、import_preannotations、import_dialogue_package | 已授权的上传引用、格式、映射、批次和作业回执 |
 | `fetchProjectExportTasksApi`、`fetchProjectExportTaskDetailApi` | 查询 · list_project_exports、get_project_export | 记录、作业、格式与状态 |
 | `createProjectExportTaskApi`、`createProjectExportTaskApi.migrate` | 预览 · create_project_export、migrate_project_data | 下载导出与写入目标数据集分列，二次核对目标目录 |
-| `source_download_url`、`workflow.export.download` | 本人操作 · 来源和导出文件下载 | 本地点击后再验权，不暴露签名 |
+| `source_download_url`、`workflow.export.download` | 本人操作 · 对话内下载项目原始数据和导出文件 | 支持批次选择，下载前按项目核验 |
 | `fetchMyTaskProjects`、`fetchMyClaimedTasks` | 查询 · search_projects、list_my_queues、list_my_tasks | 个人队列、步骤、预留、进行中和期限 |
 | `claimNextAttempt`、`openReserved`、`releaseRemainingClaims` | 预览 · claim_task、open_reserved、release_claims | 读取和定位时不激活预留，确认时核对租约 |
 | `saveAttemptDraftApi`、`skipAttemptApi` | 预览 · save_attempt_draft、skip_attempt | 仅引用本地核对过的内容，校验租约代次和未保存保护 |
@@ -52,7 +52,7 @@
 | `fetchItemPage`、`fetchDatasetItem`、`fetchDatasetItemLineage` | 查询 · list_dataset_items、get_dataset_item、get_item_lineage | 版本和样本引用、修订、对话节点、最小投影 |
 | `reviewDatasetDraft`、`saveDatasetItemDraftApi` | 预览 · review_dataset_draft、save_item_draft | 核对本人决定和编辑版本，禁止覆盖并发修改 |
 | `fetchExportRecords`、`createExportApi` | 查询 · list_exports，预览 · create_export | 独立页与目录标签均可定位，复核冻结版本和格式 |
-| `datasets.export.download` | 本人操作 · 导出记录或血缘页下载 | 结果就绪后再由 Web 验权 |
+| `datasets.export.download` | 本人操作 · 对话内按版本下载或从血缘页下载 | 每次下载由 Web 重查记录与权限 |
 
 ## Runner、模型与评估
 
@@ -66,7 +66,7 @@
 | `getEvaluationWorkflowYaml`、`getEvaluationNodeLogs` | 查询 · get_pipeline_manifest_summary、get_node_log_summary | 节点和执行严格绑定，仅脱敏摘要。原文由本人在 Web 查看，摘要单列部分接入 |
 | `createEvaluationRun`、`rerunEvaluation`、`cancelEvaluation`、`retryEvaluationNodeApi` | 预览 · create_evaluation_run、rerun_evaluation、cancel_evaluation、retry_node | 核对输入、资源消耗、当前执行与指定节点 |
 | `buildEvaluationWsUrl` | 预览 · trigger_evaluation | 单列可触发执行的连接路径。只读诊断用 get_pipeline_snapshot，预览不触发或隐式连接 |
-| `report/export`、`metrics_download_url`、`predictions_download_url` | 本人操作 · 报告及产物下载 | 原执行、格式、界面语言与文件访问权 |
+| `report/export`、`metrics_download_url`、`predictions_download_url` | 本人操作 · 对话内下载报告及产物 | 指定执行、格式、报告语言与文件访问权 |
 
 ## 作业、权限与平台
 

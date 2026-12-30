@@ -237,6 +237,10 @@ def combine(parts: list[tools.Result]) -> tools.Result:
         evidence.folder_ids.extend(
             i for i in part.evidence.folder_ids if i not in evidence.folder_ids
         )
+        if part.evidence.export_panel:
+            if evidence.export_panel and evidence.export_panel != part.evidence.export_panel:
+                raise Unavailable("invalid_source")
+            evidence.export_panel = part.evidence.export_panel
         if part.evidence.page:
             if evidence.page and evidence.page != part.evidence.page:
                 raise Unavailable("invalid_source")
@@ -459,7 +463,9 @@ def execute_tool(turn: StructuredTurn, step: Step) -> tuple[tools.Result, ToolRe
         result = business.member_counts(scope, ask)
         return result, projection(result)
     if name in discovery.READS:
-        label = search_filter(turn, step, "projects").keyword if step.keyword else None
+        label = None
+        if step.keyword:
+            label = search_filter(turn, step, "datasets" if name == "list_exports" else "projects").keyword
         selected = None
         if step.project_source in ("previous", "list"):
             idx = step.positions[0] - 1 if step.positions else 0
@@ -493,7 +499,12 @@ def execute_tool(turn: StructuredTurn, step: Step) -> tuple[tools.Result, ToolRe
                     permission_granted=None,
                 ),
             )
-            return tools.Result("", capability_evidence(scope, ask, reply), name), reply
+            evidence = capability_evidence(scope, ask, reply)
+            if entry.key == "datasets.export.download" and discovery.READS["list_exports"].permitted(scope.allowed):
+                evidence.export_panel = "dataset"
+                evidence.page = ask.page
+                evidence.requires.extend(discovery.READS["list_exports"].modules)
+            return tools.Result("", evidence, name), reply
         matches = discover_readers(step, allowed_tools(scope, ask))
         if not matches and not (
             step.module

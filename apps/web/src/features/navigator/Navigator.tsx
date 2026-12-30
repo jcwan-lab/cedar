@@ -41,6 +41,8 @@ import { WriteCard, operationTitle } from "./WriteCard";
 import type { Draft } from "../../core/types/navigator";
 import { Activity, Answer, CopyAnswer, StopButton, UserMessage } from "./ChatContent";
 import "./Navigator.css";
+import { ReportDownloads } from "./ReportDownloads";
+import { ExportCard } from "./ExportCard";
 
 interface PendingTurn {
   id: string;
@@ -940,10 +942,23 @@ export function Navigator({
                               : "Earlier turns summarized. Original messages remain available."}
                           </p>
                         )}
-                        {message.evidence.resources.map((item, i) => (
+                        {message.evidence.export_panel && (
+                          <ExportCard
+                            workspace={workspace}
+                            message={message}
+                            kind={message.evidence.export_panel}
+                            zh={(message.language ?? locale) === "zh-CN"}
+                            latest={message === messages.at(-1)}
+                          />
+                        )}
+                        {message.evidence.features.some(f => f.id === "evaluations.report") && (
+                          <ReportDownloads workspace={workspace} zh={(message.language ?? locale) === "zh-CN"}
+                            task={message.evidence.page?.task_id} attempt={message.evidence.page?.attempt_id} />
+                        )}
+                        {message.evidence.resources.map((item, i) => item.kind === message.evidence.export_panel ? null : (
+                          <div key={item.id}>
                           <button
                             className="nav-card"
-                            key={item.id}
                             onClick={() =>
                               item.kind === "project" && message.evidence.pending
                                 ? void send(t.select, { choice: message.id, position: i + 1 })
@@ -960,11 +975,18 @@ export function Navigator({
                               {item.kind !== "job" && item.display_id && `${item.detail ? " · " : ""}${item.display_id}`}
                             </p>
                           </button>
+                          {!message.evidence.pending && !message.evidence.export_panel &&
+                            ((item.kind === "project" && caps?.topics["projects.export"]) ||
+                             ((item.kind === "dataset" || item.kind === "version") && caps?.topics["exports.download"] && caps?.topics["datasets.home"])) && (
+                            <ExportCard workspace={workspace} message={message} latest={false} resource={item}
+                              kind={item.kind === "project" ? "project" : "dataset"} zh={(message.language ?? locale) === "zh-CN"} />
+                          )}
+                          </div>
                         ))}
                         {message.evidence.features.map((feature) => (
                           <div key={feature.id}>
                             <button
-                              className="nav-card"
+                              className={message.evidence.export_panel ? "nav-link mt-2 text-xs" : "nav-card"}
                               title={feature.source}
                               onClick={() =>
                                 void perform(() =>
@@ -973,8 +995,12 @@ export function Navigator({
                               }
                             >
                               <ArrowRight size={16} className="float-right text-cedar-primary" />
-                              <strong className="text-cedar-primary">{feature.title}</strong>
-                              {message.language !== "zh-CN" && !message.evidence.concise && (
+                              <strong className="text-cedar-primary">
+                                {message.evidence.export_panel
+                                  ? ((message.language ?? locale) === "zh-CN" ? "打开原页面" : "Open full page")
+                                  : feature.title}
+                              </strong>
+                              {!message.evidence.export_panel && message.language !== "zh-CN" && !message.evidence.concise && (
                                 <p className="mt-1 text-[13px]">{feature.guide}</p>
                               )}
                             </button>
@@ -999,6 +1025,10 @@ export function Navigator({
                             <p className="text-xs text-cedar-muted">
                               {new Date(ref.observed_at).toLocaleString(locale)}
                             </p>
+                            {ref.attempt_id && (
+                              <ReportDownloads workspace={workspace} zh={(message.language ?? locale) === "zh-CN"}
+                                task={ref.task_id} attempt={ref.attempt_id} pinned />
+                            )}
                             {message.evidence.pending && (
                               <button
                                 className="nav-link"
@@ -1135,7 +1165,12 @@ export function Navigator({
             )}
             {view === "chat" && (
               <footer>
-                {snapshot && moreActions.length > 0 && (
+                {snapshot && moreActions.length === 1 && moreActions[0].key.startsWith("download.") ? (
+                  <button type="button" disabled={busy || !caps} className="nav-link text-xs"
+                    onClick={() => void send(moreActions[0].label, {quick: { key: moreActions[0].key, revision: snapshot.revision }})}>
+                    {moreActions[0].label}
+                  </button>
+                ) : snapshot && moreActions.length > 0 && (
                   <CedarSelect
                     ariaLabel={zh ? "本页操作" : "Page actions"}
                     className="max-w-full"

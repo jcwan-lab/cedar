@@ -36,5 +36,9 @@ export function buildWorkspaceJobsWsUrl(
 }
 
 export function withAttachmentDownload(url: string): string {
+  // The entire query is signed for S3 and MinIO. Only local storage accepts this flag.
+  const parsed = new URL(url, window.location.origin);
+  if (parsed.origin !== window.location.origin || !parsed.pathname.startsWith("/api/storage/signed/")) return url;
+  if (parsed.searchParams.has("X-Amz-Signature") || parsed.searchParams.has("download")) return url;
   return url.includes("?") ? `${url}&download=true` : `${url}?download=true`;
 }

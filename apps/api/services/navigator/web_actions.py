@@ -189,7 +189,7 @@ def definitions() -> list[Entry]:
         "fetchProjectExportTaskDetailApi=get_project_export",
     )
     add(
-        "projects.home",
+        "projects.export",
         "read",
         "personal",
         "source_download_url workflow.export.download",

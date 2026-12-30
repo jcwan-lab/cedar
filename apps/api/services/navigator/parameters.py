@@ -360,6 +360,7 @@ _ARGUMENTS: dict[str, tuple[str, ...]] = {
         else ()
         for name in READS
     },
+    "list_exports": ("keyword",),
     "inspect_attempt": (*_REFERENCE, "outputs"),
     "get_evaluation_context": (*_REFERENCE, "detail", "saved_inputs", "outputs"),
     "get_pipeline_snapshot": (*_REFERENCE, "outputs"),
@@ -681,6 +682,7 @@ def compile_reads(proposal: Step, allowed: list[str], remaining: int) -> list[St
     if proposal.feature_id and proposal.tool not in FEATURE_TOOLS:
         raise Unavailable("invalid_tool")
     if proposal.keyword and proposal.tool not in PROJECT_READS | {
+        "list_exports",
         "search_datasets",
         "search_projects",
         "list_workflow_tasks",

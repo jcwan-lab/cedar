@@ -31,7 +31,6 @@ from apps.api.db.models.jobs import BackgroundJob
 from apps.api.db.models.navigator import MessageRow
 from apps.api.db.models.runner import Runner, RunnerVersion
 from apps.api.db.models.templates import Project, Template, TemplateVersion
-from apps.api.enums.datasets import ExportStatus
 from apps.api.enums.navigator import Destination as D
 from apps.api.enums.templates import TemplateOwnership
 from apps.api.schemas.navigator import Ask, Evidence, Resource
@@ -59,7 +58,7 @@ from apps.api.services.datasets.lineage import (
 from apps.api.services.datasets.folders import get_accessible_folder_ids
 from apps.api.services.jobs.enqueue import workspace_scope_key
 from apps.api.services.navigator import view_access
-from apps.api.services.navigator.catalog import get_feature_guide
+from apps.api.services.navigator.export_panel import dataset_exports
 from apps.api.services.navigator.discovery import READS, PROJECT_READS, PAGE_TOOLS
 from apps.api.services.navigator.registry import TOOLS
 from apps.api.services.navigator.scope import Scope, missing
@@ -103,6 +102,11 @@ def project_read(
             name,
             False,
         )
+    if name in ("list_project_exports", "get_project_export"):
+        ev.export_panel = "project"
+        if len(projects) != 1 or not (keyword or pid):
+            ev.resources = []
+            return Result("请选择要导出的项目。" if zh else "Choose a project to export.", ev, name)
     if len(projects) != 1 or not (keyword or pid):
         ev.decision = "AMBIGUOUS"
         ev.pending = name
@@ -807,68 +811,7 @@ def _read(
             for g in groups[:10]
         ]
     elif name == "list_exports":
-        folders = get_accessible_folder_ids(db, ws, scope.user_id)
-        if isinstance(f, ExportsFocus) and f.folder_id:
-            folders = {f.folder_id} & set(folders)
-        records_export = db.execute(
-            select(
-                Dataset.folder_id,
-                Dataset.name,
-                DatasetVersion.version_number,
-                ExportRecord.status,
-                ExportRecord.export_format,
-                ExportRecord.recipe_name,
-                ExportRecord.include_attachments,
-                ExportRecord.attachment_count,
-                func.length(ExportRecord.artifact_storage_key) > 0,
-            )
-            .select_from(ExportRecord)
-            .join(DatasetVersion, DatasetVersion.id == ExportRecord.dataset_version_id)
-            .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
-            .where(
-                ExportRecord.workspace_id == ws,
-                DatasetVersion.workspace_id == ws,
-                Dataset.workspace_id == ws,
-                Dataset.folder_id.in_(folders),
-            )
-            .order_by(ExportRecord.created_at.desc(), ExportRecord.id)
-            .limit(10)
-        )
-        guide = get_feature_guide(scope.allowed, ask.language, "exports.home")
-        if guide:
-            ev.features = [guide]
-        text = "最近的训练导出" if zh else "Recent training exports"
-        for (
-            folder,
-            label,
-            number,
-            state,
-            fmt,
-            recipe,
-            attachments,
-            count,
-            has_artifact,
-        ) in records_export:
-            if folder not in ev.folder_ids:
-                ev.folder_ids.append(folder)
-            details = (
-                (f"附件 {count} 个" if zh else f"{count} attachments")
-                if attachments
-                else ("不含附件" if zh else "No attachments")
-            )
-            if state == ExportStatus.READY and has_artifact:
-                action = (
-                    "到训练导出页下载"
-                    if zh
-                    else "Download on the training exports page"
-                )
-            elif state == ExportStatus.FAILED:
-                action = "导出失败，查看作业" if zh else "Export failed. Check the job."
-            else:
-                action = "文件尚未就绪" if zh else "File not ready"
-            labels.append(
-                f"{label} · v{number} · {recipe} · {fmt} · {state} · {details} · {action}"
-            )
+        return dataset_exports(scope, ask, ev, keyword)
     elif name == "list_dataset_versions":
         if not f or f.view != "dataset":
             return Result(

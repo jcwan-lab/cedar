@@ -123,6 +123,7 @@ export interface Message {
   sequence: number;
   text: string;
   evidence: {
+    export_panel?: "dataset" | "project" | null;
     page?: Partial<NavigatorPage> | null;
     action_id: string | null;
     remaining: Operation[];

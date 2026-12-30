@@ -805,3 +805,48 @@ def _run_browser(app: FastAPI, scenario: str) -> None:
         finally:
             server.should_exit = True
             worker.join(timeout=5)
+
+
+def test_export_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Manual Web exports on loopback. The planner can only select a reader."""
+    from dev.navigator_api import application
+    from apps.api.services.navigator import gateway
+    from apps.api.services.navigator.protocol import ModelRoute
+
+    assert "cedar-test." in os.environ["CEDAR_DATABASE_URL"]
+    monkeypatch.setenv("CEDAR_NAVIGATOR_ENABLED", "true")
+    monkeypatch.setenv("CEDAR_NAVIGATOR_WRITES_ENABLED", "true")
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-browser-only")
+    monkeypatch.setenv("CEDAR_NAVIGATOR_ALLOW_MODEL", "true")
+    clear_settings_cache()
+    app = application()
+    with TestClient(app) as client:
+        env = _setup_asr_eval_fixture(client)
+        assert client.put(
+            f"/api/workspaces/{env['ws_id']}/members",
+            headers=env["admin_h"],
+            json={"user_id": env["alice_id"], "is_workspace_admin": True},
+        ).is_success
+    with get_session_factory(TEST_DATABASE_URL)() as db:
+        number = str(db.scalar(select(Dataset.display_id).where(Dataset.id == UUID(env["dataset_id"]))))
+    monkeypatch.setenv("NAV_TEST_DATASET", number)
+    calls = iter([
+        dict(tool="list_exports", keyword=number),
+        dict(tool="list_project_exports", keyword="ASR Proj"),
+    ])
+
+    def provider(
+        route: ModelRoute, method: str, key: str, body: gateway.Payload, timeout: float
+    ) -> gateway.Payload:
+        if method == "countTokens":
+            return {"totalTokens": 500}
+        assert "download_url" not in str(body) and "/storage/signed/" not in str(body)
+        answer = json.dumps(dict(call=next(calls), finish=True))
+        return dict(
+            modelVersion=route.model,
+            usageMetadata=dict(promptTokenCount=500, totalTokenCount=550),
+            candidates=[dict(content=dict(parts=[dict(text=answer)]))],
+        )
+
+    install_stream(monkeypatch, app.state.settings.navigator, with_answers(provider))
+    _run_browser(app, "downloads")

@@ -2,7 +2,7 @@
 
 from apps.api.db.base import utcnow
 from apps.api.db.models.datasets import DatasetVersion
-from apps.api.schemas.navigator import Ask, Language, Search
+from apps.api.schemas.navigator import Ask, Evidence, Language, Search
 from apps.api.schemas.navigator_views import (
     PageContext,
     Resolution,
@@ -264,6 +264,38 @@ def resolve(scope: Scope, request: Resolution) -> Resolved:
     page = request.page
     quick = options(scope, page, request.language)
     result = Resolved(revision=page.revision, quick_actions=quick)
+    if page.page in (D.DATASETS, D.EXPORTS) and READS["list_exports"].permitted(
+        scope.allowed
+    ):
+        result.more_actions.append(
+            Shortcut(
+                key="download.dataset",
+                label="导出与下载"
+                if request.language == "zh-CN"
+                else "Export & download",
+                kind="read",
+            )
+        )
+    elif page.page == D.PROJECTS and D.PROJECTS in scope.allowed:
+        result.more_actions.append(
+            Shortcut(
+                key="download.project",
+                label="导出与下载"
+                if request.language == "zh-CN"
+                else "Export & download",
+                kind="read",
+            )
+        )
+    elif page.page == D.EVALUATIONS and D.EVALUATIONS in scope.allowed:
+        result.more_actions.append(
+            Shortcut(
+                key="download.report",
+                label="下载评估报告"
+                if request.language == "zh-CN"
+                else "Download report",
+                kind="read",
+            )
+        )
     if not scope.settings.isolated_actions or not scope.settings.writes_enabled:
         return result
     module = page.page
@@ -305,6 +337,20 @@ def selection(scope: Scope, ask: Ask) -> Shortcut:
 
 def click(scope: Scope, ask: Ask) -> tools.Result:
     selected = selection(scope, ask)
+    if selected.key in ("download.dataset", "download.project", "download.report"):
+        feature = {
+            "download.dataset": "exports.download",
+            "download.project": "projects.export",
+            "download.report": "evaluations.report",
+        }[selected.key]
+        guide = get_feature_guide(scope.allowed, ask.language, feature)
+        if not guide:
+            raise missing()
+        return tools.Result(
+            selected.label,
+            Evidence(features=[guide], concise=True, requires=[guide.destination]),
+            "get_feature_guide",
+        )
     if selected.kind == "read":
         return _read(scope, ask, selected.key)
     key = selected.key

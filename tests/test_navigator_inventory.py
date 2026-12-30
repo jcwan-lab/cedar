@@ -28,7 +28,7 @@ GROUPS = {
         "datasets",
         "数据集",
     ): "fetchDatasetFolders createDatasetFolder updateDatasetFolderApi moveDatasetFolderApi moveDatasetApi updateDatasetApi deriveDatasetDraftApi grantFolderMemberApi revokeFolderMemberApi createDatasetApi fetchDatasets fetchDatasetVersions publishDatasetVersionApi fetchDatasetVersionLineage fetchDatasetVersionMembers fetchDatasetItemLineage regressRevisionsToDatasetApi fetchDataset fetchItemPage fetchDatasetItem fetchDatasetItems reviewDatasetDraft saveDatasetItemDraftApi",
-    ("datasets", "数据集和导出"): "fetchExportRecords createExportApi",
+    ("datasets", "数据集和导出"): "fetchExportRecords fetchExportRecord createExportApi",
     ("datasets", "项目"): "importMappedPreannotationsApi",
     ("evaluation", "Runner 或评估"): "listRunners listModels",
     (
@@ -165,6 +165,7 @@ ROLES = {
 
 # Each exception has a checked call site or an explicit reason for exclusion.
 EXCLUDED = {
+    "datasets.fetchExportRecord": "数据集列表与 Navigator 下载前刷新签名与进度，计入 datasets.export.download",
     "datasets.importMappedPreannotationsApi": "BatchImportModal 实际导入 workflow 同名函数",
     "datasets.moveDatasetApi": "无调用点",
     "datasets.regressRevisionsToDatasetApi": "回归已通过项目迁移入口提供",

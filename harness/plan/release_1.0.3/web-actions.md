@@ -4,7 +4,7 @@
 
 ## 角色与模块覆盖
 
-按当前源码登记 117 个入口，其中 8 个为辅助或未使用的接口。按动作去重后共 105 项。确认、取消、分页和重试属于原操作，导出下载与迁移分列。多种格式按同一下载操作登记。
+按当前源码登记 118 个入口，其中 9 个为辅助或未使用的接口。按动作去重后共 105 项。确认、取消、分页和重试属于原操作，导出下载与迁移分列。多种格式按同一下载操作登记。
 
 下表按每种身份的单模块权限组合统计，假设满足步骤分配、目录链、资源状态、版本和租约条件。分母为该组合的业务动作数，部分信息和跳转不计已接入。仅隔离环境可用的操作另列，包含在分母内。静态登记不等同于逐账号实机执行。
 
@@ -73,6 +73,7 @@
 | DatasetAnswerReview | datasets.reviewDatasetDraft | dataset · datasets.review_dataset_draft | 数据集 | 写 · 变更 | 仅隔离验收 · review_dataset_draft · navigator_native |
 | DatasetItemCanvasView | datasets.saveDatasetItemDraftApi | dataset · datasets.save_item_draft | 数据集 | 写 · 变更 | 仅隔离验收 · save_item_draft · navigator_native |
 | DatasetsView、ExportsView | datasets.fetchExportRecords | exports · exports.list_exports | 数据集和导出 | 读 · 查询 | 部分 · list_exports · navigator_native |
+| DatasetsView | datasets.fetchExportRecord | — | 数据集和导出 | 读 · 辅助或未使用 | 数据集列表与 Navigator 下载前刷新签名与进度，计入 datasets.export.download |
 | DatasetsView | datasets.createExportApi | exports · exports.create_export | 数据集和导出 | 写 · 发布、提交或作业 | 仅隔离验收 · create_export · navigator_native |
 | 间接调用或未使用 | datasets.importMappedPreannotationsApi | — | 项目 | 写 · 辅助或未使用 | BatchImportModal 实际导入 workflow 同名函数 |
 | EvaluationsView、RunnersView | evaluation.listRunners | runners · runners.list_runners | Runner 或评估 | 读 · 查询 | list_runners · navigator_native |
@@ -170,7 +171,7 @@
 | features/datasets/DatasetItemsPanel.tsx | 4 · 500e37151630 |
 | features/datasets/DatasetLineageModal.tsx | 2 · de9e2e8038b9 |
 | features/datasets/DatasetVersionManagementView.tsx | 19 · 8c7e9fb75216 |
-| features/datasets/DatasetsView.tsx | 86 · be8d2ac8f5cd |
+| features/datasets/DatasetsView.tsx | 88 · 0cb135a6b277 |
 | features/datasets/ExportsView.tsx | 3 · 414dc6e01d09 |
 | features/dialogue/DialogueGraphEditor.tsx | 37 · e07026b5153d |
 | features/dialogue/StructuredJsonFieldsEditor.tsx | 13 · b1d55b47f38b |

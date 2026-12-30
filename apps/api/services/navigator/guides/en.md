@@ -66,15 +66,15 @@ Open Version Lineage on a dataset. Select a version to inspect its sources.
 
 ## exports.home
 
-Open Exports in the dataset folder to check progress or download a completed file. To start a new export, select a frozen version in Dataset Version Management, click Export next to the version, choose the format and attachments, then click Generate Export.
+Use the chat export card or open Exports in the dataset folder to check progress or download a completed file. To start a new export, select a frozen version in Dataset Version Management, click Export next to the version, choose the format and attachments, then click Generate Export.
 
 ## exports.create
 
-In Dataset Version Management, select a frozen version or publish a train or test version first if you only have a draft. Click Export next to the version number, choose JSONL, CSV or CEDAR Exchange v1 and optionally include attachments. Click Generate Export and download the ZIP from Exports when it is ready.
+In Dataset Version Management, select a frozen version or publish a train or test version first if you only have a draft. Click Export next to the version number, choose JSONL, CSV or CEDAR Exchange v1 and optionally include attachments. You can also select the version and options in the chat card and confirm to export and download the ZIP.
 
 ## exports.download
 
-Verify the version and completion status in export records, then select an available download.
+In the chat export card, select a dataset and frozen version. Download a ready ZIP, or choose the format and attachments and confirm a new export. The download starts when the ZIP is ready.
 
 ## runners.home
 
@@ -102,7 +102,7 @@ Prepare a frozen test set, a model and a published runner. Start a task in Evalu
 
 ## evaluations.report
 
-Open the task report and check its attempt and metrics. If scores are missing, inspect the pipeline for predictions and a report.
+Use the chat download form to select an evaluation and attempt, then download a Markdown or JSON report, available metrics or predictions. If scores are missing, inspect the pipeline for predictions and a report.
 
 ## evaluations.pipeline
 
@@ -194,7 +194,7 @@ Cancel work item. Verify the work item and cancellation reason in Project detail
 
 ## projects.export
 
-Export project. Review filters and the destination in Project exports.
+In the chat export card, select the project, batch and status. Download a completed ZIP or choose JSONL or CSV and optional attachments, then confirm to export and download.
 
 ## projects.migrate
 

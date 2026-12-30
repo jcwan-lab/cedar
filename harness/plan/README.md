@@ -1,12 +1,8 @@
 # 版本计划与归档
 
-## 开发中
-
-[1.0.3 · CEDAR Navigator V1](release_1.0.3/README.md) 已冻结本版范围。项目与任务等列表可直接复制 ID。普通环境支持八项需确认的写入，另有 37 项仅在隔离库验收。模型外发与写入默认关闭。真实合成题仍有失败，见[候选版验收](release_1.0.3/rc-acceptance.md)与[待办清单](release_1.0.3/checklist.md)。
-
 ## 已发布
 
-已发布的 v1.0.2 进入维护阶段。历史计划保留设计过程与验收证据，已交付能力见[项目说明](../../README_zh.md)。
+[1.0.3 · CEDAR Navigator V1](release_1.0.3/README.md) 随版本提供，默认关闭，仍处于实验阶段。另有步骤分配、纯数字编号与对话内下载。见[发布说明](../../releases/1.0.3.md)、[模型验收](release_1.0.3/rc-acceptance.md)与[未完成项](release_1.0.3/checklist.md)。
 
 [1.0.2 · 本机 MCP](release_1.0.2/README.md) 已发布。详见[发布说明](../../releases/1.0.2.md)和[开发与验收清单](release_1.0.2/checklist.md)。
 

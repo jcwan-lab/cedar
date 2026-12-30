@@ -366,13 +366,23 @@ def test_views_and_replay(request: pytest.FixtureRequest, scenario: str) -> None
             window=dict(query="missing", bound=True, rows=[record_id]),
         )
         ask("本页列表", bad, 404)
+        from apps.api.db.models.datasets import Dataset
+
+        with sessions() as db:
+            number = str(db.scalar(select(Dataset.display_id).where(Dataset.id == UUID(env["dataset_id"]))))
+        matched = ask(f"帮我下载数据集id 为 {number} 的数据", item, tool="list_exports", args={"keyword": number})
+        assert matched["evidence"]["export_panel"] == "dataset"
+        assert matched["evidence"]["resources"][0]["id"] == env["dataset_id"]
+        assert "download_url" not in str(matched) and marker not in str(matched)
+        missing = ask("下载数据集 999999", item, tool="list_exports", args={"keyword": "999999"})
+        assert not missing["evidence"]["export_panel"] and not missing["evidence"]["resources"]
         first = ask("导出记录", folder, tool="list_exports")
         second = ask("导出记录", standalone, tool="list_exports")
         assert first["text"] == second["text"] and "Synthetic Recipe" in first["text"]
         assert "failed" in first["text"] and "附件 3 个" in first["text"]
         assert "导出失败，查看作业" in first["text"]
         assert first["text"].count("文件尚未就绪") == 3
-        assert first["text"].count("到训练导出页下载") == 1
+        assert first["text"].count("可在下方下载") == 1
         assert first["text"].count("不含附件") == 4
         assert marker not in str([first, second])
         assert marker not in c.get(path + "/messages").text
@@ -548,7 +558,10 @@ def test_views_and_replay(request: pytest.FixtureRequest, scenario: str) -> None
         )["text"]
     )
     assert "标注员" in ask("有多少标注员", focus, tool="list_step_assignments")["text"]
-    assert "暂无导出" in ask("导出记录", focus, tool="list_project_exports")["text"]
+    project_download = ask("导出记录", focus, tool="list_project_exports")
+    assert "暂无导出" in project_download["text"]
+    assert project_download["evidence"]["export_panel"] == "project"
+    assert project_download["evidence"]["resources"][0]["id"] == focus["focus"]["project_id"]
     assert "暂无导出" in ask("最新导出详情", focus, tool="get_project_export")["text"]
     from apps.api.db.models.datasets import ProjectExportTask
 

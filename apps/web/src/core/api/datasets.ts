@@ -119,6 +119,10 @@ export function fetchExportRecords(workspaceId: string): Promise<ApiResult<Expor
   return apiRequest<ExportRecordSummary[]>(`/api/workspaces/${workspaceId}/exports`);
 }
 
+export function fetchExportRecord(workspaceId: string, exportId: string): Promise<ApiResult<ExportRecordSummary>> {
+  return apiRequest<ExportRecordSummary>(`/api/workspaces/${workspaceId}/exports/${exportId}`);
+}
+
 export function fetchDatasets(
   workspaceId: string,
   folderId?: string,
